@@ -1,0 +1,13 @@
+{
+  "name": "Project 4",
+  "templateId": "python_flask",
+  "devServerCommand": ". venv/bin/activate && venv/bin/python app.py",
+  "scripts": {
+    "dev": ". venv/bin/activate && venv/bin/python app.py"
+  },
+  "agent": {
+    "profile": "light",
+    "planApproval": true,
+    "askUser": true
+  }
+}

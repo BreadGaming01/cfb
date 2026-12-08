@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="space-card p-4">
+            <h2 class="text-center mb-4" style="color: var(--space-accent);">Edit Ticket</h2>
+            <form method="POST" class="space-form">
+                <div class="mb-3">
+                    <label for="name" class="form-label">Ticket Name</label>
+                    <input type="text" class="form-control bg-dark text-light border-0" id="name" name="name" value="{{ ticket.name }}" required>
+                </div>
+                <div class="mb-3">
+                    <label for="description" class="form-label">Description</label>
+                    <textarea class="form-control bg-dark text-light border-0" id="description" name="description" rows="3" required>{{ ticket.description }}</textarea>
+                </div>
+                <div class="mb-3">
+                    <label for="price" class="form-label">Price (BRAD)</label>
+                    <input type="number" step="0.01" min="0.01" class="form-control bg-dark text-light border-0" id="price" name="price" value="{{ ticket.price }}" required>
+                </div>
+                <div class="mb-3 form-check">
+                    <input type="checkbox" class="form-check-input" id="is_active" name="is_active" {% if ticket.is_active %}checked{% endif %}>
+                    <label class="form-check-label" for="is_active">Active</label>
+                </div>
+                <div class="d-grid gap-2">
+                    <button type="submit" class="space-button">Update Ticket</button>
+                    <a href="{{ url_for('tickets.admin_tickets') }}" class="space-button bg-secondary">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

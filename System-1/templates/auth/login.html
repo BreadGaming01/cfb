@@ -1,0 +1,74 @@
+
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="space-card p-4">
+            <h2 class="text-center mb-4" style="color: var(--space-accent);">Welcome to Chaddi Fun Bank</h2>
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+                        {% if 'login' in message.lower() or 'email' in message.lower() or 'password' in message.lower() %}
+                            <div class="alert alert-{{ category }}">{{ message }}</div>
+                        {% endif %}
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+            <form method="POST" class="space-form" id="loginForm">
+                {% if next %}
+                <input type="hidden" name="next" value="{{ next }}">
+                {% endif %}
+                <div class="mb-3">
+                    <label for="email" class="form-label">Email Address</label>
+                    <input type="email" class="form-control bg-dark text-light border-0" id="email" name="email" required>
+                </div>
+                <div class="mb-3">
+                    <label for="password" class="form-label">Password</label>
+                    <input type="password" class="form-control bg-dark text-light border-0" id="password" name="password" required>
+                </div>
+                <div class="d-grid">
+                    <button type="submit" class="space-button">Login</button>
+                </div>
+            </form>
+            <div class="text-center mt-3">
+                <p><a href="{{ url_for('auth.forgot_password') }}" class="text-warning">Forgot Password?</a></p>
+                <p>Don't have an account? <a href="{{ url_for('auth.register') }}" class="text-info">Register here</a></p>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+// Defensive check for form elements - prevents errors in Android webview
+(function() {
+    'use strict';
+    
+    function initLoginForm() {
+        var loginForm = document.getElementById('loginForm');
+        if (!loginForm) return;
+        
+        loginForm.addEventListener('submit', function(e) {
+            var emailInput = document.getElementById('email');
+            var passwordInput = document.getElementById('password');
+            
+            if (!emailInput || !passwordInput) return;
+            
+            if (!emailInput.value || !passwordInput.value) {
+                e.preventDefault();
+                alert('Please fill in all fields');
+            }
+        });
+    }
+    
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initLoginForm);
+    } else {
+        initLoginForm();
+    }
+})();
+</script>
+{% endblock %}

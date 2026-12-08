@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-8">
+        <div class="space-card p-4">
+            <h2 class="text-center mb-4" style="color: var(--space-accent);">Reply to Report</h2>
+            
+            <div class="card bg-dark mb-4">
+                <div class="card-body">
+                    <h3 class="card-title">Report Details</h3>
+                    <p><strong>Date:</strong> {{ report.created_at }}</p>
+                    <p><strong>Subject:</strong> {{ report.subject }}</p>
+                    <p><strong>Message:</strong> {{ report.message }}</p>
+                </div>
+            </div>
+
+            <form method="POST" class="space-form">
+                <div class="mb-3">
+                    <label for="reply" class="form-label">Your Reply</label>
+                    <textarea class="form-control bg-dark text-light border-0" id="reply" name="reply" rows="5" required></textarea>
+                </div>
+                <div class="d-grid gap-2">
+                    <button type="submit" class="space-button">Send Reply</button>
+                    <a href="{{ url_for('reports.admin_reports') }}" class="space-button bg-secondary">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

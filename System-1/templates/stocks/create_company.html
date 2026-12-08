@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+
+{% block content %}
+<style>
+.create-wrap {
+    max-width: 640px;
+    margin: 0 auto;
+}
+.create-card {
+    background: rgba(10,10,42,0.95);
+    border: 1px solid #1a3a7a;
+    border-radius: 16px;
+    padding: 36px;
+}
+.field-label {
+    font-size: 0.72rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #4a90e2;
+    margin-bottom: 6px;
+}
+.input-dark {
+    background: rgba(5,5,20,0.8) !important;
+    border: 1px solid #2a4a8a !important;
+    color: #e0e0ff !important;
+    border-radius: 8px;
+    transition: border-color 0.2s;
+}
+.input-dark:focus { border-color: #4a90e2 !important; box-shadow: 0 0 0 2px rgba(74,144,226,0.2) !important; }
+.preview-box {
+    background: rgba(26,58,122,0.15);
+    border: 1px dashed #2a4a8a;
+    border-radius: 10px;
+    padding: 16px 20px;
+    font-family: sans-serif;
+}
+.preview-price { font-size: 1.8rem; font-weight: 700; color: #00d4aa; font-family: monospace; }
+.hint { font-size: 0.78rem; color: #6060a0; font-family: sans-serif; margin-top: 4px; }
+</style>
+
+<div class="create-wrap">
+    <!-- Back link -->
+    <a href="{{ url_for('stocks.market') }}" style="color:#6060a0; font-size:0.82rem; font-family:sans-serif; text-decoration:none;">
+        ← Back to Market
+    </a>
+
+    <div class="create-card mt-3">
+        <div style="margin-bottom:28px;">
+            <div style="color:#4a90e2; font-size:0.72rem; letter-spacing:3px; text-transform:uppercase; margin-bottom:8px;">◈ CHADDI FUN BANK EXCHANGE</div>
+            <h2 style="color:#fff; margin:0 0 6px; font-size:1.5rem;">List Your Company</h2>
+            <p style="color:#8080b0; font-family:sans-serif; font-size:0.88rem; margin:0;">
+                Issue shares backed by your account balance. Price = Your Balance ÷ Total Shares.
+            </p>
+        </div>
+
+        <!-- Flash messages -->
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        {% for cat, msg in messages %}
+        <div class="alert alert-{{ 'success' if cat == 'success' else 'danger' }} alert-dismissible fade show mb-3" role="alert" style="border-radius:8px; background:rgba(10,10,42,0.9); border-color:{% if cat=='success' %}#00d4aa{% else %}#ff4d6d{% endif %}; color:#e0e0ff; font-family:sans-serif; font-size:0.88rem;">
+            {{ msg }}
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% endwith %}
+
+        <form method="POST" id="createForm">
+            <div class="mb-4">
+                <div class="field-label">Company Name</div>
+                <input type="text" name="name" class="input-dark form-control" placeholder="e.g. Raju Tech Industries" required minlength="3" maxlength="60">
+                <div class="hint">Full name of your company (3–60 characters)</div>
+            </div>
+
+            <div class="mb-4">
+                <div class="field-label">Ticker Symbol</div>
+                <input type="text" name="symbol" id="symbolInput" class="input-dark form-control" placeholder="e.g. RTI" required minlength="2" maxlength="5"
+                       oninput="this.value=this.value.toUpperCase().replace(/[^A-Z]/g,'')">
+                <div class="hint">2–5 uppercase letters only. This is how your stock appears on the market.</div>
+            </div>
+
+            <div class="mb-4">
+                <div class="field-label">Description</div>
+                <textarea name="description" class="input-dark form-control" rows="3" placeholder="What does your company do?" maxlength="200"></textarea>
+                <div class="hint">Optional. Max 200 characters.</div>
+            </div>
+
+            <div class="mb-4">
+                <div class="field-label">Total Shares to Issue</div>
+                <input type="number" name="total_shares" id="sharesInput" class="input-dark form-control"
+                       placeholder="e.g. 1000" min="100" max="10000000" value="1000"
+                       oninput="updatePreview()">
+                <div class="hint">How many shares you want to split your company into. Min 100, max 10,000,000.</div>
+            </div>
+
+            <!-- Live price preview -->
+            <div class="preview-box mb-4">
+                <div style="font-size:0.72rem; letter-spacing:2px; text-transform:uppercase; color:#6060a0; margin-bottom:8px;">Initial Share Price Preview</div>
+                <div class="preview-price" id="previewPrice">—</div>
+                <div class="hint" id="previewDetail">Enter total shares to see the initial price</div>
+                <div style="font-size:0.78rem; color:#8080b0; font-family:sans-serif; margin-top:8px;">
+                    Your current balance: <span style="color:#4a90e2; font-weight:600;">{{ "%.2f"|format(balance) }} BRAD</span>
+                </div>
+            </div>
+
+            <button type="submit" class="space-button w-100" style="font-size:0.95rem; padding:14px;">
+                <i class="bi bi-rocket-takeoff"></i> Launch Company on Exchange
+            </button>
+        </form>
+    </div>
+
+    <!-- How it works -->
+    <div class="create-card mt-4" style="padding:24px;">
+        <div style="font-size:0.72rem; letter-spacing:2px; text-transform:uppercase; color:#4a90e2; margin-bottom:16px;">◈ How It Works</div>
+        <div class="d-flex flex-column gap-3" style="font-family:sans-serif;">
+            <div class="d-flex gap-3">
+                <div style="color:#4a90e2; font-size:1.2rem; flex-shrink:0;">1️⃣</div>
+                <div>
+                    <strong style="color:#e0e0ff;">You issue shares</strong><br>
+                    <span style="color:#8080b0; font-size:0.85rem;">You start with 100% ownership. The share price = your balance ÷ total shares.</span>
+                </div>
+            </div>
+            <div class="d-flex gap-3">
+                <div style="color:#4a90e2; font-size:1.2rem; flex-shrink:0;">2️⃣</div>
+                <div>
+                    <strong style="color:#e0e0ff;">Others buy your shares</strong><br>
+                    <span style="color:#8080b0; font-size:0.85rem;">When someone buys, they pay you BRAD. Your balance goes up → price goes up automatically.</span>
+                </div>
+            </div>
+            <div class="d-flex gap-3">
+                <div style="color:#4a90e2; font-size:1.2rem; flex-shrink:0;">3️⃣</div>
+                <div>
+                    <strong style="color:#e0e0ff;">Price reflects your wealth</strong><br>
+                    <span style="color:#8080b0; font-size:0.85rem;">Every BRAD you earn (salary, trades, etc.) raises your stock price. Every BRAD you spend lowers it.</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const balance = {{ balance }};
+function updatePreview() {
+    const shares = parseInt(document.getElementById('sharesInput').value) || 0;
+    const priceEl = document.getElementById('previewPrice');
+    const detailEl = document.getElementById('previewDetail');
+    if (shares >= 100 && balance > 0) {
+        const price = balance / shares;
+        priceEl.textContent = price.toFixed(4) + ' BRAD';
+        detailEl.textContent = balance.toFixed(2) + ' ÷ ' + shares.toLocaleString() + ' shares = ' + price.toFixed(4) + ' BRAD/share';
+    } else if (balance <= 0) {
+        priceEl.textContent = '—';
+        detailEl.textContent = 'You need a positive balance to create a company.';
+    } else {
+        priceEl.textContent = '—';
+        detailEl.textContent = 'Minimum 100 shares required.';
+    }
+}
+updatePreview();
+</script>
+{% endblock %}

@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <h2 class="mb-4" style="color: var(--space-accent);">My Orders</h2>
+
+    <!-- Purchased Orders -->
+    <h3 class="mb-3">Products I've Purchased</h3>
+    {% if bought_orders %}
+    <div class="table-responsive mb-5">
+        <table class="table table-dark table-hover">
+            <thead>
+                <tr>
+                    <th>Product</th>
+                    <th>Quantity</th>
+                    <th>Amount</th>
+                    <th>Order Date</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for order in bought_orders %}
+                <tr>
+                    <td>{{ order.product_id }}</td>
+                    <td>{{ order.quantity }}</td>
+                    <td>{{ "%.2f"|format(order.amount) }}</td>
+                    <td>{{ order.order_date }}</td>
+                    <td>
+                        <span class="badge bg-success">{{ order.status|title }}</span>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-muted mb-5">You haven't purchased any products yet.</p>
+    {% endif %}
+
+    <!-- Sold Orders -->
+    <h3 class="mb-3">Products I've Sold</h3>
+    {% if sold_orders %}
+    <div class="table-responsive">
+        <table class="table table-dark table-hover">
+            <thead>
+                <tr>
+                    <th>Product</th>
+                    <th>Quantity</th>
+                    <th>Amount</th>
+                    <th>Order Date</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for order in sold_orders %}
+                <tr>
+                    <td>{{ order.product_id }}</td>
+                    <td>{{ order.quantity }}</td>
+                    <td>{{ "%.2f"|format(order.amount) }}</td>
+                    <td>{{ order.order_date }}</td>
+                    <td>
+                        <span class="badge bg-success">{{ order.status|title }}</span>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-muted">You haven't sold any products yet.</p>
+    {% endif %}
+</div>
+{% endblock %}

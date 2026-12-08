@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chaddi Fun Bank</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.7.2/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css">
+    <!-- Add canvas-confetti library -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.5.1/dist/confetti.browser.min.js"></script>
+    <!-- Add jsQR library for QR scanning -->
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+    <style>
+        :root {
+            --space-bg: #0a0a2a;
+            --space-accent: #4a90e2;
+            --space-text: #e0e0ff;
+            --space-border: #2a4a8a;
+            --success-color: #28a745;
+        }
+
+        body {
+            background: linear-gradient(45deg, var(--space-bg), #1a1a4a);
+            color: var(--space-text);
+            min-height: 100vh;
+            font-family: 'Orbitron', sans-serif;
+        }
+
+        .space-card {
+            background: rgba(10, 10, 42, 0.8);
+            border: 1px solid var(--space-border);
+            border-radius: 15px;
+            box-shadow: 0 0 20px rgba(74, 144, 226, 0.2);
+            backdrop-filter: blur(10px);
+        }
+
+        .space-button {
+            background: linear-gradient(45deg, var(--space-accent), #2a6ac2);
+            border: none;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 25px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            transition: all 0.3s ease;
+        }
+
+        .space-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 0 15px var(--space-accent);
+        }
+
+        .nav-menu {
+            position: fixed;
+            top: 0;
+            left: -250px;
+            height: 100vh;
+            width: 250px;
+            background: rgba(10, 10, 42, 0.95);
+            padding: 20px 0;
+            transition: 0.3s;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .nav-menu.active {
+            left: 0;
+        }
+
+        .nav-menu-content {
+            flex: 1;
+            overflow-y: auto;
+            padding: 0 20px;
+            scrollbar-width: thin;
+            scrollbar-color: var(--space-accent) var(--space-bg);
+        }
+
+        .nav-menu-content::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .nav-menu-content::-webkit-scrollbar-track {
+            background: var(--space-bg);
+        }
+
+        .nav-menu-content::-webkit-scrollbar-thumb {
+            background-color: var(--space-accent);
+            border-radius: 3px;
+        }
+
+        .hamburger {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            z-index: 1001;
+            cursor: pointer;
+            background: none;
+            border: none;
+            color: var(--space-text);
+        }
+
+        .menu-item {
+            color: var(--space-text);
+            text-decoration: none;
+            display: block;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 5px;
+            transition: 0.3s;
+        }
+
+        .menu-item:hover {
+            background: var(--space-accent);
+            color: white;
+        }
+
+        .star {
+            position: fixed;
+            background: white;
+            border-radius: 50%;
+            animation: twinkle 1s infinite;
+        }
+
+        @keyframes twinkle {
+            0% { opacity: 0.3; }
+            50% { opacity: 1; }
+            100% { opacity: 0.3; }
+        }
+
+        /* Payment success animation */
+        .payment-success-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s;
+        }
+
+        .payment-success-overlay.show {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .payment-success-container {
+            background-color: rgba(10, 10, 42, 0.9);
+            border: 2px solid var(--space-border);
+            border-radius: 20px;
+            padding: 40px;
+            text-align: center;
+            box-shadow: 0 0 30px rgba(74, 144, 226, 0.5);
+            max-width: 90%;
+            width: 350px;
+        }
+
+        .tick-container {
+            position: relative;
+            width: 100px;
+            height: 100px;
+            margin: 0 auto 20px;
+        }
+
+        .tick-circle {
+            position: absolute;
+            width: 100px;
+            height: 100px;
+            border-radius: 50%;
+            border: 4px solid var(--success-color);
+            box-sizing: border-box;
+            clip-path: circle(50% at 50% 50%);
+        }
+
+        .tick-checkmark {
+            position: absolute;
+            width: 100px;
+            height: 100px;
+            color: var(--success-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 50px;
+        }
+
+        .payment-message {
+            color: white;
+            font-size: 1.5rem;
+            margin-bottom: 20px;
+        }
+
+        .payment-details {
+            color: #a0a0c0;
+            font-size: 1rem;
+            margin-bottom: 30px;
+        }
+
+        .payment-close-btn {
+            background: linear-gradient(45deg, var(--space-accent), #2a6ac2);
+            border: none;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 25px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .payment-close-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 0 15px var(--space-accent);
+        }
+    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <button class="hamburger">
+        <i class="bi bi-list" style="font-size: 2rem;"></i>
+    </button>
+
+    <nav class="nav-menu">
+        <div class="nav-menu-content">
+            <div class="mt-5">
+                <a href="{{ url_for('index') }}" class="menu-item">
+                    <i class="bi bi-house-door"></i> Home
+                </a>
+                {% if current_user.is_authenticated %}
+                    {% if current_user.is_admin %}
+                        <a href="{{ url_for('admin.admin_dashboard') }}" class="menu-item">
+                            <i class="bi bi-shield"></i> Admin Panel
+                        </a>
+                        <a href="{{ url_for('tickets.admin_tickets') }}" class="menu-item">
+                            <i class="bi bi-ticket-perforated"></i> Manage Tickets
+                        </a>
+                        <a href="{{ url_for('tickets.validate_ticket') }}" class="menu-item">
+                            <i class="bi bi-check-circle"></i> Validate Tickets
+                        </a>
+                        <a href="{{ url_for('reports.admin_reports') }}" class="menu-item">
+                            <i class="bi bi-envelope"></i> User Reports
+                        </a>
+                        <a href="{{ url_for('vouchers.admin_vouchers') }}" class="menu-item">
+                            <i class="bi bi-credit-card"></i> Manage Vouchers
+                        </a>
+                        <a href="{{ url_for('stocks.market') }}" class="menu-item">
+                            <i class="bi bi-graph-up"></i> Stock Exchange
+                        </a>
+                        <a href="{{ url_for('cards.admin_cards') }}" class="menu-item">
+                            <i class="bi bi-credit-card-2-front"></i> Manage Cards
+                        </a>
+                        <a href="{{ url_for('admin.admin_marketplace') }}" class="menu-item">
+                            <i class="bi bi-shop"></i> Manage Marketplace
+                        </a>
+                    {% endif %}
+                    <a href="{{ url_for('dashboard') }}" class="menu-item">
+                        <i class="bi bi-currency-exchange"></i> My Account
+                    </a>
+                    <a href="{{ url_for('cards.my_cards') }}" class="menu-item">
+                        <i class="bi bi-credit-card-2-front"></i> My Cards
+                    </a>
+                    <a href="{{ url_for('auth.profile') }}" class="menu-item">
+                        <i class="bi bi-person-circle"></i> Edit Profile
+                    </a>
+                    <a href="{{ url_for('banking.transfer') }}" class="menu-item">
+                        <i class="bi bi-arrow-left-right"></i> Transfer
+                    </a>
+                    <!-- Direct link with correct URL format -->
+                    <a href="/banking/transfer" class="menu-item">
+                        <i class="bi bi-arrow-left-right"></i> Transfer (Direct)
+                    </a>
+                    <a href="{{ url_for('chat.messages') }}" class="menu-item">
+                        <i class="bi bi-chat-dots"></i> Messages
+                    </a>
+                    <a href="{{ url_for('notices.user_notices') }}" class="menu-item">
+                        <i class="bi bi-bell"></i> My Notices
+                    </a>
+                    <a href="{{ url_for('vouchers.user_create_voucher') }}" class="menu-item">
+                        <i class="bi bi-gift"></i> Create Voucher
+                    </a>
+                    <a href="{{ url_for('vouchers.my_vouchers') }}" class="menu-item">
+                        <i class="bi bi-wallet2"></i> My Vouchers
+                    </a>
+                    <a href="{{ url_for('support.support_chat') }}" class="menu-item">
+                        <i class="bi bi-robot"></i> AI Support
+                    </a>
+                    <a href="{{ url_for('tickets.tickets_list') }}" class="menu-item">
+                        <i class="bi bi-ticket"></i> Buy Tickets
+                    </a>
+                    <a href="{{ url_for('banking.passbook') }}" class="menu-item">
+                        <i class="bi bi-journal-text"></i> Passbook
+                    </a>
+                    <!-- Direct link with correct URL format -->
+                    <a href="/banking/passbook" class="menu-item">
+                        <i class="bi bi-journal-text"></i> Passbook (Direct)
+                    </a>
+                    <a href="{{ url_for('reports.my_reports') }}" class="menu-item">
+                        <i class="bi bi-exclamation-circle"></i> My Reports
+                    </a>
+                    <a href="{{ url_for('vouchers.redeem_voucher') }}" class="menu-item">
+                        <i class="bi bi-gift"></i> Redeem Voucher
+                    </a>
+                    <a href="{{ url_for('products.products_list') }}" class="menu-item">
+                        <i class="bi bi-shop"></i> Marketplace
+                    </a>
+                    <a href="{{ url_for('products.cart') }}" class="menu-item">
+                        <i class="bi bi-cart3"></i> Shopping Cart
+                    </a>
+                    <a href="{{ url_for('courses.list_courses') }}" class="menu-item">
+                        <i class="bi bi-book"></i> Courses
+                    </a>
+                    <a href="{{ url_for('courses.my_courses') }}" class="menu-item">
+                        <i class="bi bi-bookmark"></i> My Learning
+                    </a>
+                    <a href="{{ url_for('payment_api.developer_dashboard') }}" class="menu-item">
+                        <i class="bi bi-code-slash"></i> Developer API
+                    </a>
+                    <a href="{{ url_for('stocks.market') }}" class="menu-item">
+                        <i class="bi bi-graph-up"></i> Stock Market
+                    </a>
+                    <a href="{{ url_for('stocks.portfolio') }}" class="menu-item">
+                        <i class="bi bi-wallet2"></i> My Portfolio
+                    </a>
+                    <a href="{{ url_for('stocks.my_company') }}" class="menu-item">
+                        <i class="bi bi-building"></i> My Company
+                    </a>
+                    <a href="{{ url_for('gamification.games_dashboard') }}" class="menu-item">
+                        <i class="bi bi-controller"></i> Gaming Center
+                    </a>
+                    <a href="{{ url_for('savings.piggy_banks') }}" class="menu-item">
+                        <i class="bi bi-piggy-bank"></i> Piggy Banks
+                    </a>
+                    <a href="{{ url_for('savings.budget') }}" class="menu-item">
+                        <i class="bi bi-graph-up"></i> Budget Tracker
+                    </a>
+                    {% if current_user.is_authenticated %}
+                    <a href="{{ url_for('products.my_products') }}" class="menu-item">
+                        <i class="bi bi-box"></i> My Products
+                    </a>
+                    <a href="{{ url_for('products.my_orders') }}" class="menu-item">
+                        <i class="bi bi-receipt"></i> My Orders
+                    </a>
+                    <div class="border-top my-3"></div>
+                    <!-- Voice Notification Toggle -->
+                    <div class="menu-item d-flex align-items-center justify-content-between" style="cursor:default;">
+                        <span><i class="bi bi-volume-up" id="voiceIcon"></i> Voice Alerts</span>
+                        <div class="form-check form-switch mb-0 ms-2">
+                            <input class="form-check-input" type="checkbox" id="voiceToggle" role="switch"
+                                   style="width:2.4em; height:1.3em; cursor:pointer;">
+                        </div>
+                    </div>
+                    <div class="border-top my-3"></div>
+                    <a href="{{ url_for('auth.logout') }}" class="menu-item">
+                        <i class="bi bi-box-arrow-right"></i> Logout
+                    </a>
+                    {% endif %}
+                {% else %}
+                    <a href="{{ url_for('auth.login') }}" class="menu-item">
+                        <i class="bi bi-person"></i> Login
+                    </a>
+                    <a href="{{ url_for('auth.register') }}" class="menu-item">
+                        <i class="bi bi-person-plus"></i> Register
+                    </a>
+                {% endif %}
+            </div>
+        </div>
+    </nav>
+
+    <div class="container mt-5">
+        {% block content %}{% endblock %}
+    </div>
+    
+    <!-- Payment Success Overlay -->
+    <div class="payment-success-overlay" id="paymentSuccessOverlay">
+        <div class="payment-success-container">
+            <div class="tick-container">
+                <div class="tick-circle animate__animated animate__zoomIn"></div>
+                <div class="tick-checkmark animate__animated animate__bounceIn animate__delay-1s">
+                    <i class="bi bi-check-lg"></i>
+                </div>
+            </div>
+            <h2 class="payment-message animate__animated animate__fadeIn animate__delay-1s">Payment Successful</h2>
+            <p class="payment-details animate__animated animate__fadeIn animate__delay-1s" id="paymentDetails">Your transaction has been completed successfully.</p>
+            <button class="payment-close-btn animate__animated animate__fadeIn animate__delay-1s" onclick="closePaymentOverlay()">Continue</button>
+        </div>
+    </div>
+
+    <script>
+        // Create stars
+        function createStars() {
+            for(let i = 0; i < 50; i++) {
+                const star = document.createElement('div');
+                star.className = 'star';
+                star.style.width = Math.random() * 3 + 'px';
+                star.style.height = star.style.width;
+                star.style.left = Math.random() * 100 + 'vw';
+                star.style.top = Math.random() * 100 + 'vh';
+                star.style.animationDelay = Math.random() * 1 + 's';
+                document.body.appendChild(star);
+            }
+        }
+
+        // Toggle menu - with defensive check
+        (function() {
+            var hamburger = document.querySelector('.hamburger');
+            var navMenu = document.querySelector('.nav-menu');
+            
+            if (hamburger && navMenu) {
+                hamburger.addEventListener('click', function() {
+                    navMenu.classList.toggle('active');
+                });
+            }
+        })();
+
+        createStars();
+
+        // Add confetti animation function
+        function celebrateTransfer() {
+            var count = 200;
+            var defaults = {
+                origin: { y: 0.7 },
+                spread: 360,
+                ticks: 50,
+                gravity: 0,
+                decay: 0.94,
+                startVelocity: 30
+            };
+
+            function fire(particleRatio, opts) {
+                confetti({
+                    ...defaults,
+                    ...opts,
+                    particleCount: Math.floor(count * particleRatio)
+                });
+            }
+
+            fire(0.25, {
+                spread: 26,
+                startVelocity: 55,
+            });
+
+            fire(0.2, {
+                spread: 60,
+            });
+
+            fire(0.35, {
+                spread: 100,
+                decay: 0.91,
+                scalar: 0.8
+            });
+
+            fire(0.1, {
+                spread: 120,
+                startVelocity: 25,
+                decay: 0.92,
+                scalar: 1.2
+            });
+
+            fire(0.1, {
+                spread: 120,
+                startVelocity: 45,
+            });
+        }
+
+        // Payment success animation function
+        function showPaymentSuccess(details = null) {
+            const overlay = document.getElementById('paymentSuccessOverlay');
+            const detailsElement = document.getElementById('paymentDetails');
+            
+            if (details) {
+                detailsElement.textContent = details;
+            }
+            
+            overlay.classList.add('show');
+            
+            // Also trigger confetti for extra celebration
+            celebrateTransfer();
+            
+            // Clean up URL after animation if needed
+            if (window.location.search) {
+                window.history.replaceState({}, document.title, window.location.pathname);
+            }
+        }
+        
+        function closePaymentOverlay() {
+            const overlay = document.getElementById('paymentSuccessOverlay');
+            overlay.classList.remove('show');
+        }
+
+        // Check for success message in URL and trigger animation
+        (function() {
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', checkSuccessParams);
+            } else {
+                checkSuccessParams();
+            }
+            
+            function checkSuccessParams() {
+                try {
+                    const urlParams = new URLSearchParams(window.location.search);
+                    
+                    // Check for various success parameters
+                    if (urlParams.get('transfer_success') === 'true') {
+                        const amount = urlParams.get('amount') || '';
+                        const recipient = urlParams.get('recipient') || '';
+                        let details = 'Your transfer has been completed successfully.';
+                        
+                        if (amount && recipient) {
+                            details = `You've successfully transferred ${amount} BRAD to ${recipient}.`;
+                        } else if (amount) {
+                            details = `You've successfully transferred ${amount} BRAD.`;
+                        }
+                        
+                        showPaymentSuccess(details);
+                    } 
+                    else if (urlParams.get('deposit_success') === 'true') {
+                        const amount = urlParams.get('amount') || '';
+                        let details = 'Your deposit has been completed successfully.';
+                        
+                        if (amount) {
+                            details = `You've successfully deposited ${amount} BRAD into your account.`;
+                        }
+                        
+                        showPaymentSuccess(details);
+                    }
+                    else if (urlParams.get('purchase_success') === 'true') {
+                        const item = urlParams.get('item') || '';
+                        const amount = urlParams.get('amount') || '';
+                        let details = 'Your purchase has been completed successfully.';
+                        
+                        if (item && amount) {
+                            details = `You've successfully purchased ${item} for ${amount} BRAD.`;
+                        } else if (item) {
+                            details = `You've successfully purchased ${item}.`;
+                        }
+                        
+                        showPaymentSuccess(details);
+                    }
+                    else if (urlParams.get('payment_success') === 'true') {
+                        const details = urlParams.get('details') || 'Your payment has been processed successfully.';
+                        showPaymentSuccess(details);
+                    }
+                } catch (e) {
+                    // Silently fail if there's an error checking URL params
+                    console.error('Error checking success parameters:', e);
+                }
+            }
+        })();
+    </script>
+    
+    <!-- Bootstrap JavaScript -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <!-- Safe script execution wrapper -->
+    <script>
+        // Prevent any uncaught errors from breaking the page
+        window.addEventListener('error', function(e) {
+            console.warn('Caught error:', e.message);
+            // Prevent default error handling
+            e.preventDefault();
+        });
+    </script>
+    
+    {% block extra_scripts %}{% endblock %}
+
+    {% if current_user.is_authenticated %}
+    <script>
+    (function() {
+        var POLL_INTERVAL = 6000;
+        var STORAGE_KEY   = 'cfb_voice_enabled';
+        var lastSeenId    = 0;
+        var pollTimer     = null;
+        var initialized   = false;
+
+        var toggle = document.getElementById('voiceToggle');
+        var icon   = document.getElementById('voiceIcon');
+
+        function isEnabled() {
+            return localStorage.getItem(STORAGE_KEY) === 'true';
+        }
+
+        function updateUI(enabled) {
+            if (!toggle) return;
+            toggle.checked = enabled;
+            if (icon) {
+                icon.className = enabled ? 'bi bi-volume-up text-success' : 'bi bi-volume-mute text-muted';
+            }
+        }
+
+        function speak(text) {
+            if (!window.speechSynthesis) return;
+            var utt = new SpeechSynthesisUtterance(text);
+            utt.lang   = 'hi-IN';
+            utt.rate   = 0.95;
+            utt.pitch  = 1;
+            utt.volume = 1;
+            window.speechSynthesis.cancel();
+            window.speechSynthesis.speak(utt);
+        }
+
+        function poll() {
+            fetch('/banking/notifications/poll?after_id=' + lastSeenId)
+                .then(function(r) { return r.json(); })
+                .then(function(data) {
+                    var credits = data.credits || [];
+                    credits.forEach(function(txn) {
+                        if (txn.id > lastSeenId) lastSeenId = txn.id;
+                        if (isEnabled()) {
+                            var amt = parseFloat(txn.amount).toFixed(2);
+                            var desc = txn.description || '';
+                            var msg;
+                            if (desc.toLowerCase().indexOf('payment received from') !== -1) {
+                                msg = 'मर्चेंट पेमेंट प्राप्त हुई। ' + amt + ' BRAD आपके खाते में जमा हो गए।';
+                            } else {
+                                msg = 'आपके खाते में ' + amt + ' BRAD प्राप्त हुए।';
+                            }
+                            speak(msg);
+                        }
+                    });
+                })
+                .catch(function() {});
+        }
+
+        function initLastId() {
+            fetch('/banking/notifications/poll?after_id=0')
+                .then(function(r) { return r.json(); })
+                .then(function(data) {
+                    var credits = data.credits || [];
+                    credits.forEach(function(txn) {
+                        if (txn.id > lastSeenId) lastSeenId = txn.id;
+                    });
+                    initialized = true;
+                    pollTimer = setInterval(poll, POLL_INTERVAL);
+                })
+                .catch(function() {
+                    initialized = true;
+                    pollTimer = setInterval(poll, POLL_INTERVAL);
+                });
+        }
+
+        function start() {
+            updateUI(isEnabled());
+            if (!initialized) initLastId();
+        }
+
+        if (toggle) {
+            toggle.addEventListener('change', function() {
+                var enabled = toggle.checked;
+                localStorage.setItem(STORAGE_KEY, enabled ? 'true' : 'false');
+                updateUI(enabled);
+                if (enabled) {
+                    speak('वॉयस अलर्ट चालू हो गया। और इसी बात पे बोलो जय बाबे की');
+                } else {
+                    window.speechSynthesis && window.speechSynthesis.cancel();
+                }
+            });
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', start);
+        } else {
+            start();
+        }
+    })();
+    </script>
+    {% endif %}
+</body>
+</html>

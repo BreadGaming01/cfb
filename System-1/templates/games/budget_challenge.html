@@ -1,0 +1,364 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-4">
+        <h2 style="color: var(--space-accent);">🎯 Budget Challenge</h2>
+        <p class="lead">Set monthly budgets and compete with other users!</p>
+    </div>
+
+    <div class="row">
+        <div class="col-md-8">
+            <!-- Budget Setup -->
+            <div class="card bg-dark border-success mb-4">
+                <div class="card-header bg-success text-dark">
+                    <h5 class="mb-0">Set Your Monthly Budget</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Monthly Income</label>
+                            <input type="number" class="form-control bg-dark text-light" id="monthlyIncome" value="{{ current_user.balance }}" min="0">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Savings Goal (%)</label>
+                            <input type="number" class="form-control bg-dark text-light" id="savingsGoal" value="20" min="0" max="100">
+                        </div>
+                    </div>
+                    
+                    <h6>Budget Categories</h6>
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Housing (30%)</label>
+                            <input type="number" class="form-control bg-dark text-light budget-input" data-category="housing" value="30" min="0" max="100">
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Food (15%)</label>
+                            <input type="number" class="form-control bg-dark text-light budget-input" data-category="food" value="15" min="0" max="100">
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Transportation (15%)</label>
+                            <input type="number" class="form-control bg-dark text-light budget-input" data-category="transport" value="15" min="0" max="100">
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Entertainment (10%)</label>
+                            <input type="number" class="form-control bg-dark text-light budget-input" data-category="entertainment" value="10" min="0" max="100">
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Healthcare (10%)</label>
+                            <input type="number" class="form-control bg-dark text-light budget-input" data-category="healthcare" value="10" min="0" max="100">
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Other</label>
+                            <input type="number" class="form-control bg-dark text-light budget-input" data-category="other" id="otherBudget" readonly>
+                        </div>
+                    </div>
+                    
+                    <div class="alert alert-info">
+                        <strong>Total Allocation: <span id="totalPercentage">100</span>%</strong>
+                        <div id="budgetWarning" class="text-danger mt-2" style="display: none;">
+                            Budget percentages must equal 100%
+                        </div>
+                    </div>
+                    
+                    <button class="btn btn-success" onclick="createBudget()">Create Budget Plan</button>
+                </div>
+            </div>
+
+            <!-- Budget Visualization -->
+            <div class="card bg-dark border-primary" id="budgetViz" style="display: none;">
+                <div class="card-header bg-primary text-dark">
+                    <h5 class="mb-0">Your Budget Breakdown</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="budgetChart" width="400" height="200"></canvas>
+                    <div class="mt-3" id="budgetDetails"></div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-md-4">
+            <!-- Challenge Leaderboard -->
+            <div class="card bg-dark border-warning mb-3">
+                <div class="card-header bg-warning text-dark">
+                    <h5 class="mb-0">Budget Champions</h5>
+                </div>
+                <div class="card-body">
+                    <div class="list-group list-group-flush">
+                        <div class="list-group-item bg-dark border-secondary d-flex justify-content-between">
+                            <div>
+                                <strong>BudgetMaster</strong><br>
+                                <small class="text-muted">95% Success Rate</small>
+                            </div>
+                            <span class="badge bg-warning">1st</span>
+                        </div>
+                        <div class="list-group-item bg-dark border-secondary d-flex justify-content-between">
+                            <div>
+                                <strong>SaverPro</strong><br>
+                                <small class="text-muted">89% Success Rate</small>
+                            </div>
+                            <span class="badge bg-secondary">2nd</span>
+                        </div>
+                        <div class="list-group-item bg-dark border-secondary d-flex justify-content-between">
+                            <div>
+                                <strong>MoneyWise</strong><br>
+                                <small class="text-muted">85% Success Rate</small>
+                            </div>
+                            <span class="badge bg-danger">3rd</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Budget Tips -->
+            <div class="card bg-dark border-info">
+                <div class="card-header bg-info text-dark">
+                    <h5 class="mb-0">Budget Tips</h5>
+                </div>
+                <div class="card-body">
+                    <div id="budgetTips">
+                        <div class="tip mb-3 p-2 bg-primary rounded">
+                            <strong>50/30/20 Rule</strong><br>
+                            <small>50% needs, 30% wants, 20% savings</small>
+                        </div>
+                        <div class="tip mb-3 p-2 bg-success rounded">
+                            <strong>Track Everything</strong><br>
+                            <small>Monitor all expenses for better control</small>
+                        </div>
+                        <div class="tip mb-3 p-2 bg-warning rounded text-dark">
+                            <strong>Emergency Fund</strong><br>
+                            <small>Save 3-6 months of expenses</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="text-center mt-4">
+        <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary">
+            <i class="bi bi-arrow-left"></i> Back to Games
+        </a>
+    </div>
+</div>
+
+<script>
+let currentBudget = {};
+
+function calculateBudget() {
+    const income = parseFloat(document.getElementById('monthlyIncome').value) || 0;
+    const savingsGoal = parseFloat(document.getElementById('savingsGoal').value) || 0;
+    
+    let totalPercentage = savingsGoal;
+    const budgetInputs = document.querySelectorAll('.budget-input');
+    
+    budgetInputs.forEach(input => {
+        if (input.id !== 'otherBudget') {
+            totalPercentage += parseFloat(input.value) || 0;
+        }
+    });
+    
+    // Calculate "other" category
+    const otherPercentage = Math.max(0, 100 - totalPercentage + (parseFloat(document.getElementById('otherBudget').value) || 0));
+    document.getElementById('otherBudget').value = otherPercentage.toFixed(1);
+    
+    document.getElementById('totalPercentage').textContent = totalPercentage.toFixed(1);
+    
+    const warning = document.getElementById('budgetWarning');
+    if (Math.abs(totalPercentage - 100) > 0.1) {
+        warning.style.display = 'block';
+        return false;
+    } else {
+        warning.style.display = 'none';
+        return true;
+    }
+}
+
+function createBudget() {
+    if (!calculateBudget()) {
+        alert('Please ensure budget percentages total 100%');
+        return;
+    }
+    
+    const income = parseFloat(document.getElementById('monthlyIncome').value);
+    const savingsGoal = parseFloat(document.getElementById('savingsGoal').value);
+    
+    currentBudget = {
+        income: income,
+        savings: (income * savingsGoal / 100),
+        categories: {}
+    };
+    
+    const budgetInputs = document.querySelectorAll('.budget-input');
+    budgetInputs.forEach(input => {
+        const category = input.dataset.category;
+        const percentage = parseFloat(input.value);
+        currentBudget.categories[category] = {
+            percentage: percentage,
+            amount: income * percentage / 100,
+            spent: 0
+        };
+    });
+    
+    displayBudgetVisualization();
+    document.getElementById('budgetViz').style.display = 'block';
+    
+    // Simulate some spending for demo
+    setTimeout(() => {
+        simulateSpending();
+    }, 2000);
+}
+
+function displayBudgetVisualization() {
+    const canvas = document.getElementById('budgetChart');
+    const ctx = canvas.getContext('2d');
+    
+    // Clear canvas
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    // Create pie chart
+    const centerX = canvas.width / 2;
+    const centerY = canvas.height / 2;
+    const radius = 80;
+    
+    const colors = ['#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7', '#DDA0DD'];
+    let startAngle = 0;
+    let colorIndex = 0;
+    
+    // Draw savings slice
+    const savingsAngle = (currentBudget.savings / currentBudget.income) * 2 * Math.PI;
+    ctx.beginPath();
+    ctx.moveTo(centerX, centerY);
+    ctx.arc(centerX, centerY, radius, startAngle, startAngle + savingsAngle);
+    ctx.closePath();
+    ctx.fillStyle = colors[colorIndex++];
+    ctx.fill();
+    startAngle += savingsAngle;
+    
+    // Draw category slices
+    Object.keys(currentBudget.categories).forEach(category => {
+        const categoryData = currentBudget.categories[category];
+        const angle = (categoryData.amount / currentBudget.income) * 2 * Math.PI;
+        
+        ctx.beginPath();
+        ctx.moveTo(centerX, centerY);
+        ctx.arc(centerX, centerY, radius, startAngle, startAngle + angle);
+        ctx.closePath();
+        ctx.fillStyle = colors[colorIndex % colors.length];
+        ctx.fill();
+        
+        startAngle += angle;
+        colorIndex++;
+    });
+    
+    // Display budget details
+    displayBudgetDetails();
+}
+
+function displayBudgetDetails() {
+    const detailsDiv = document.getElementById('budgetDetails');
+    let html = '<div class="row">';
+    
+    html += `
+        <div class="col-md-6 mb-2">
+            <div class="d-flex justify-content-between">
+                <span>💰 Savings:</span>
+                <span class="text-success">${currentBudget.savings.toFixed(2)} BRAD</span>
+            </div>
+        </div>
+    `;
+    
+    Object.keys(currentBudget.categories).forEach(category => {
+        const categoryData = currentBudget.categories[category];
+        const icon = getCategoryIcon(category);
+        
+        html += `
+            <div class="col-md-6 mb-2">
+                <div class="d-flex justify-content-between">
+                    <span>${icon} ${category.charAt(0).toUpperCase() + category.slice(1)}:</span>
+                    <span>${categoryData.amount.toFixed(2)} BRAD</span>
+                </div>
+            </div>
+        `;
+    });
+    
+    html += '</div>';
+    detailsDiv.innerHTML = html;
+}
+
+function getCategoryIcon(category) {
+    const icons = {
+        housing: '🏠',
+        food: '🍽️',
+        transport: '🚗',
+        entertainment: '🎬',
+        healthcare: '🏥',
+        other: '📦'
+    };
+    return icons[category] || '📦';
+}
+
+function simulateSpending() {
+    // Simulate random spending for demo purposes
+    Object.keys(currentBudget.categories).forEach(category => {
+        const categoryData = currentBudget.categories[category];
+        categoryData.spent = Math.random() * categoryData.amount * 0.8; // Spend 0-80% of budget
+    });
+    
+    showSpendingProgress();
+}
+
+function showSpendingProgress() {
+    const detailsDiv = document.getElementById('budgetDetails');
+    let html = '<h6>Monthly Progress</h6><div class="row">';
+    
+    Object.keys(currentBudget.categories).forEach(category => {
+        const categoryData = currentBudget.categories[category];
+        const percentage = (categoryData.spent / categoryData.amount) * 100;
+        const progressClass = percentage > 90 ? 'bg-danger' : percentage > 70 ? 'bg-warning' : 'bg-success';
+        const icon = getCategoryIcon(category);
+        
+        html += `
+            <div class="col-md-6 mb-3">
+                <div class="d-flex justify-content-between mb-1">
+                    <span>${icon} ${category.charAt(0).toUpperCase() + category.slice(1)}</span>
+                    <span class="small">${categoryData.spent.toFixed(0)}/${categoryData.amount.toFixed(0)} BRAD</span>
+                </div>
+                <div class="progress" style="height: 8px;">
+                    <div class="progress-bar ${progressClass}" style="width: ${Math.min(percentage, 100)}%"></div>
+                </div>
+            </div>
+        `;
+    });
+    
+    html += '</div>';
+    
+    // Calculate overall performance
+    let totalBudget = 0;
+    let totalSpent = 0;
+    Object.values(currentBudget.categories).forEach(cat => {
+        totalBudget += cat.amount;
+        totalSpent += cat.spent;
+    });
+    
+    const overallPerformance = ((totalBudget - totalSpent) / totalBudget) * 100;
+    const performanceClass = overallPerformance > 20 ? 'text-success' : overallPerformance > 0 ? 'text-warning' : 'text-danger';
+    
+    html += `
+        <div class="alert alert-info">
+            <strong>Overall Performance: <span class="${performanceClass}">${overallPerformance.toFixed(1)}% under budget</span></strong><br>
+            <small>Saved: ${(totalBudget - totalSpent).toFixed(2)} BRAD this month</small>
+        </div>
+    `;
+    
+    detailsDiv.innerHTML = html;
+}
+
+// Event listeners
+document.querySelectorAll('.budget-input').forEach(input => {
+    input.addEventListener('input', calculateBudget);
+});
+
+document.getElementById('savingsGoal').addEventListener('input', calculateBudget);
+</script>
+{% endblock %}

@@ -1,0 +1,131 @@
+
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-4">
+        <h2 style="color: var(--space-accent);">🪙 Coin Flip</h2>
+        <p class="lead">Double or nothing! Pick heads or tails.</p>
+        <div class="mt-3">
+            <h4>Balance: <span id="balance">{{ "%.2f"|format(current_user.balance) }}</span> BRAD</h4>
+        </div>
+    </div>
+
+    <div class="row justify-content-center">
+        <div class="col-md-6">
+            <div class="card bg-dark border-warning">
+                <div class="card-body">
+                    <form id="coinFlipForm">
+                        <div class="mb-3">
+                            <label class="form-label">Bet Amount (BRAD)</label>
+                            <input type="number" class="form-control" id="bet" min="10" step="10" value="100" required>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label">Your Choice</label>
+                            <div class="d-flex gap-3 justify-content-center">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="choice" id="heads" value="heads" checked>
+                                    <label class="form-check-label" for="heads">
+                                        <h3>🪙 Heads</h3>
+                                    </label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="choice" id="tails" value="tails">
+                                    <label class="form-check-label" for="tails">
+                                        <h3>🪙 Tails</h3>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="coinDisplay" class="text-center mb-4" style="font-size: 5rem; min-height: 100px;">
+                            🪙
+                        </div>
+
+                        <div id="result" class="alert" style="display: none;"></div>
+
+                        <button type="submit" class="btn btn-warning w-100 btn-lg" id="flipBtn">
+                            <i class="bi bi-arrow-repeat"></i> FLIP COIN
+                        </button>
+                    </form>
+
+                    <div class="mt-3 text-center">
+                        <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary">
+                            <i class="bi bi-arrow-left"></i> Back to Games
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.getElementById('coinFlipForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    
+    const bet = parseFloat(document.getElementById('bet').value);
+    const choice = document.querySelector('input[name="choice"]:checked').value;
+    const flipBtn = document.getElementById('flipBtn');
+    const coinDisplay = document.getElementById('coinDisplay');
+    const resultDiv = document.getElementById('result');
+    
+    flipBtn.disabled = true;
+    resultDiv.style.display = 'none';
+    
+    // Animate coin flip
+    coinDisplay.style.animation = 'spin 1s linear infinite';
+    
+    const formData = new FormData();
+    formData.append('bet', bet);
+    formData.append('choice', choice);
+    
+    try {
+        const response = await fetch('/games/coin-flip/play', {
+            method: 'POST',
+            body: formData
+        });
+        
+        const data = await response.json();
+        
+        setTimeout(() => {
+            coinDisplay.style.animation = '';
+            
+            if (data.success) {
+                document.getElementById('balance').textContent = data.balance.toFixed(2);
+                
+                if (data.won === true) {
+                    resultDiv.className = 'alert alert-success';
+                    resultDiv.innerHTML = `<strong>YOU WON!</strong> The coin landed on ${data.result}. You won ${data.winnings.toFixed(2)} BRAD!`;
+                } else if (data.won === false) {
+                    resultDiv.className = 'alert alert-danger';
+                    resultDiv.innerHTML = `<strong>YOU LOST!</strong> The coin landed on ${data.result}. Better luck next time!`;
+                }
+                
+                resultDiv.style.display = 'block';
+            } else {
+                resultDiv.className = 'alert alert-warning';
+                resultDiv.innerHTML = data.message;
+                resultDiv.style.display = 'block';
+            }
+            
+            flipBtn.disabled = false;
+        }, 1000);
+    } catch (error) {
+        coinDisplay.style.animation = '';
+        resultDiv.className = 'alert alert-danger';
+        resultDiv.innerHTML = 'Error: ' + error.message;
+        resultDiv.style.display = 'block';
+        flipBtn.disabled = false;
+    }
+});
+</script>
+
+<style>
+@keyframes spin {
+    from { transform: rotateY(0deg); }
+    to { transform: rotateY(360deg); }
+}
+</style>
+{% endblock %}

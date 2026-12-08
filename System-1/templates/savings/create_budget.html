@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="space-card p-4">
+            <h2 class="text-center mb-4" style="color: var(--space-accent);">Create Monthly Budget</h2>
+            
+            <form method="POST" class="space-form">
+                <div class="mb-3">
+                    <label for="total_budget" class="form-label">Total Monthly Budget (BRAD)</label>
+                    <input type="number" step="0.01" min="0" class="form-control bg-dark text-light" 
+                           id="total_budget" name="total_budget" required>
+                </div>
+                
+                <h4 class="mb-3">Category Allocation</h4>
+                
+                <div class="mb-3">
+                    <label for="investments" class="form-label">Investments</label>
+                    <input type="number" step="0.01" min="0" class="form-control bg-dark text-light" 
+                           id="investments" name="investments" required>
+                </div>
+                
+                <div class="mb-3">
+                    <label for="transfers" class="form-label">Transfers</label>
+                    <input type="number" step="0.01" min="0" class="form-control bg-dark text-light" 
+                           id="transfers" name="transfers" required>
+                </div>
+                
+                <div class="mb-3">
+                    <label for="entertainment" class="form-label">Entertainment</label>
+                    <input type="number" step="0.01" min="0" class="form-control bg-dark text-light" 
+                           id="entertainment" name="entertainment" required>
+                </div>
+                
+                <div class="mb-3">
+                    <label for="others" class="form-label">Others</label>
+                    <input type="number" step="0.01" min="0" class="form-control bg-dark text-light" 
+                           id="others" name="others" required>
+                </div>
+                
+                <div class="d-grid gap-2">
+                    <button type="submit" class="space-button">Create Budget</button>
+                    <a href="{{ url_for('savings.budget') }}" class="space-button bg-secondary">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

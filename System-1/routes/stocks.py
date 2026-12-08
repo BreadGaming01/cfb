@@ -1,0 +1,469 @@
+from flask import Blueprint, render_template, redirect, url_for, flash, request
+from flask_login import login_required, current_user
+from models import Company, ShareHolding, SellOrder, StockPriceHistory, User
+from utils.db import db
+
+stocks_bp = Blueprint('stocks', __name__)
+
+
+def _clear_old_stocks():
+    try:
+        data = db._read_encrypted()
+        changed = False
+        if data.get('stocks'):
+            data['stocks'] = []
+            changed = True
+        if data.get('user_stocks'):
+            data['user_stocks'] = []
+            changed = True
+        if changed:
+            db._write_encrypted(data)
+    except Exception:
+        pass
+
+
+_clear_old_stocks()
+
+
+@stocks_bp.route('/stocks')
+def market():
+    companies = Company.get_all()
+    company_data = []
+    for company in companies:
+        price = company.current_price
+        history = StockPriceHistory.get_recent(company.id, 20)
+        prices = [h.price for h in history]
+        owner = company.get_owner()
+        if len(prices) >= 2 and prices[0] > 0:
+            change_pct = (prices[-1] - prices[0]) / prices[0] * 100
+        else:
+            change_pct = 0.0
+        company_data.append({
+            'company': company,
+            'price': price,
+            'owner': owner,
+            'owner_shares': company.get_owner_shares(),
+            'public_float': company.get_public_float(),
+            'change_pct': change_pct,
+            'sparkline': prices,
+        })
+
+    portfolio_value = 0.0
+    if current_user.is_authenticated:
+        holdings = ShareHolding.get_user_holdings(current_user.id)
+        for h in holdings:
+            comp = Company.get_by_id(h.company_id)
+            if comp:
+                portfolio_value += h.shares * comp.current_price
+
+    return render_template('stocks/market.html',
+                           company_data=company_data,
+                           portfolio_value=portfolio_value)
+
+
+@stocks_bp.route('/stocks/create', methods=['GET', 'POST'])
+@login_required
+def create_company():
+    existing = Company.get_by_owner(current_user.id)
+    if existing:
+        flash('You already own a company.', 'warning')
+        return redirect(url_for('stocks.my_company'))
+
+    if request.method == 'POST':
+        name = request.form.get('name', '').strip()
+        symbol = request.form.get('symbol', '').strip().upper()
+        description = request.form.get('description', '').strip()
+        try:
+            total_shares = int(request.form.get('total_shares', 0))
+        except ValueError:
+            total_shares = 0
+
+        errors = []
+        if len(name) < 3:
+            errors.append('Company name must be at least 3 characters.')
+        if not (2 <= len(symbol) <= 5):
+            errors.append('Symbol must be 2–5 characters.')
+        if not symbol.isalpha():
+            errors.append('Symbol must contain only letters.')
+        if Company.get_by_symbol(symbol):
+            errors.append(f'Symbol {symbol} is already taken.')
+        if total_shares < 100:
+            errors.append('You must issue at least 100 shares.')
+        if total_shares > 10_000_000:
+            errors.append('Maximum 10,000,000 shares.')
+        if current_user.balance <= 0:
+            errors.append('You need a positive BRAD balance (it sets your initial share price).')
+
+        if errors:
+            for e in errors:
+                flash(e, 'error')
+        else:
+            company = Company.create(name, symbol, description, current_user.id, total_shares)
+            flash(f'{company.name} ({company.symbol}) launched! Initial price: {company.current_price:.4f} BRAD/share', 'success')
+            return redirect(url_for('stocks.my_company'))
+
+    return render_template('stocks/create_company.html',
+                           balance=current_user.balance)
+
+
+@stocks_bp.route('/stocks/company/<int:company_id>')
+def company_detail(company_id):
+    company = Company.get_by_id(company_id)
+    if not company or not company.is_active:
+        flash('Company not found.', 'error')
+        return redirect(url_for('stocks.market'))
+
+    owner = company.get_owner()
+    price_history = StockPriceHistory.get_recent(company_id, 60)
+    chart_labels = [h.timestamp[11:16] for h in price_history]
+    chart_prices = [h.price for h in price_history]
+
+    sell_orders = SellOrder.get_company_orders(company_id)
+    sell_orders.sort(key=lambda o: o.price_per_share)
+    order_data = []
+    for order in sell_orders:
+        seller = User.get_by_id(order.seller_id)
+        order_data.append({'order': order, 'seller': seller})
+
+    user_holding = None
+    if current_user.is_authenticated:
+        user_holding = ShareHolding.get_holding(current_user.id, company_id)
+
+    all_holdings = company.get_all_holders()
+    holder_data = []
+    for h in all_holdings:
+        u = User.get_by_id(h.user_id)
+        if u:
+            pct = h.shares / company.total_shares * 100
+            holder_data.append({'user': u, 'shares': h.shares, 'pct': pct,
+                                 'is_owner': h.user_id == company.owner_id})
+    holder_data.sort(key=lambda x: x['shares'], reverse=True)
+
+    current_price = company.current_price
+
+    if len(chart_prices) >= 2 and chart_prices[0] > 0:
+        price_change_pct = (chart_prices[-1] - chart_prices[0]) / chart_prices[0] * 100
+    else:
+        price_change_pct = 0.0
+
+    return render_template('stocks/company.html',
+                           company=company,
+                           owner=owner,
+                           chart_labels=chart_labels,
+                           chart_prices=chart_prices,
+                           order_data=order_data,
+                           user_holding=user_holding,
+                           holder_data=holder_data,
+                           current_price=current_price,
+                           price_change_pct=price_change_pct)
+
+
+@stocks_bp.route('/stocks/company/<int:company_id>/buy', methods=['POST'])
+@login_required
+def buy_shares(company_id):
+    company = Company.get_by_id(company_id)
+    if not company or not company.is_active:
+        flash('Company not found.', 'error')
+        return redirect(url_for('stocks.market'))
+
+    if company.owner_id == current_user.id:
+        flash("You can't buy your own company's shares from yourself.", 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+    try:
+        shares = int(request.form.get('shares', 0))
+    except ValueError:
+        flash('Invalid number of shares.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+    if shares <= 0:
+        flash('Enter a valid number of shares.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+    owner_holding = ShareHolding.get_holding(company.owner_id, company_id)
+    owner_avail = owner_holding.shares if owner_holding else 0
+    if owner_avail < shares:
+        flash(f'Owner only has {owner_avail} shares available for sale.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+    price = company.current_price
+    total_cost = round(shares * price, 2)
+
+    if current_user.balance < total_cost:
+        flash(f'Insufficient balance. Need {total_cost:.2f} BRAD, have {current_user.balance:.2f} BRAD.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+    buyer = User.get_by_id(current_user.id)
+    if not buyer.update_balance(-total_cost, f'Bought {shares} shares of {company.symbol} at {price:.4f} BRAD/share'):
+        flash('Transaction failed.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+    owner = User.get_by_id(company.owner_id)
+    owner.update_balance(total_cost, f'Sold {shares} shares of {company.symbol} to {buyer.username}')
+
+    owner_holding.update_shares(-shares)
+
+    buyer_holding = ShareHolding.get_holding(current_user.id, company_id)
+    if buyer_holding:
+        buyer_holding.update_shares(shares, price)
+    else:
+        ShareHolding.create(current_user.id, company_id, shares, price)
+
+    company.record_price_history()
+
+    flash(f'Bought {shares} shares of {company.symbol} for {total_cost:.2f} BRAD!', 'success')
+    return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+
+@stocks_bp.route('/stocks/company/<int:company_id>/sell', methods=['POST'])
+@login_required
+def sell_shares(company_id):
+    company = Company.get_by_id(company_id)
+    if not company:
+        flash('Company not found.', 'error')
+        return redirect(url_for('stocks.market'))
+
+    if company.owner_id == current_user.id:
+        flash("You're the owner — manage shares from My Company.", 'info')
+        return redirect(url_for('stocks.my_company'))
+
+    try:
+        shares = int(request.form.get('shares', 0))
+    except ValueError:
+        flash('Invalid number of shares.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+    if shares <= 0:
+        flash('Invalid number of shares.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+    holding = ShareHolding.get_holding(current_user.id, company_id)
+    if not holding or holding.shares < shares:
+        flash("You don't have enough shares.", 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+    price = company.current_price
+    total_value = round(shares * price, 2)
+
+    owner = User.get_by_id(company.owner_id)
+    if not owner or owner.balance < total_value:
+        flash("The company owner doesn't have enough balance to buy back shares right now.", 'warning')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+    owner.update_balance(-total_value, f'Bought back {shares} shares of {company.symbol} from {current_user.username}')
+
+    seller = User.get_by_id(current_user.id)
+    seller.update_balance(total_value, f'Sold {shares} shares of {company.symbol} at {price:.4f} BRAD/share')
+
+    holding.update_shares(-shares)
+
+    owner_holding = ShareHolding.get_holding(company.owner_id, company_id)
+    if owner_holding:
+        owner_holding.update_shares(shares)
+    else:
+        ShareHolding.create(company.owner_id, company_id, shares, 0.0)
+
+    company.record_price_history()
+
+    flash(f'Sold {shares} shares of {company.symbol} for {total_value:.2f} BRAD!', 'success')
+    return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+
+@stocks_bp.route('/stocks/company/<int:company_id>/list', methods=['POST'])
+@login_required
+def list_for_sale(company_id):
+    company = Company.get_by_id(company_id)
+    if not company:
+        flash('Company not found.', 'error')
+        return redirect(url_for('stocks.market'))
+
+    try:
+        shares = int(request.form.get('shares', 0))
+        price_per_share = float(request.form.get('price_per_share', 0))
+    except ValueError:
+        flash('Invalid values.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+    if shares <= 0:
+        flash('Enter a valid number of shares.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+    holding = ShareHolding.get_holding(current_user.id, company_id)
+    if not holding or holding.shares < shares:
+        flash("You don't have enough shares.", 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+    market_price = company.current_price
+    if price_per_share < market_price * 0.5:
+        flash(f'Price too low. Minimum is 50% of market price ({market_price * 0.5:.4f} BRAD).', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+    SellOrder.create(current_user.id, company_id, shares, price_per_share)
+    flash(f'Listed {shares} shares of {company.symbol} for {price_per_share:.4f} BRAD/share.', 'success')
+    return redirect(url_for('stocks.company_detail', company_id=company_id))
+
+
+@stocks_bp.route('/stocks/order/<int:order_id>/buy', methods=['POST'])
+@login_required
+def buy_sell_order(order_id):
+    order = SellOrder.get_by_id(order_id)
+    if not order or not order.is_active:
+        flash('Order not found or no longer active.', 'error')
+        return redirect(url_for('stocks.market'))
+
+    if order.seller_id == current_user.id:
+        flash("You can't buy your own sell order.", 'error')
+        return redirect(url_for('stocks.company_detail', company_id=order.company_id))
+
+    company = Company.get_by_id(order.company_id)
+    if not company:
+        flash('Company not found.', 'error')
+        return redirect(url_for('stocks.market'))
+
+    try:
+        shares = int(request.form.get('shares', order.shares))
+    except ValueError:
+        shares = order.shares
+
+    shares = min(shares, order.shares)
+    if shares <= 0:
+        flash('Invalid shares.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=order.company_id))
+
+    total_cost = round(shares * order.price_per_share, 2)
+    if current_user.balance < total_cost:
+        flash(f'Insufficient balance. Need {total_cost:.2f} BRAD.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=order.company_id))
+
+    buyer = User.get_by_id(current_user.id)
+    seller = User.get_by_id(order.seller_id)
+
+    buyer.update_balance(-total_cost, f'Bought {shares} shares of {company.symbol} from {seller.username}')
+    seller.update_balance(total_cost, f'Sold {shares} shares of {company.symbol} to {buyer.username}')
+
+    seller_holding = ShareHolding.get_holding(order.seller_id, order.company_id)
+    if seller_holding:
+        seller_holding.update_shares(-shares)
+
+    buyer_holding = ShareHolding.get_holding(current_user.id, order.company_id)
+    if buyer_holding:
+        buyer_holding.update_shares(shares, order.price_per_share)
+    else:
+        ShareHolding.create(current_user.id, order.company_id, shares, order.price_per_share)
+
+    order.execute_partial(shares)
+
+    flash(f'Bought {shares} shares of {company.symbol} for {total_cost:.2f} BRAD!', 'success')
+    return redirect(url_for('stocks.company_detail', company_id=order.company_id))
+
+
+@stocks_bp.route('/stocks/order/<int:order_id>/cancel', methods=['POST'])
+@login_required
+def cancel_order(order_id):
+    order = SellOrder.get_by_id(order_id)
+    if not order or order.seller_id != current_user.id:
+        flash('Order not found.', 'error')
+        return redirect(url_for('stocks.portfolio'))
+    order.cancel()
+    flash('Sell order cancelled.', 'success')
+    return redirect(url_for('stocks.portfolio'))
+
+
+@stocks_bp.route('/stocks/portfolio')
+@login_required
+def portfolio():
+    holdings = ShareHolding.get_user_holdings(current_user.id)
+    portfolio_data = []
+    total_value = 0.0
+    total_invested = 0.0
+
+    for h in holdings:
+        company = Company.get_by_id(h.company_id)
+        if company and company.is_active:
+            cp = company.current_price
+            val = h.shares * cp
+            invested = h.shares * h.avg_buy_price
+            pnl = val - invested
+            pnl_pct = (pnl / invested * 100) if invested > 0 else 0.0
+            portfolio_data.append({
+                'company': company,
+                'holding': h,
+                'current_price': cp,
+                'current_value': val,
+                'invested': invested,
+                'pnl': pnl,
+                'pnl_pct': pnl_pct,
+                'is_owner': company.owner_id == current_user.id,
+            })
+            total_value += val
+            total_invested += invested
+
+    my_orders = SellOrder.get_user_orders(current_user.id)
+    order_data = []
+    for o in my_orders:
+        comp = Company.get_by_id(o.company_id)
+        order_data.append({'order': o, 'company': comp})
+
+    return render_template('stocks/portfolio.html',
+                           portfolio_data=portfolio_data,
+                           total_value=total_value,
+                           total_invested=total_invested,
+                           total_pnl=total_value - total_invested,
+                           my_orders=order_data)
+
+
+@stocks_bp.route('/stocks/my-company')
+@login_required
+def my_company():
+    company = Company.get_by_owner(current_user.id)
+    if not company:
+        return redirect(url_for('stocks.create_company'))
+
+    price_history = StockPriceHistory.get_recent(company.id, 60)
+    chart_labels = [h.timestamp[11:16] for h in price_history]
+    chart_prices = [h.price for h in price_history]
+
+    all_holdings = company.get_all_holders()
+    holder_data = []
+    for h in all_holdings:
+        u = User.get_by_id(h.user_id)
+        if u:
+            pct = h.shares / company.total_shares * 100
+            holder_data.append({'user': u, 'shares': h.shares, 'pct': pct,
+                                 'is_owner': h.user_id == company.owner_id})
+    holder_data.sort(key=lambda x: x['shares'], reverse=True)
+
+    my_orders = SellOrder.get_user_orders(current_user.id)
+    company_orders = [o for o in my_orders if o.company_id == company.id]
+
+    owner_holding = ShareHolding.get_holding(current_user.id, company.id)
+    current_price = company.current_price
+
+    if len(chart_prices) >= 2 and chart_prices[0] > 0:
+        price_change_pct = (chart_prices[-1] - chart_prices[0]) / chart_prices[0] * 100
+    else:
+        price_change_pct = 0.0
+
+    return render_template('stocks/my_company.html',
+                           company=company,
+                           chart_labels=chart_labels,
+                           chart_prices=chart_prices,
+                           holder_data=holder_data,
+                           owner_holding=owner_holding,
+                           my_orders=company_orders,
+                           current_price=current_price,
+                           price_change_pct=price_change_pct)
+
+
+# Keep admin route stubs for nav compatibility
+@stocks_bp.route('/admin/stocks')
+@login_required
+def admin_stocks():
+    from routes.admin import admin_required
+    companies = Company.get_all()
+    return render_template('stocks/market.html',
+                           company_data=[{'company': c, 'price': c.current_price,
+                                          'owner': c.get_owner(), 'owner_shares': c.get_owner_shares(),
+                                          'public_float': c.get_public_float(), 'change_pct': 0,
+                                          'sparkline': []} for c in companies],
+                           portfolio_value=0)

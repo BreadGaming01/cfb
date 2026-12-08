@@ -1,0 +1,248 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-4">
+        <h2 style="color: var(--space-accent);">🧠 Financial Trivia Challenge</h2>
+        <p class="lead">Test your money knowledge and earn rewards!</p>
+    </div>
+
+    <div class="row justify-content-center">
+        <div class="col-md-8">
+            <div id="triviaGame">
+                <!-- Game Start Screen -->
+                <div id="startScreen" class="text-center">
+                    <div class="card bg-dark border-primary">
+                        <div class="card-body">
+                            <i class="bi bi-question-circle-fill text-primary" style="font-size: 4rem;"></i>
+                            <h3 class="mt-3">Ready to Test Your Knowledge?</h3>
+                            <p class="text-muted">Answer financial questions correctly to earn BRAD rewards!</p>
+                            <div class="d-grid gap-2">
+                                <button class="btn btn-primary btn-lg" onclick="startGame()">
+                                    <i class="bi bi-play-circle"></i> Start Trivia
+                                </button>
+                                <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary">
+                                    <i class="bi bi-arrow-left"></i> Back to Games
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Question Screen -->
+                <div id="questionScreen" style="display: none;">
+                    <div class="card bg-dark border-info">
+                        <div class="card-header bg-info text-dark">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <h5 class="mb-0">Question <span id="questionNumber">1</span> of <span id="totalQuestions">5</span></h5>
+                                <div>
+                                    <span class="badge bg-success">Score: <span id="currentScore">0</span></span>
+                                    <span class="badge bg-warning">Time: <span id="timeLeft">30</span>s</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <h4 id="questionText" class="mb-4"></h4>
+                            <div id="answerOptions" class="d-grid gap-2">
+                                <!-- Options will be populated by JavaScript -->
+                            </div>
+                            <div id="explanation" class="alert alert-info mt-3" style="display: none;">
+                                <!-- Explanation will be shown after answer -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Results Screen -->
+                <div id="resultsScreen" style="display: none;">
+                    <div class="card bg-dark border-success">
+                        <div class="card-header bg-success text-dark">
+                            <h5 class="mb-0">Quiz Complete!</h5>
+                        </div>
+                        <div class="card-body text-center">
+                            <i class="bi bi-trophy-fill text-warning" style="font-size: 4rem;"></i>
+                            <h3 class="mt-3">Your Results</h3>
+                            <div class="row mt-4">
+                                <div class="col-4">
+                                    <h4 class="text-success" id="finalScore">0</h4>
+                                    <p class="text-muted">Correct Answers</p>
+                                </div>
+                                <div class="col-4">
+                                    <h4 class="text-info" id="totalEarned">0</h4>
+                                    <p class="text-muted">BRAD Earned</p>
+                                </div>
+                                <div class="col-4">
+                                    <h4 class="text-warning" id="accuracy">0%</h4>
+                                    <p class="text-muted">Accuracy</p>
+                                </div>
+                            </div>
+                            <div id="performanceMessage" class="mt-3"></div>
+                            <div class="d-grid gap-2 mt-4">
+                                <button class="btn btn-primary" onclick="startGame()">
+                                    <i class="bi bi-arrow-clockwise"></i> Play Again
+                                </button>
+                                <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary">
+                                    <i class="bi bi-house"></i> Back to Games
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const questions = {{ questions | tojson }};
+let currentQuestionIndex = 0;
+let score = 0;
+let timeLeft = 30;
+let timer;
+let gameActive = false;
+
+function startGame() {
+    currentQuestionIndex = 0;
+    score = 0;
+    gameActive = true;
+    
+    document.getElementById('startScreen').style.display = 'none';
+    document.getElementById('resultsScreen').style.display = 'none';
+    document.getElementById('questionScreen').style.display = 'block';
+    
+    showQuestion();
+}
+
+function showQuestion() {
+    if (currentQuestionIndex >= questions.length) {
+        endGame();
+        return;
+    }
+    
+    const question = questions[currentQuestionIndex];
+    document.getElementById('questionNumber').textContent = currentQuestionIndex + 1;
+    document.getElementById('totalQuestions').textContent = questions.length;
+    document.getElementById('questionText').textContent = question.question;
+    document.getElementById('currentScore').textContent = score;
+    document.getElementById('explanation').style.display = 'none';
+    
+    // Create answer options
+    const optionsContainer = document.getElementById('answerOptions');
+    optionsContainer.innerHTML = '';
+    
+    question.options.forEach((option, index) => {
+        const button = document.createElement('button');
+        button.className = 'btn btn-outline-primary';
+        button.textContent = option;
+        button.onclick = () => selectAnswer(index);
+        optionsContainer.appendChild(button);
+    });
+    
+    startTimer();
+}
+
+function selectAnswer(selectedIndex) {
+    if (!gameActive) return;
+    
+    clearInterval(timer);
+    gameActive = false;
+    
+    const question = questions[currentQuestionIndex];
+    const correct = selectedIndex === question.correct;
+    
+    // Update button colors
+    const buttons = document.querySelectorAll('#answerOptions button');
+    buttons.forEach((button, index) => {
+        button.disabled = true;
+        if (index === question.correct) {
+            button.className = 'btn btn-success';
+        } else if (index === selectedIndex && !correct) {
+            button.className = 'btn btn-danger';
+        }
+    });
+    
+    if (correct) {
+        score++;
+        document.getElementById('currentScore').textContent = score;
+    }
+    
+    // Show explanation
+    const explanation = document.getElementById('explanation');
+    explanation.innerHTML = `
+        <strong>${correct ? 'Correct!' : 'Incorrect!'}</strong><br>
+        ${question.explanation}
+    `;
+    explanation.className = `alert ${correct ? 'alert-success' : 'alert-danger'} mt-3`;
+    explanation.style.display = 'block';
+    
+    // Move to next question after 3 seconds
+    setTimeout(() => {
+        currentQuestionIndex++;
+        gameActive = true;
+        showQuestion();
+    }, 3000);
+}
+
+function startTimer() {
+    timeLeft = 30;
+    document.getElementById('timeLeft').textContent = timeLeft;
+    
+    timer = setInterval(() => {
+        timeLeft--;
+        document.getElementById('timeLeft').textContent = timeLeft;
+        
+        if (timeLeft <= 0) {
+            selectAnswer(-1); // Time's up, no answer selected
+        }
+    }, 1000);
+}
+
+function endGame() {
+    document.getElementById('questionScreen').style.display = 'none';
+    document.getElementById('resultsScreen').style.display = 'block';
+    
+    const accuracy = Math.round((score / questions.length) * 100);
+    const earned = score * 50; // 50 BRAD per correct answer
+    
+    document.getElementById('finalScore').textContent = `${score}/${questions.length}`;
+    document.getElementById('totalEarned').textContent = `${earned} BRAD`;
+    document.getElementById('accuracy').textContent = `${accuracy}%`;
+    
+    let message = '';
+    if (accuracy >= 80) {
+        message = '🌟 Excellent! You really know your finances!';
+    } else if (accuracy >= 60) {
+        message = '👍 Good job! Keep learning about money management.';
+    } else if (accuracy >= 40) {
+        message = '📚 Not bad! Consider reading more about personal finance.';
+    } else {
+        message = '💡 Keep practicing! Financial literacy is a journey.';
+    }
+    
+    document.getElementById('performanceMessage').innerHTML = `
+        <div class="alert alert-info">
+            ${message}
+        </div>
+    `;
+    
+    // Award BRAD to user via API call
+    if (earned > 0) {
+        const formData = new FormData();
+        formData.append('score', score);
+        formData.append('total', questions.length);
+        
+        fetch('{{ url_for("gamification.award_trivia_brad") }}', {
+            method: 'POST',
+            body: formData
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                console.log(`✓ User earned ${earned} BRAD from trivia game`);
+            }
+        })
+        .catch(error => console.error('Error awarding BRAD:', error));
+    }
+}
+</script>
+{% endblock %}

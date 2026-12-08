@@ -1,0 +1,266 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <h2 class="text-center mb-4" style="color: var(--space-accent);">
+        <i class="bi bi-cart-check"></i> Checkout
+    </h2>
+
+    <!-- Cart Summary -->
+    <div class="row mb-4">
+        <div class="col-md-8">
+            <h4 class="text-warning mb-3">Order Summary</h4>
+            {% for item in cart_data %}
+            <div class="card bg-dark border-secondary mb-2">
+                <div class="card-body">
+                    <div class="row align-items-center">
+                        <div class="col-md-2">
+                            {% if item.details.image_url %}
+                            <img src="{{ url_for('static', filename=item.details.image_url) }}" 
+                                 class="img-fluid rounded" style="max-height: 60px;">
+                            {% else %}
+                            <div class="bg-secondary rounded d-flex align-items-center justify-content-center" 
+                                 style="height: 60px;">
+                                <i class="bi bi-box text-muted"></i>
+                            </div>
+                            {% endif %}
+                        </div>
+                        <div class="col-md-6">
+                            <h6 class="mb-1">{{ item.details.name }}</h6>
+                            <small class="text-muted">{{ item.cart_item.item_type.title() }}</small>
+                        </div>
+                        <div class="col-md-2">
+                            <span class="badge bg-primary">{{ item.cart_item.quantity }}</span>
+                        </div>
+                        <div class="col-md-2 text-end">
+                            <strong>{{ "%.2f"|format(item.item_total) }} BRAD</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        
+        <div class="col-md-4">
+            <div class="card bg-dark border-warning">
+                <div class="card-header bg-warning text-dark">
+                    <h5 class="mb-0"><i class="bi bi-calculator"></i> Total</h5>
+                </div>
+                <div class="card-body">
+                    <div class="d-flex justify-content-between mb-2">
+                        <span>Subtotal:</span>
+                        <span>{{ "%.2f"|format(total_cost) }} BRAD</span>
+                    </div>
+                    <div class="d-flex justify-content-between mb-2">
+                        <span>Shopping Charges (18%):</span>
+                        <span>{{ "%.2f"|format(shopping_charge) }} BRAD</span>
+                    </div>
+                    <hr>
+                    <div class="d-flex justify-content-between">
+                        <strong>Total:</strong>
+                        <strong class="text-warning">{{ "%.2f"|format(total_with_charges) }} BRAD</strong>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Payment Methods -->
+    <form method="POST" class="space-form">
+        <h4 class="text-info mb-3"><i class="bi bi-credit-card"></i> Payment Method</h4>
+        
+        <!-- Account Balance -->
+        <div class="card bg-dark border-info mb-3">
+            <div class="card-body">
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="payment_method" 
+                           id="balance" value="balance" checked>
+                    <label class="form-check-label" for="balance">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <i class="bi bi-wallet2"></i> Account Balance
+                                <small class="d-block text-muted">Pay using your account balance</small>
+                            </div>
+                            <div class="text-end">
+                                <span class="{% if user_balance >= total_with_charges %}text-success{% else %}text-danger{% endif %}">
+                                    {{ "%.2f"|format(user_balance) }} BRAD
+                                </span>
+                                {% if user_balance < total_with_charges %}
+                                <small class="d-block text-danger">Insufficient balance</small>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <!-- Prepaid Cards -->
+        {% if prepaid_cards %}
+        <div class="card bg-dark border-success mb-3">
+            <div class="card-header bg-success text-dark">
+                <h6 class="mb-0"><i class="bi bi-credit-card-2-front"></i> Prepaid Cards</h6>
+            </div>
+            <div class="card-body">
+                {% for card in prepaid_cards %}
+                {% if card.is_active %}
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="radio" name="payment_method" 
+                           id="prepaid_{{ card.card_number }}" value="prepaid_card"
+                           data-card-number="{{ card.card_number }}">
+                    <label class="form-check-label" for="prepaid_{{ card.card_number }}">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <strong>Card {{ card.card_number }}</strong>
+                                <small class="d-block text-muted">{{ card.card_holder_name or "N/A" }}</small>
+                            </div>
+                            <div class="text-end">
+                                <span class="{% if card.balance >= total_with_charges %}text-success{% else %}text-warning{% endif %}">
+                                    {{ "%.2f"|format(card.balance) }} BRAD
+                                </span>
+                                {% if card.balance < total_with_charges %}
+                                <small class="d-block text-warning">Insufficient balance</small>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </label>
+                </div>
+                {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Credit Cards -->
+        {% if credit_cards %}
+        <div class="card bg-dark border-danger mb-3">
+            <div class="card-header bg-danger text-dark">
+                <h6 class="mb-0"><i class="bi bi-credit-card"></i> Credit Cards</h6>
+            </div>
+            <div class="card-body">
+                {% for card in credit_cards %}
+                {% if card.is_active %}
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="radio" name="payment_method" 
+                           id="credit_{{ card.card_number }}" value="credit_card"
+                           data-card-number="{{ card.card_number }}">
+                    <label class="form-check-label" for="credit_{{ card.card_number }}">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <strong>Card {{ card.card_number }}</strong>
+                                <small class="d-block text-muted">{{ card.card_holder_name or "N/A" }}</small>
+                                <small class="d-block text-muted">Limit: {{ "%.2f"|format(card.credit_limit) }} BRAD</small>
+                            </div>
+                            <div class="text-end">
+                                <span class="{% if card.available_credit >= total_with_charges %}text-success{% else %}text-warning{% endif %}">
+                                    {{ "%.2f"|format(card.available_credit) }} BRAD available
+                                </span>
+                                {% if card.available_credit < total_with_charges %}
+                                <small class="d-block text-warning">Insufficient credit</small>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </label>
+                </div>
+                {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Card Details Input (Hidden by default) -->
+        <div id="card-details" class="card bg-dark border-secondary mb-3" style="display: none;">
+            <div class="card-body">
+                <h6><i class="bi bi-shield-lock"></i> Card Details</h6>
+                <input type="hidden" name="card_number" id="selected_card_number">
+                <div class="mb-3">
+                    <label for="card_pin" class="form-label">PIN</label>
+                    <input type="password" class="form-control bg-dark text-light border-0" 
+                           id="card_pin" name="card_pin" maxlength="4" placeholder="Enter 4-digit PIN">
+                </div>
+            </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="d-grid gap-2">
+            <button type="submit" class="space-button" id="checkout-btn">
+                <i class="bi bi-lock"></i> Complete Payment ({{ "%.2f"|format(total_with_charges) }} BRAD)
+            </button>
+            <a href="{{ url_for('products.cart') }}" class="space-button bg-secondary">
+                <i class="bi bi-arrow-left"></i> Back to Cart
+            </a>
+        </div>
+    </form>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const paymentMethods = document.querySelectorAll('input[name="payment_method"]');
+    const cardDetails = document.getElementById('card-details');
+    const selectedCardNumber = document.getElementById('selected_card_number');
+    const checkoutBtn = document.getElementById('checkout-btn');
+    
+    paymentMethods.forEach(method => {
+        method.addEventListener('change', function() {
+            if (this.value === 'prepaid_card' || this.value === 'credit_card') {
+                cardDetails.style.display = 'block';
+                selectedCardNumber.value = this.getAttribute('data-card-number');
+                checkoutBtn.innerHTML = '<i class="bi bi-credit-card"></i> Pay with Card ({{ "%.2f"|format(total_with_charges) }} BRAD)';
+            } else {
+                cardDetails.style.display = 'none';
+                selectedCardNumber.value = '';
+                checkoutBtn.innerHTML = '<i class="bi bi-wallet2"></i> Pay with Balance ({{ "%.2f"|format(total_with_charges) }} BRAD)';
+            }
+        });
+    });
+    
+    // Auto-select best payment method
+    const balanceRadio = document.getElementById('balance');
+    const hasValidBalance = {{ 'true' if user_balance >= total_with_charges else 'false' }};
+    const totalAmount = {{ total_with_charges }};
+    
+    if (!hasValidBalance) {
+        balanceRadio.disabled = true;
+        balanceRadio.checked = false;
+    }
+    
+    // Find the best payment method
+    let bestPaymentMethod = null;
+    
+    // Check prepaid cards first
+    const prepaidCards = document.querySelectorAll('input[name="payment_method"][value="prepaid_card"]');
+    prepaidCards.forEach(card => {
+        const cardLabel = card.nextElementSibling;
+        const balanceText = cardLabel.querySelector('.text-success, .text-warning');
+        if (balanceText && balanceText.classList.contains('text-success')) {
+            if (!bestPaymentMethod) {
+                bestPaymentMethod = card;
+            }
+        }
+    });
+    
+    // If no prepaid card works, check credit cards
+    if (!bestPaymentMethod) {
+        const creditCards = document.querySelectorAll('input[name="payment_method"][value="credit_card"]');
+        creditCards.forEach(card => {
+            const cardLabel = card.nextElementSibling;
+            const availableText = cardLabel.querySelector('.text-success, .text-warning');
+            if (availableText && availableText.classList.contains('text-success')) {
+                if (!bestPaymentMethod) {
+                    bestPaymentMethod = card;
+                }
+            }
+        });
+    }
+    
+    // If we found a valid card, select it
+    if (bestPaymentMethod) {
+        bestPaymentMethod.checked = true;
+        bestPaymentMethod.dispatchEvent(new Event('change'));
+    } else if (hasValidBalance) {
+        // Fall back to balance if available
+        balanceRadio.checked = true;
+    }
+});
+</script>
+{% endblock %}

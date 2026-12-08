@@ -1,0 +1,266 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 style="color: var(--space-accent);">💳 Card Management</h2>
+        <div class="d-flex gap-2">
+            <a href="{{ url_for('cards.admin_create_prepaid') }}" class="btn btn-primary">
+                <i class="bi bi-plus-circle"></i> Create Prepaid Card
+            </a>
+            <a href="{{ url_for('cards.admin_create_credit') }}" class="btn btn-danger">
+                <i class="bi bi-plus-circle"></i> Create Credit Card
+            </a>
+        </div>
+    </div>
+
+    <!-- Card Requests Section -->
+    {% if card_requests %}
+    <div class="mb-5">
+        <h4 class="text-warning mb-3">
+            <i class="bi bi-hourglass-split"></i> Pending Card Requests
+            <span class="badge bg-warning text-dark ms-2">{{ card_requests|selectattr('status', 'equalto', 'pending')|list|length }}</span>
+        </h4>
+        
+        <div class="table-responsive">
+            <table class="table table-dark table-hover">
+                <thead>
+                    <tr>
+                        <th>User</th>
+                        <th>Card Type</th>
+                        <th>Details</th>
+                        <th>Request Date</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for req in card_requests %}
+                    <tr>
+                        <td>
+                            {% set user = req.get_user() %}
+                            {{ user.username if user else "Unknown" }}
+                        </td>
+                        <td>
+                            <span class="badge {% if req.card_type == 'prepaid' %}bg-primary{% else %}bg-danger{% endif %}">
+                                {{ req.card_type.title() }}
+                            </span>
+                        </td>
+                        <td>
+                            {% if req.card_type == 'prepaid' %}
+                                Initial Balance: {{ "%.2f"|format(req.initial_balance) }} BRAD
+                            {% else %}
+                                Credit Limit: {{ "%.2f"|format(req.credit_limit) }} BRAD
+                            {% endif %}
+                        </td>
+                        <td>{{ req.get_creation_time_ist() }}</td>
+                        <td>
+                            <span class="badge 
+                                {% if req.status == 'approved' %}bg-success
+                                {% elif req.status == 'rejected' %}bg-danger
+                                {% else %}bg-warning text-dark{% endif %}">
+                                {{ req.status.title() }}
+                            </span>
+                        </td>
+                        <td>
+                            {% if req.status == 'pending' %}
+                            <div class="btn-group" role="group">
+                                <button type="button" class="btn btn-sm btn-success" 
+                                        onclick="approveRequest({{ req.id }})">
+                                    <i class="bi bi-check-circle"></i>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-danger" 
+                                        onclick="rejectRequest({{ req.id }})">
+                                    <i class="bi bi-x-circle"></i>
+                                </button>
+                            </div>
+                            {% else %}
+                                <small class="text-muted">{{ req.admin_notes or '-' }}</small>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Prepaid Cards Section -->
+    <div class="mb-5">
+        <h4 class="text-warning mb-3">
+            <i class="bi bi-credit-card"></i> Prepaid Cards
+            <span class="badge bg-warning text-dark ms-2">{{ prepaid_cards|length }}</span>
+        </h4>
+        
+        {% if prepaid_cards %}
+        <div class="table-responsive">
+            <table class="table table-dark table-hover">
+                <thead>
+                    <tr>
+                        <th>Card Number</th>
+                        <th>Card Holder</th>
+                        <th>User</th>
+                        <th>Balance</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for card in prepaid_cards %}
+                    <tr>
+                        <td><code>{{ card.card_number }}</code></td>
+                        <td>{{ card.card_holder_name or "N/A" }}</td>
+                        <td>
+                            {% set user = card.get_user() if card.get_user else None %}
+                            {{ user.username if user else "Unknown" }}
+                        </td>
+                        <td>{{ "%.2f"|format(card.balance) }} BRAD</td>
+                        <td>
+                            <span class="badge {% if card.is_active %}bg-success{% else %}bg-danger{% endif %}">
+                                {{ "Active" if card.is_active else "Inactive" }}
+                            </span>
+                        </td>
+                        <td>{{ card.created_at[:10] }}</td>
+                        <td>
+                            <div class="btn-group" role="group">
+                                <a href="{{ url_for('cards.admin_edit_prepaid', card_number=card.card_number) }}" 
+                                   class="btn btn-sm btn-outline-primary" title="Edit">
+                                    <i class="bi bi-pencil"></i>
+                                </a>
+                                {% if card.is_active %}
+                                <form action="{{ url_for('cards.admin_deactivate_card', card_type='prepaid', card_number=card.card_number) }}" 
+                                      method="POST" style="display: inline;">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" 
+                                            onclick="return confirm('Deactivate this card?')" title="Deactivate">
+                                        <i class="bi bi-lock"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="alert alert-info">
+            <i class="bi bi-info-circle"></i> No prepaid cards found.
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Credit Cards Section -->
+    <div>
+        <h4 class="text-danger mb-3">
+            <i class="bi bi-credit-card"></i> Credit Cards
+            <span class="badge bg-danger ms-2">{{ credit_cards|length }}</span>
+        </h4>
+        
+        {% if credit_cards %}
+        <div class="table-responsive">
+            <table class="table table-dark table-hover">
+                <thead>
+                    <tr>
+                        <th>Card Number</th>
+                        <th>Card Holder</th>
+                        <th>User</th>
+                        <th>Credit Limit</th>
+                        <th>Available</th>
+                        <th>Outstanding</th>
+                        <th>Interest Rate</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for card in credit_cards %}
+                    <tr>
+                        <td><code>{{ card.card_number }}</code></td>
+                        <td>{{ card.card_holder_name or "N/A" }}</td>
+                        <td>
+                            {% set user = card.get_user() if card.get_user else None %}
+                            {{ user.username if user else "Unknown" }}
+                        </td>
+                        <td>{{ "%.2f"|format(card.credit_limit) }} BRAD</td>
+                        <td class="text-success">{{ "%.2f"|format(card.available_credit) }} BRAD</td>
+                        <td class="{% if card.outstanding_balance > 0 %}text-warning{% else %}text-muted{% endif %}">
+                            {{ "%.2f"|format(card.outstanding_balance) }} BRAD
+                        </td>
+                        <td>{{ card.interest_rate }}%</td>
+                        <td>
+                            <span class="badge {% if card.is_active %}bg-success{% else %}bg-danger{% endif %}">
+                                {{ "Active" if card.is_active else "Inactive" }}
+                            </span>
+                        </td>
+                        <td>
+                            <div class="btn-group" role="group">
+                                <a href="{{ url_for('cards.admin_edit_credit', card_number=card.card_number) }}" 
+                                   class="btn btn-sm btn-outline-primary" title="Edit">
+                                    <i class="bi bi-pencil"></i>
+                                </a>
+                                {% if card.is_active %}
+                                <form action="{{ url_for('cards.admin_deactivate_card', card_type='credit', card_number=card.card_number) }}" 
+                                      method="POST" style="display: inline;">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" 
+                                            onclick="return confirm('Deactivate this card?')" title="Deactivate">
+                                        <i class="bi bi-lock"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="alert alert-info">
+            <i class="bi bi-info-circle"></i> No credit cards found.
+        </div>
+        {% endif %}
+    </div>
+</div>
+<script>
+function approveRequest(requestId) {
+    const notes = prompt('Admin notes (optional):');
+    if (notes !== null) {
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = `/admin/cards/requests/${requestId}/approve`;
+        
+        const notesInput = document.createElement('input');
+        notesInput.type = 'hidden';
+        notesInput.name = 'admin_notes';
+        notesInput.value = notes || '';
+        
+        form.appendChild(notesInput);
+        document.body.appendChild(form);
+        form.submit();
+    }
+}
+
+function rejectRequest(requestId) {
+    const notes = prompt('Reason for rejection:');
+    if (notes !== null && notes.trim() !== '') {
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = `/admin/cards/requests/${requestId}/reject`;
+        
+        const notesInput = document.createElement('input');
+        notesInput.type = 'hidden';
+        notesInput.name = 'admin_notes';
+        notesInput.value = notes;
+        
+        form.appendChild(notesInput);
+        document.body.appendChild(form);
+        form.submit();
+    } else if (notes !== null) {
+        alert('Please provide a reason for rejection');
+    }
+}
+</script>
+{% endblock %}

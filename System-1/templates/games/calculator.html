@@ -1,0 +1,335 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-4">
+        <h2 style="color: var(--space-accent);">🧮 Financial Calculator</h2>
+        <p class="lead">Interactive tools to plan your financial future!</p>
+    </div>
+
+    <!-- Calculator Tabs -->
+    <ul class="nav nav-tabs mb-4" id="calculatorTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="compound-tab" data-bs-toggle="tab" data-bs-target="#compound" type="button">
+                Compound Interest
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="loan-tab" data-bs-toggle="tab" data-bs-target="#loan" type="button">
+                Loan Calculator
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="savings-tab" data-bs-toggle="tab" data-bs-target="#savings" type="button">
+                Savings Goal
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="retirement-tab" data-bs-toggle="tab" data-bs-target="#retirement" type="button">
+                Retirement
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content" id="calculatorTabContent">
+        <!-- Compound Interest Calculator -->
+        <div class="tab-pane fade show active" id="compound" role="tabpanel">
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="card bg-dark border-primary">
+                        <div class="card-header bg-primary text-dark">
+                            <h5 class="mb-0">Compound Interest Calculator</h5>
+                        </div>
+                        <div class="card-body">
+                            <div class="mb-3">
+                                <label class="form-label">Initial Amount (BRAD)</label>
+                                <input type="number" class="form-control bg-dark text-light" id="compoundPrincipal" value="1000" min="0">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Annual Interest Rate (%)</label>
+                                <input type="number" class="form-control bg-dark text-light" id="compoundRate" value="5" min="0" step="0.1">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Number of Years</label>
+                                <input type="number" class="form-control bg-dark text-light" id="compoundYears" value="10" min="1">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Compounding Frequency</label>
+                                <select class="form-select bg-dark text-light" id="compoundFreq">
+                                    <option value="1">Annually</option>
+                                    <option value="2">Semi-annually</option>
+                                    <option value="4">Quarterly</option>
+                                    <option value="12" selected>Monthly</option>
+                                    <option value="365">Daily</option>
+                                </select>
+                            </div>
+                            <button class="btn btn-primary w-100" onclick="calculateCompound()">Calculate</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card bg-dark border-success">
+                        <div class="card-header bg-success text-dark">
+                            <h5 class="mb-0">Results</h5>
+                        </div>
+                        <div class="card-body">
+                            <div id="compoundResults">
+                                <p class="text-center text-muted">Enter values and click Calculate</p>
+                            </div>
+                            <canvas id="compoundChart" width="400" height="200" style="display: none;"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Loan Calculator -->
+        <div class="tab-pane fade" id="loan" role="tabpanel">
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="card bg-dark border-warning">
+                        <div class="card-header bg-warning text-dark">
+                            <h5 class="mb-0">Loan Payment Calculator</h5>
+                        </div>
+                        <div class="card-body">
+                            <div class="mb-3">
+                                <label class="form-label">Loan Amount (BRAD)</label>
+                                <input type="number" class="form-control bg-dark text-light" id="loanAmount" value="100000" min="0">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Interest Rate (% per year)</label>
+                                <input type="number" class="form-control bg-dark text-light" id="loanRate" value="7" min="0" step="0.1">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Loan Term (years)</label>
+                                <input type="number" class="form-control bg-dark text-light" id="loanTerm" value="30" min="1">
+                            </div>
+                            <button class="btn btn-warning w-100" onclick="calculateLoan()">Calculate Payment</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card bg-dark border-info">
+                        <div class="card-header bg-info text-dark">
+                            <h5 class="mb-0">Payment Breakdown</h5>
+                        </div>
+                        <div class="card-body">
+                            <div id="loanResults">
+                                <p class="text-center text-muted">Enter loan details and click Calculate</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Savings Goal Calculator -->
+        <div class="tab-pane fade" id="savings" role="tabpanel">
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="card bg-dark border-success">
+                        <div class="card-header bg-success text-dark">
+                            <h5 class="mb-0">Savings Goal Calculator</h5>
+                        </div>
+                        <div class="card-body">
+                            <div class="mb-3">
+                                <label class="form-label">Goal Amount (BRAD)</label>
+                                <input type="number" class="form-control bg-dark text-light" id="savingsGoal" value="50000" min="0">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Current Savings (BRAD)</label>
+                                <input type="number" class="form-control bg-dark text-light" id="currentSavings" value="{{ current_user.balance }}" min="0">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Monthly Contribution (BRAD)</label>
+                                <input type="number" class="form-control bg-dark text-light" id="monthlyContrib" value="1000" min="0">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Annual Interest Rate (%)</label>
+                                <input type="number" class="form-control bg-dark text-light" id="savingsRate" value="3" min="0" step="0.1">
+                            </div>
+                            <button class="btn btn-success w-100" onclick="calculateSavings()">Calculate Timeline</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card bg-dark border-primary">
+                        <div class="card-header bg-primary text-dark">
+                            <h5 class="mb-0">Timeline to Goal</h5>
+                        </div>
+                        <div class="card-body">
+                            <div id="savingsResults">
+                                <p class="text-center text-muted">Set your goal and click Calculate</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Retirement Calculator -->
+        <div class="tab-pane fade" id="retirement" role="tabpanel">
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="card bg-dark border-danger">
+                        <div class="card-header bg-danger text-dark">
+                            <h5 class="mb-0">Retirement Planning</h5>
+                        </div>
+                        <div class="card-body">
+                            <div class="mb-3">
+                                <label class="form-label">Current Age</label>
+                                <input type="number" class="form-control bg-dark text-light" id="currentAge" value="30" min="18" max="100">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Retirement Age</label>
+                                <input type="number" class="form-control bg-dark text-light" id="retirementAge" value="65" min="50" max="100">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Current Retirement Savings (BRAD)</label>
+                                <input type="number" class="form-control bg-dark text-light" id="currentRetirement" value="10000" min="0">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Monthly Contribution (BRAD)</label>
+                                <input type="number" class="form-control bg-dark text-light" id="monthlyRetirement" value="2000" min="0">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Expected Annual Return (%)</label>
+                                <input type="number" class="form-control bg-dark text-light" id="retirementReturn" value="8" min="0" step="0.1">
+                            </div>
+                            <button class="btn btn-danger w-100" onclick="calculateRetirement()">Plan Retirement</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card bg-dark border-warning">
+                        <div class="card-header bg-warning text-dark">
+                            <h5 class="mb-0">Retirement Projection</h5>
+                        </div>
+                        <div class="card-body">
+                            <div id="retirementResults">
+                                <p class="text-center text-muted">Enter your retirement details</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="text-center mt-4">
+        <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary">
+            <i class="bi bi-arrow-left"></i> Back to Games
+        </a>
+    </div>
+</div>
+
+<script>
+function calculateCompound() {
+    const principal = parseFloat(document.getElementById('compoundPrincipal').value);
+    const rate = parseFloat(document.getElementById('compoundRate').value) / 100;
+    const years = parseInt(document.getElementById('compoundYears').value);
+    const frequency = parseInt(document.getElementById('compoundFreq').value);
+    
+    const amount = principal * Math.pow((1 + rate/frequency), frequency * years);
+    const interest = amount - principal;
+    
+    document.getElementById('compoundResults').innerHTML = `
+        <div class="text-center">
+            <h4 class="text-success">Final Amount: ${amount.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})} BRAD</h4>
+            <p>Initial Investment: ${principal.toLocaleString()} BRAD</p>
+            <p>Interest Earned: <span class="text-warning">${interest.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})} BRAD</span></p>
+            <p>Total Growth: <span class="text-info">${((amount/principal - 1) * 100).toFixed(2)}%</span></p>
+        </div>
+    `;
+}
+
+function calculateLoan() {
+    const amount = parseFloat(document.getElementById('loanAmount').value);
+    const rate = parseFloat(document.getElementById('loanRate').value) / 100 / 12;
+    const payments = parseInt(document.getElementById('loanTerm').value) * 12;
+    
+    const monthlyPayment = amount * (rate * Math.pow(1 + rate, payments)) / (Math.pow(1 + rate, payments) - 1);
+    const totalPaid = monthlyPayment * payments;
+    const totalInterest = totalPaid - amount;
+    
+    document.getElementById('loanResults').innerHTML = `
+        <div class="text-center">
+            <h4 class="text-warning">Monthly Payment: ${monthlyPayment.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})} BRAD</h4>
+            <hr>
+            <p>Total Amount Paid: ${totalPaid.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})} BRAD</p>
+            <p>Total Interest: <span class="text-danger">${totalInterest.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})} BRAD</span></p>
+            <div class="progress mt-3">
+                <div class="progress-bar bg-success" style="width: ${(amount/totalPaid)*100}%"></div>
+                <div class="progress-bar bg-danger" style="width: ${(totalInterest/totalPaid)*100}%"></div>
+            </div>
+            <small class="text-muted">Green: Principal | Red: Interest</small>
+        </div>
+    `;
+}
+
+function calculateSavings() {
+    const goal = parseFloat(document.getElementById('savingsGoal').value);
+    const current = parseFloat(document.getElementById('currentSavings').value);
+    const monthly = parseFloat(document.getElementById('monthlyContrib').value);
+    const rate = parseFloat(document.getElementById('savingsRate').value) / 100 / 12;
+    
+    let balance = current;
+    let months = 0;
+    
+    while (balance < goal && months < 600) { // Max 50 years
+        balance = balance * (1 + rate) + monthly;
+        months++;
+    }
+    
+    const years = Math.floor(months / 12);
+    const remainingMonths = months % 12;
+    
+    document.getElementById('savingsResults').innerHTML = `
+        <div class="text-center">
+            <h4 class="text-success">Time to Goal: ${years} years, ${remainingMonths} months</h4>
+            <hr>
+            <p>Goal Amount: ${goal.toLocaleString()} BRAD</p>
+            <p>Starting Amount: ${current.toLocaleString()} BRAD</p>
+            <p>Monthly Savings: ${monthly.toLocaleString()} BRAD</p>
+            <p>Total Contributed: <span class="text-info">${(monthly * months + current).toLocaleString()} BRAD</span></p>
+            <div class="progress mt-3">
+                <div class="progress-bar bg-primary" style="width: ${(current/goal)*100}%"></div>
+            </div>
+            <small class="text-muted">Current progress: ${((current/goal)*100).toFixed(1)}%</small>
+        </div>
+    `;
+}
+
+function calculateRetirement() {
+    const currentAge = parseInt(document.getElementById('currentAge').value);
+    const retirementAge = parseInt(document.getElementById('retirementAge').value);
+    const currentSavings = parseFloat(document.getElementById('currentRetirement').value);
+    const monthlyContrib = parseFloat(document.getElementById('monthlyRetirement').value);
+    const annualReturn = parseFloat(document.getElementById('retirementReturn').value) / 100;
+    
+    const years = retirementAge - currentAge;
+    const months = years * 12;
+    const monthlyRate = annualReturn / 12;
+    
+    // Future value of current savings
+    const futureCurrentSavings = currentSavings * Math.pow(1 + annualReturn, years);
+    
+    // Future value of monthly contributions
+    const futureContributions = monthlyContrib * (Math.pow(1 + monthlyRate, months) - 1) / monthlyRate;
+    
+    const totalRetirement = futureCurrentSavings + futureContributions;
+    const totalContributed = currentSavings + (monthlyContrib * months);
+    
+    document.getElementById('retirementResults').innerHTML = `
+        <div class="text-center">
+            <h4 class="text-success">Retirement Fund: ${totalRetirement.toLocaleString('en-US', {minimumFractionDigits: 0, maximumFractionDigits: 0})} BRAD</h4>
+            <hr>
+            <p>Years to Retirement: ${years}</p>
+            <p>Total Contributed: ${totalContributed.toLocaleString()} BRAD</p>
+            <p>Investment Growth: <span class="text-warning">${(totalRetirement - totalContributed).toLocaleString('en-US', {minimumFractionDigits: 0, maximumFractionDigits: 0})} BRAD</span></p>
+            <p>Monthly Income at 4% withdrawal: <span class="text-info">${(totalRetirement * 0.04 / 12).toLocaleString('en-US', {minimumFractionDigits: 0, maximumFractionDigits: 0})} BRAD</span></p>
+        </div>
+    `;
+}
+</script>
+{% endblock %}

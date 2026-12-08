@@ -1,0 +1,312 @@
+
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-4">
+        <h2 style="color: var(--space-accent);">🧮 Math Quiz Challenge</h2>
+        <p class="lead">Solve math problems and earn BRAD rewards!</p>
+    </div>
+
+    <div class="row justify-content-center">
+        <div class="col-md-8">
+            <!-- Start Screen -->
+            <div id="startScreen" class="text-center">
+                <div class="card bg-dark border-info">
+                    <div class="card-body">
+                        <i class="bi bi-calculator-fill text-info" style="font-size: 4rem;"></i>
+                        <h3 class="mt-3">Ready for Math Challenge?</h3>
+                        <p class="text-muted">Answer 10 math questions correctly to earn rewards!</p>
+                        <button class="btn btn-info btn-lg" onclick="startQuiz()">
+                            <i class="bi bi-play-circle"></i> Start Quiz
+                        </button>
+                        <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary mt-2">
+                            <i class="bi bi-arrow-left"></i> Back
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Quiz Screen -->
+            <div id="quizScreen" style="display: none;">
+                <div class="card bg-dark border-primary">
+                    <div class="card-header bg-primary text-dark d-flex justify-content-between">
+                        <span>Question <span id="currentQ">1</span>/10</span>
+                        <span>Score: <span id="score">0</span></span>
+                        <span>Time: <span id="timer">30</span>s</span>
+                    </div>
+                    <div class="card-body">
+                        <h4 id="question" class="mb-4 text-center"></h4>
+                        <div id="options" class="d-grid gap-2">
+                            <!-- Options populated by JS -->
+                        </div>
+                        <div id="feedback" class="mt-3" style="display: none;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Results Screen -->
+            <div id="resultsScreen" style="display: none;">
+                <div class="card bg-dark border-success">
+                    <div class="card-header bg-success text-dark">
+                        <h5 class="mb-0">Quiz Complete!</h5>
+                    </div>
+                    <div class="card-body text-center">
+                        <i class="bi bi-trophy-fill text-warning" style="font-size: 4rem;"></i>
+                        <h3 class="mt-3">You scored <span id="finalScore">0</span>/10</h3>
+                        <h4 class="text-success">Earned: <span id="earned">0</span> BRAD</h4>
+                        <div class="mt-4">
+                            <button class="btn btn-primary" onclick="startQuiz()">Play Again</button>
+                            <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary">Back to Games</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let currentQuestion = 0;
+let score = 0;
+let questions = [];
+let timeLeft = 30;
+let timerInterval;
+
+function generateQuestions() {
+    const questionTypes = [
+        () => generateAddition(),
+        () => generateSubtraction(),
+        () => generateMultiplication(),
+        () => generateDivision(),
+        () => generatePercentage(),
+        () => generateSquare(),
+        () => generateCube(),
+        () => generateFraction()
+    ];
+    
+    questions = [];
+    for (let i = 0; i < 10; i++) {
+        const type = questionTypes[Math.floor(Math.random() * questionTypes.length)];
+        questions.push(type());
+    }
+}
+
+function generateAddition() {
+    const a = Math.floor(Math.random() * 100) + 1;
+    const b = Math.floor(Math.random() * 100) + 1;
+    const correct = a + b;
+    return {
+        question: `${a} + ${b} = ?`,
+        correct: correct,
+        options: generateOptions(correct)
+    };
+}
+
+function generateSubtraction() {
+    const a = Math.floor(Math.random() * 100) + 50;
+    const b = Math.floor(Math.random() * 50) + 1;
+    const correct = a - b;
+    return {
+        question: `${a} - ${b} = ?`,
+        correct: correct,
+        options: generateOptions(correct)
+    };
+}
+
+function generateMultiplication() {
+    const a = Math.floor(Math.random() * 20) + 1;
+    const b = Math.floor(Math.random() * 20) + 1;
+    const correct = a * b;
+    return {
+        question: `${a} × ${b} = ?`,
+        correct: correct,
+        options: generateOptions(correct)
+    };
+}
+
+function generateDivision() {
+    const b = Math.floor(Math.random() * 12) + 1;
+    const correct = Math.floor(Math.random() * 20) + 1;
+    const a = b * correct;
+    return {
+        question: `${a} ÷ ${b} = ?`,
+        correct: correct,
+        options: generateOptions(correct)
+    };
+}
+
+function generatePercentage() {
+    const num = Math.floor(Math.random() * 200) + 50;
+    const percent = [10, 20, 25, 50, 75][Math.floor(Math.random() * 5)];
+    const correct = Math.floor(num * percent / 100);
+    return {
+        question: `${percent}% of ${num} = ?`,
+        correct: correct,
+        options: generateOptions(correct)
+    };
+}
+
+function generateSquare() {
+    const num = Math.floor(Math.random() * 15) + 1;
+    const correct = num * num;
+    return {
+        question: `${num}² = ?`,
+        correct: correct,
+        options: generateOptions(correct)
+    };
+}
+
+function generateCube() {
+    const num = Math.floor(Math.random() * 8) + 1;
+    const correct = num * num * num;
+    return {
+        question: `${num}³ = ?`,
+        correct: correct,
+        options: generateOptions(correct)
+    };
+}
+
+function generateFraction() {
+    const num = [2, 3, 4, 5, 6, 8, 10][Math.floor(Math.random() * 7)];
+    const denom = [2, 3, 4, 5][Math.floor(Math.random() * 4)];
+    const whole = Math.floor(Math.random() * 100) + 20;
+    const correct = Math.floor(whole / denom);
+    return {
+        question: `${whole} ÷ ${denom} = ? (round down)`,
+        correct: correct,
+        options: generateOptions(correct)
+    };
+}
+
+function generateOptions(correct) {
+    const options = [correct];
+    while (options.length < 4) {
+        const offset = Math.floor(Math.random() * 20) - 10;
+        const option = correct + offset;
+        if (option > 0 && !options.includes(option)) {
+            options.push(option);
+        }
+    }
+    return options.sort(() => Math.random() - 0.5);
+}
+
+function startQuiz() {
+    currentQuestion = 0;
+    score = 0;
+    generateQuestions();
+    document.getElementById('startScreen').style.display = 'none';
+    document.getElementById('resultsScreen').style.display = 'none';
+    document.getElementById('quizScreen').style.display = 'block';
+    showQuestion();
+}
+
+function showQuestion() {
+    if (currentQuestion >= questions.length) {
+        endQuiz();
+        return;
+    }
+    
+    const q = questions[currentQuestion];
+    document.getElementById('currentQ').textContent = currentQuestion + 1;
+    document.getElementById('score').textContent = score;
+    document.getElementById('question').textContent = q.question;
+    document.getElementById('feedback').style.display = 'none';
+    
+    const optionsDiv = document.getElementById('options');
+    optionsDiv.innerHTML = '';
+    
+    q.options.forEach(opt => {
+        const btn = document.createElement('button');
+        btn.className = 'btn btn-outline-primary';
+        btn.textContent = opt;
+        btn.onclick = () => checkAnswer(opt, q.correct, btn);
+        optionsDiv.appendChild(btn);
+    });
+    
+    startTimer();
+}
+
+function startTimer() {
+    timeLeft = 30;
+    document.getElementById('timer').textContent = timeLeft;
+    
+    clearInterval(timerInterval);
+    timerInterval = setInterval(() => {
+        timeLeft--;
+        document.getElementById('timer').textContent = timeLeft;
+        
+        if (timeLeft <= 0) {
+            clearInterval(timerInterval);
+            showFeedback(false, questions[currentQuestion].correct);
+            setTimeout(() => {
+                currentQuestion++;
+                showQuestion();
+            }, 2000);
+        }
+    }, 1000);
+}
+
+function checkAnswer(selected, correct, btn) {
+    clearInterval(timerInterval);
+    const isCorrect = selected === correct;
+    
+    if (isCorrect) {
+        score++;
+        btn.className = 'btn btn-success';
+    } else {
+        btn.className = 'btn btn-danger';
+    }
+    
+    // Disable all buttons
+    document.querySelectorAll('#options button').forEach(b => b.disabled = true);
+    
+    // Highlight correct answer
+    document.querySelectorAll('#options button').forEach(b => {
+        if (parseInt(b.textContent) === correct) {
+            b.className = 'btn btn-success';
+        }
+    });
+    
+    showFeedback(isCorrect, correct);
+    
+    setTimeout(() => {
+        currentQuestion++;
+        showQuestion();
+    }, 2000);
+}
+
+function showFeedback(isCorrect, correct) {
+    const feedback = document.getElementById('feedback');
+    feedback.style.display = 'block';
+    if (isCorrect) {
+        feedback.className = 'alert alert-success';
+        feedback.textContent = '✓ Correct!';
+    } else {
+        feedback.className = 'alert alert-danger';
+        feedback.textContent = `✗ Wrong! Correct answer is ${correct}`;
+    }
+}
+
+function endQuiz() {
+    clearInterval(timerInterval);
+    document.getElementById('quizScreen').style.display = 'none';
+    document.getElementById('resultsScreen').style.display = 'block';
+    document.getElementById('finalScore').textContent = score;
+    
+    const earned = score * 30;
+    document.getElementById('earned').textContent = earned;
+    
+    // Award BRAD
+    if (earned > 0) {
+        const formData = new FormData();
+        formData.append('score', score);
+        
+        fetch('/games/math-quiz/complete', {
+            method: 'POST',
+            body: formData
+        });
+    }
+}
+</script>
+{% endblock %}

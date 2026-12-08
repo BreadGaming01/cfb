@@ -1,0 +1,308 @@
+
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-4">
+        <h2 style="color: var(--space-accent); font-size: 2.5rem;">⚡ Reaction Time</h2>
+        <p class="lead text-muted">Test your reflexes! Click when it turns green!</p>
+        <div class="mt-3">
+            <h4>Balance: <span id="balance" class="text-success">{{ "%.0f"|format(current_user.balance) }}</span> BRAD</h4>
+            <h5>Best Time: <span id="bestTime" class="text-warning">-</span> ms</h5>
+            <h5>Average: <span id="avgTime" class="text-info">-</span> ms</h5>
+        </div>
+    </div>
+
+    <div class="row justify-content-center">
+        <div class="col-lg-8">
+            <div class="card bg-gradient-dark border-warning">
+                <div class="card-body">
+                    <div class="reaction-area" id="reactionArea" onclick="handleClick()">
+                        <div class="reaction-content">
+                            <h3 id="reactionText">Click to Start</h3>
+                            <p id="reactionSubtext" class="text-muted">Complete 5 rounds</p>
+                        </div>
+                    </div>
+
+                    <div class="mt-4">
+                        <h5>Results:</h5>
+                        <div id="results" class="results-list"></div>
+                    </div>
+                    
+                    <div class="text-center mt-4">
+                        <button class="btn btn-warning btn-lg" onclick="resetGame()">
+                            <i class="bi bi-arrow-clockwise"></i> New Game
+                        </button>
+                        <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary btn-lg">
+                            <i class="bi bi-arrow-left"></i> Back to Games
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.reaction-area {
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    border: 5px solid #0f3460;
+    border-radius: 25px;
+    min-height: 350px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    position: relative;
+    overflow: hidden;
+}
+
+.reaction-area::before {
+    content: '';
+    position: absolute;
+    top: -50%;
+    left: -50%;
+    width: 200%;
+    height: 200%;
+    background: radial-gradient(circle, rgba(0, 212, 255, 0.1) 0%, transparent 70%);
+    animation: pulse 3s ease-in-out infinite;
+}
+
+.reaction-content {
+    position: relative;
+    z-index: 1;
+    text-align: center;
+}
+
+.reaction-area.waiting {
+    background: linear-gradient(135deg, #ff4444 0%, #cc0000 100%);
+    border-color: #ff0000;
+}
+
+.reaction-area.ready {
+    background: linear-gradient(135deg, #00ff88 0%, #00cc66 100%);
+    border-color: #00ff00;
+    animation: greenPulse 0.5s infinite;
+}
+
+.reaction-area.too-early {
+    background: linear-gradient(135deg, #ff9900 0%, #cc6600 100%);
+    border-color: #ff6600;
+    animation: shake 0.5s;
+}
+
+.results-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    gap: 10px;
+}
+
+.result-badge {
+    background: linear-gradient(135deg, #0f3460 0%, #16213e 100%);
+    border: 2px solid #00d4ff;
+    border-radius: 10px;
+    padding: 10px;
+    text-align: center;
+}
+
+@keyframes pulse {
+    0%, 100% { transform: scale(1) rotate(0deg); }
+    50% { transform: scale(1.1) rotate(180deg); }
+}
+
+@keyframes greenPulse {
+    0%, 100% { box-shadow: 0 0 20px rgba(0, 255, 136, 0.8); }
+    50% { box-shadow: 0 0 40px rgba(0, 255, 136, 1); }
+}
+
+@keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-10px); }
+    75% { transform: translateX(10px); }
+}
+</style>
+
+<script>
+let state = 'idle'; // idle, waiting, ready, finished
+let startTime = 0;
+let waitTimeout = null;
+let results = [];
+let round = 0;
+const totalRounds = 5;
+
+function handleClick() {
+    const area = document.getElementById('reactionArea');
+    const text = document.getElementById('reactionText');
+    const subtext = document.getElementById('reactionSubtext');
+    
+    if (state === 'idle') {
+        startWaiting();
+    } else if (state === 'waiting') {
+        // Too early!
+        clearTimeout(waitTimeout);
+        area.classList.remove('waiting');
+        area.classList.add('too-early');
+        text.textContent = 'Too Early!';
+        subtext.textContent = 'Wait for green...';
+        playWrongSound();
+        
+        setTimeout(() => {
+            area.classList.remove('too-early');
+            state = 'idle';
+            text.textContent = 'Click to Try Again';
+            subtext.textContent = `Round ${round + 1}/${totalRounds}`;
+        }, 1500);
+    } else if (state === 'ready') {
+        // Record reaction time
+        const reactionTime = Date.now() - startTime;
+        results.push(reactionTime);
+        round++;
+        
+        area.classList.remove('ready');
+        text.textContent = `${reactionTime} ms`;
+        subtext.textContent = 'Great!';
+        playCorrectSound();
+        
+        updateResults();
+        
+        if (round < totalRounds) {
+            setTimeout(() => {
+                state = 'idle';
+                text.textContent = 'Click to Continue';
+                subtext.textContent = `Round ${round + 1}/${totalRounds}`;
+            }, 1000);
+        } else {
+            finishGame();
+        }
+    }
+}
+
+function startWaiting() {
+    const area = document.getElementById('reactionArea');
+    const text = document.getElementById('reactionText');
+    const subtext = document.getElementById('reactionSubtext');
+    
+    state = 'waiting';
+    area.classList.add('waiting');
+    text.textContent = 'Wait...';
+    subtext.textContent = 'Get ready...';
+    
+    const waitTime = 2000 + Math.random() * 3000; // 2-5 seconds
+    
+    waitTimeout = setTimeout(() => {
+        state = 'ready';
+        area.classList.remove('waiting');
+        area.classList.add('ready');
+        text.textContent = 'CLICK NOW!';
+        subtext.textContent = '';
+        startTime = Date.now();
+    }, waitTime);
+}
+
+function updateResults() {
+    const resultsDiv = document.getElementById('results');
+    const best = Math.min(...results);
+    const avg = results.reduce((a, b) => a + b, 0) / results.length;
+    
+    document.getElementById('bestTime').textContent = best.toFixed(0);
+    document.getElementById('avgTime').textContent = avg.toFixed(0);
+    
+    resultsDiv.innerHTML = results.map((time, index) => `
+        <div class="result-badge">
+            <strong>R${index + 1}</strong><br>
+            <span style="color: ${time === best ? '#00ff00' : '#00d4ff'}">${time} ms</span>
+        </div>
+    `).join('');
+}
+
+function finishGame() {
+    state = 'finished';
+    const area = document.getElementById('reactionArea');
+    const text = document.getElementById('reactionText');
+    const subtext = document.getElementById('reactionSubtext');
+    
+    const avg = results.reduce((a, b) => a + b, 0) / results.length;
+    
+    text.textContent = 'Game Complete!';
+    subtext.textContent = `Average: ${avg.toFixed(0)} ms`;
+    
+    submitScore(avg);
+}
+
+async function submitScore(avgTime) {
+    try {
+        const formData = new FormData();
+        formData.append('avg_time', avgTime);
+        
+        const response = await fetch('{{ url_for("mini_games.reaction_time_complete") }}', {
+            method: 'POST',
+            body: formData
+        });
+        
+        const data = await response.json();
+        if (data.success && data.reward > 0) {
+            document.getElementById('balance').textContent = data.balance.toFixed(0) + ' BRAD';
+            setTimeout(() => {
+                alert(`Excellent reflexes!\nEarned: ${data.reward} BRAD`);
+            }, 500);
+        }
+    } catch (error) {
+        console.error('Error submitting score:', error);
+    }
+}
+
+function resetGame() {
+    clearTimeout(waitTimeout);
+    state = 'idle';
+    results = [];
+    round = 0;
+    
+    const area = document.getElementById('reactionArea');
+    const text = document.getElementById('reactionText');
+    const subtext = document.getElementById('reactionSubtext');
+    
+    area.className = 'reaction-area';
+    text.textContent = 'Click to Start';
+    subtext.textContent = 'Complete 5 rounds';
+    
+    document.getElementById('results').innerHTML = '';
+    document.getElementById('bestTime').textContent = '-';
+    document.getElementById('avgTime').textContent = '-';
+}
+
+function playCorrectSound() {
+    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    const oscillator = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+    
+    oscillator.frequency.value = 800;
+    oscillator.type = 'sine';
+    gainNode.gain.setValueAtTime(0.2, audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.1);
+    
+    oscillator.start(audioContext.currentTime);
+    oscillator.stop(audioContext.currentTime + 0.1);
+}
+
+function playWrongSound() {
+    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    const oscillator = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+    
+    oscillator.frequency.value = 200;
+    oscillator.type = 'sawtooth';
+    gainNode.gain.setValueAtTime(0.2, audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.2);
+    
+    oscillator.start(audioContext.currentTime);
+    oscillator.stop(audioContext.currentTime + 0.2);
+}
+</script>
+{% endblock %}

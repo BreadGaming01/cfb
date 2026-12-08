@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container my-5">
+    <div class="row">
+        <div class="col-md-8">
+            <h2>✏️ Edit Course</h2>
+            <hr>
+            
+            <form method="POST" enctype="multipart/form-data" class="space-card p-4">
+                <div class="mb-4">
+                    <label for="name" class="form-label">
+                        <strong>Course Name</strong>
+                    </label>
+                    <input type="text" class="form-control" id="name" name="name" value="{{ course.name }}" required>
+                </div>
+                
+                <div class="mb-4">
+                    <label for="description" class="form-label">
+                        <strong>Description</strong>
+                    </label>
+                    <textarea class="form-control" id="description" name="description" rows="5" required>{{ course.description }}</textarea>
+                </div>
+                
+                <div class="mb-4">
+                    <label for="price" class="form-label">
+                        <strong>Price (BRAD)</strong>
+                    </label>
+                    <div class="input-group">
+                        <input type="number" class="form-control" id="price" name="price" value="{{ course.price }}" min="0" step="0.01" required>
+                        <span class="input-group-text">BRAD</span>
+                    </div>
+                    <small class="text-muted">Set to 0 for free course</small>
+                </div>
+                
+                <div class="mb-4">
+                    <label for="thumbnail" class="form-label">
+                        <strong>Course Thumbnail (Optional)</strong>
+                    </label>
+                    {% if course.thumbnail %}
+                    <div class="mb-3">
+                        <img src="/static/{{ course.thumbnail }}" class="img-fluid rounded" alt="{{ course.name }}" style="max-height: 200px;">
+                        <p class="text-muted mt-2">Current thumbnail</p>
+                    </div>
+                    {% endif %}
+                    <input type="file" class="form-control" id="thumbnail" name="thumbnail" accept="image/*">
+                    <small class="text-muted">Upload a new image to replace current thumbnail</small>
+                </div>
+                
+                <div class="d-grid gap-2">
+                    <button type="submit" class="btn space-button btn-lg">
+                        <i class="bi bi-check-circle"></i> Save Changes
+                    </button>
+                    <a href="{{ url_for('courses.view_course', course_id=course.id) }}" class="btn btn-outline-secondary">
+                        Cancel
+                    </a>
+                </div>
+            </form>
+        </div>
+        
+        <div class="col-md-4">
+            <div class="space-card p-4">
+                <h5>ℹ️ Course Info</h5>
+                <hr>
+                
+                <p>
+                    <strong>Enrolled Students:</strong><br>
+                    {{ course.get_enrollment_count() }}
+                </p>
+                
+                <p>
+                    <strong>Materials:</strong><br>
+                    {{ course.get_content()|length }} items
+                </p>
+                
+                <p>
+                    <strong>Created:</strong><br>
+                    {{ course.created_at[:10] }}
+                </p>
+                
+                <hr>
+                
+                <a href="{{ url_for('courses.add_content', course_id=course.id) }}" class="btn space-button w-100 mb-2">
+                    <i class="bi bi-plus-circle"></i> Add Content
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .space-card {
+        background: rgba(10, 10, 42, 0.8);
+        border: 1px solid #2a4a8a;
+        border-radius: 15px;
+        box-shadow: 0 0 20px rgba(74, 144, 226, 0.2);
+    }
+    .space-button {
+        background: linear-gradient(135deg, #4a90e2, #357abd);
+        border: none;
+        color: white;
+        font-weight: 500;
+    }
+    .space-button:hover {
+        background: linear-gradient(135deg, #357abd, #2a5fa3);
+        color: white;
+    }
+</style>
+{% endblock %}

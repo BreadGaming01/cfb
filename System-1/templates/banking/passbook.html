@@ -1,0 +1,122 @@
+{% extends 'base.html' %}
+
+{% block title %}Passbook{% endblock %}
+
+{% block head %}
+{{ super() }}
+<!-- Add Animate.css for animations -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css" />
+<!-- Add Font Awesome for icons -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+<style>
+    .category-icon {
+        margin-right: 8px;
+        font-size: 1.2rem;
+        width: 24px;
+        text-align: center;
+    }
+    
+    .transaction-row:hover .category-icon {
+        animation-duration: 1s;
+        animation-fill-mode: both;
+    }
+    
+    .transaction-description {
+        display: flex;
+        align-items: center;
+    }
+    
+    /* Highlight for recent transactions */
+    .recent-transaction {
+        background-color: rgba(255, 255, 220, 0.1);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="card space-card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h3>Account Passbook</h3>
+            <a href="{{ url_for('banking.download_passbook') }}" class="btn btn-primary space-button">
+                <i class="bi bi-download me-1"></i> Download PDF
+            </a>
+        </div>
+        <div class="card-body">
+            {% if transactions %}
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead class="table-dark">
+                            <tr>
+                                <th>Date & Time</th>
+                                <th>Description</th>
+                                <th>Amount</th>
+                                <th>Balance</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for transaction in transactions %}
+                                <tr class="transaction-row {{ 'recent-transaction' if loop.index <= 3 }}">
+                                    <td>{{ transaction.get('timestamp_ist', transaction.get('timestamp', 'N/A')) }}</td>
+                                    <td class="transaction-description">
+                                        <div class="category-icon animate__animated animate__{{ transaction.get('animation', 'fadeIn') }}" 
+                                             style="color: {{ transaction.get('color', '#6c757d') }}">
+                                            <i class="fas {{ transaction.get('icon', 'fa-question-circle') }}"></i>
+                                        </div>
+                                        {{ transaction.get('description', 'Transaction') }}
+                                    </td>
+                                    <td class="{{ 'text-success' if transaction.get('type') == 'credit' else 'text-danger' }}">
+                                        {% if transaction.get('type') == 'credit' %}
+                                            +{{ "%.2f" % transaction.get('amount', 0) }} BRAD
+                                        {% else %}
+                                            -{{ "%.2f" % transaction.get('amount', 0) }} BRAD
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ "%.2f" % transaction.get('balance', 0) }} BRAD</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="alert alert-info">
+                    <p>No transactions found in your passbook.</p>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<script>
+    // Add animation on hover
+    document.addEventListener('DOMContentLoaded', function() {
+        const transactionRows = document.querySelectorAll('.transaction-row');
+        
+        transactionRows.forEach(row => {
+            const icon = row.querySelector('.category-icon');
+            const animationClass = icon.classList[2]; // Get the animate__X class
+            
+            row.addEventListener('mouseenter', function() {
+                // Remove any existing animation classes and add the one from data
+                icon.classList.forEach(cls => {
+                    if (cls.startsWith('animate__') && cls !== 'animate__animated') {
+                        icon.classList.remove(cls);
+                    }
+                });
+                icon.classList.add(animationClass);
+            });
+            
+            row.addEventListener('mouseleave', function() {
+                // Allow animation to complete by not removing it immediately
+                setTimeout(() => {
+                    icon.classList.forEach(cls => {
+                        if (cls.startsWith('animate__') && cls !== 'animate__animated') {
+                            icon.classList.remove(cls);
+                        }
+                    });
+                }, 1000);
+            });
+        });
+    });
+</script>
+{% endblock %}

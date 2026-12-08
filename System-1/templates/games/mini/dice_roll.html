@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-5">
+        <h2 style="color: var(--space-accent); font-size: 2.5rem;">🎲 Dice Roll Challenge</h2>
+        <p class="lead text-muted">Guess the number and win 6x your bet!</p>
+        <div class="mt-3">
+            <h4>Your Balance: <span id="balance" class="text-success">{{ "%.2f"|format(current_user.balance) }}</span> BRAD</h4>
+        </div>
+    </div>
+
+    <div class="row justify-content-center">
+        <div class="col-lg-8">
+            <div class="card bg-gradient-dark border-danger">
+                <div class="card-body">
+                    <form id="diceForm">
+                        <!-- Bet Amount Section -->
+                        <div class="mb-4">
+                            <label class="form-label fw-bold">How Much to Bet?</label>
+                            <div class="input-group mb-2">
+                                <span class="input-group-text bg-danger text-white">💰</span>
+                                <input type="number" class="form-control form-control-lg" id="betAmount" min="10" step="10" value="100" required>
+                                <span class="input-group-text">BRAD</span>
+                            </div>
+                            <small class="text-muted">Quick bet buttons:</small>
+                            <div class="btn-group w-100 mt-2" role="group">
+                                <button type="button" class="btn btn-outline-danger btn-sm" onclick="document.getElementById('betAmount').value = 50;">50</button>
+                                <button type="button" class="btn btn-outline-danger btn-sm" onclick="document.getElementById('betAmount').value = 100;">100</button>
+                                <button type="button" class="btn btn-outline-danger btn-sm" onclick="document.getElementById('betAmount').value = 500;">500</button>
+                                <button type="button" class="btn btn-outline-danger btn-sm" onclick="document.getElementById('betAmount').value = 1000;">1000</button>
+                            </div>
+                        </div>
+
+                        <!-- Dice Number Selection -->
+                        <div class="mb-4">
+                            <label class="form-label fw-bold">Pick Your Lucky Number (1-6)</label>
+                            <div class="row g-2">
+                                <div class="col-4">
+                                    <input type="radio" class="btn-check" name="guess" id="dice1" value="1" checked>
+                                    <label class="btn btn-outline-light w-100 btn-lg" for="dice1" style="font-size: 1.5rem;">🎲 1</label>
+                                </div>
+                                <div class="col-4">
+                                    <input type="radio" class="btn-check" name="guess" id="dice2" value="2">
+                                    <label class="btn btn-outline-light w-100 btn-lg" for="dice2" style="font-size: 1.5rem;">🎲 2</label>
+                                </div>
+                                <div class="col-4">
+                                    <input type="radio" class="btn-check" name="guess" id="dice3" value="3">
+                                    <label class="btn btn-outline-light w-100 btn-lg" for="dice3" style="font-size: 1.5rem;">🎲 3</label>
+                                </div>
+                                <div class="col-4">
+                                    <input type="radio" class="btn-check" name="guess" id="dice4" value="4">
+                                    <label class="btn btn-outline-light w-100 btn-lg" for="dice4" style="font-size: 1.5rem;">🎲 4</label>
+                                </div>
+                                <div class="col-4">
+                                    <input type="radio" class="btn-check" name="guess" id="dice5" value="5">
+                                    <label class="btn btn-outline-light w-100 btn-lg" for="dice5" style="font-size: 1.5rem;">🎲 5</label>
+                                </div>
+                                <div class="col-4">
+                                    <input type="radio" class="btn-check" name="guess" id="dice6" value="6">
+                                    <label class="btn btn-outline-light w-100 btn-lg" for="dice6" style="font-size: 1.5rem;">🎲 6</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Result Display -->
+                        <div id="diceDisplay" class="text-center mb-4" style="min-height: 80px; font-size: 3rem;"></div>
+                        <div id="result" class="alert" style="display: none;"></div>
+
+                        <!-- Play Button -->
+                        <button type="submit" class="btn btn-danger btn-lg w-100 fw-bold" id="rollBtn">
+                            <i class="bi bi-arrow-clockwise"></i> ROLL THE DICE
+                        </button>
+
+                        <div class="mt-3 text-center">
+                            <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary btn-sm">
+                                <i class="bi bi-arrow-left"></i> Back to Games
+                            </a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.getElementById('diceForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    
+    const bet = parseFloat(document.getElementById('betAmount').value);
+    const guess = parseInt(document.querySelector('input[name="guess"]:checked').value);
+    const rollBtn = document.getElementById('rollBtn');
+    const diceDisplay = document.getElementById('diceDisplay');
+    const resultDiv = document.getElementById('result');
+    
+    rollBtn.disabled = true;
+    resultDiv.style.display = 'none';
+    
+    // Animate dice roll
+    let roll = 1;
+    const animation = setInterval(() => {
+        roll = Math.floor(Math.random() * 6) + 1;
+        diceDisplay.textContent = '🎲 ' + roll;
+    }, 50);
+    
+    const formData = new FormData();
+    formData.append('bet', bet);
+    formData.append('guess', guess);
+    
+    try {
+        const response = await fetch('/games/dice-roll/play', {
+            method: 'POST',
+            body: formData
+        });
+        
+        const data = await response.json();
+        
+        setTimeout(() => {
+            clearInterval(animation);
+            
+            if (data.success) {
+                diceDisplay.textContent = '🎲 ' + data.roll;
+                document.getElementById('balance').textContent = data.balance.toFixed(2);
+                
+                if (data.won) {
+                    resultDiv.className = 'alert alert-success alert-lg';
+                    resultDiv.innerHTML = `<h4>🎉 YOU WON!</h4>
+                        <p>You rolled <strong>${data.roll}</strong> and won <strong>${data.winnings.toFixed(2)} BRAD</strong>!</p>`;
+                } else {
+                    resultDiv.className = 'alert alert-danger alert-lg';
+                    resultDiv.innerHTML = `<h4>❌ YOU LOST!</h4>
+                        <p>You rolled <strong>${data.roll}</strong>. Better luck next time!</p>`;
+                }
+                
+                resultDiv.style.display = 'block';
+            } else {
+                resultDiv.className = 'alert alert-warning';
+                resultDiv.innerHTML = data.message;
+                resultDiv.style.display = 'block';
+            }
+            
+            rollBtn.disabled = false;
+        }, 500);
+    } catch (error) {
+        clearInterval(animation);
+        resultDiv.className = 'alert alert-danger';
+        resultDiv.innerHTML = 'Error: ' + error.message;
+        resultDiv.style.display = 'block';
+        rollBtn.disabled = false;
+    }
+});
+</script>
+{% endblock %}

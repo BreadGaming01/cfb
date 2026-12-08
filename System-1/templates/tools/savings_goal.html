@@ -1,0 +1,494 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-4">
+        <h2 style="color: var(--space-accent);">🎯 Savings Goals</h2>
+        <p class="lead">Set and track your financial targets</p>
+    </div>
+
+    <div class="row">
+        <!-- Create Goal Form -->
+        <div class="col-md-4">
+            <div class="card bg-dark border-success">
+                <div class="card-header bg-success text-dark">
+                    <h5 class="mb-0"><i class="bi bi-bullseye"></i> Create New Goal</h5>
+                </div>
+                <div class="card-body">
+                    <form id="goalForm">
+                        <div class="mb-3">
+                            <label class="form-label">Goal Name</label>
+                            <input type="text" class="form-control bg-dark text-light" id="goalName" required placeholder="e.g., New Car, Vacation">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Target Amount (BRAD)</label>
+                            <input type="number" class="form-control bg-dark text-light" id="targetAmount" required min="1" step="0.01">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Current Amount (BRAD)</label>
+                            <input type="number" class="form-control bg-dark text-light" id="currentAmount" value="0" min="0" step="0.01">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Target Date</label>
+                            <input type="date" class="form-control bg-dark text-light" id="targetDate" required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Category</label>
+                            <select class="form-select bg-dark text-light" id="goalCategory">
+                                <option value="general">💰 General Savings</option>
+                                <option value="emergency">🚨 Emergency Fund</option>
+                                <option value="vacation">🏖️ Vacation</option>
+                                <option value="car">🚗 Vehicle</option>
+                                <option value="house">🏠 Home</option>
+                                <option value="education">📚 Education</option>
+                                <option value="retirement">👴 Retirement</option>
+                                <option value="other">📦 Other</option>
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-success w-100">
+                            <i class="bi bi-plus"></i> Create Goal
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Quick Stats -->
+            <div class="card bg-dark border-info mt-3">
+                <div class="card-header bg-info text-dark">
+                    <h6 class="mb-0"><i class="bi bi-graph-up"></i> Your Progress</h6>
+                </div>
+                <div class="card-body">
+                    <div id="quickStats">
+                        <div class="text-center">
+                            <h4 class="text-success" id="totalGoals">0</h4>
+                            <small class="text-muted">Active Goals</small>
+                        </div>
+                        <hr>
+                        <div class="text-center">
+                            <h4 class="text-info" id="totalSaved">0 BRAD</h4>
+                            <small class="text-muted">Total Saved</small>
+                        </div>
+                        <hr>
+                        <div class="text-center">
+                            <h4 class="text-warning" id="avgProgress">0%</h4>
+                            <small class="text-muted">Average Progress</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Goals List -->
+        <div class="col-md-8">
+            <div class="card bg-dark border-primary">
+                <div class="card-header bg-primary text-dark">
+                    <h5 class="mb-0"><i class="bi bi-list-check"></i> Your Savings Goals</h5>
+                </div>
+                <div class="card-body">
+                    <div id="goalsList">
+                        <div class="text-center text-muted">
+                            <i class="bi bi-bullseye" style="font-size: 3rem;"></i>
+                            <p class="mt-3">No savings goals yet. Create your first goal!</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Savings Insights -->
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="card bg-dark border-warning">
+                <div class="card-header bg-warning text-dark">
+                    <h5 class="mb-0"><i class="bi bi-lightbulb"></i> Savings Insights</h5>
+                </div>
+                <div class="card-body">
+                    <div id="savingsInsights" class="row">
+                        <!-- Insights will be populated by JavaScript -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Goal Details Modal -->
+<div class="modal fade" id="goalModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content bg-dark">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title" id="modalTitle">Goal Details</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="modalBody">
+                <!-- Goal details will be populated here -->
+            </div>
+            <div class="modal-footer border-secondary" id="modalFooter">
+                <!-- Action buttons will be populated here -->
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+let savingsGoals = JSON.parse(localStorage.getItem('savingsGoals') || '[]');
+
+// Initialize page
+document.addEventListener('DOMContentLoaded', function() {
+    // Set minimum date to today
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('targetDate').min = today;
+    
+    updateDisplay();
+});
+
+// Handle form submission
+document.getElementById('goalForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    
+    const goal = {
+        id: Date.now(),
+        name: document.getElementById('goalName').value,
+        targetAmount: parseFloat(document.getElementById('targetAmount').value),
+        currentAmount: parseFloat(document.getElementById('currentAmount').value),
+        targetDate: document.getElementById('targetDate').value,
+        category: document.getElementById('goalCategory').value,
+        createdDate: new Date().toISOString().split('T')[0],
+        isCompleted: false
+    };
+    
+    // Validate current amount doesn't exceed target
+    if (goal.currentAmount >= goal.targetAmount) {
+        goal.currentAmount = goal.targetAmount;
+        goal.isCompleted = true;
+    }
+    
+    savingsGoals.push(goal);
+    localStorage.setItem('savingsGoals', JSON.stringify(savingsGoals));
+    
+    // Reset form
+    document.getElementById('goalForm').reset();
+    
+    updateDisplay();
+    showSuccess('Savings goal created successfully!');
+});
+
+function updateDisplay() {
+    updateGoalsList();
+    updateQuickStats();
+    updateSavingsInsights();
+}
+
+function updateGoalsList() {
+    const container = document.getElementById('goalsList');
+    
+    if (savingsGoals.length === 0) {
+        container.innerHTML = `
+            <div class="text-center text-muted">
+                <i class="bi bi-bullseye" style="font-size: 3rem;"></i>
+                <p class="mt-3">No savings goals yet. Create your first goal!</p>
+            </div>
+        `;
+        return;
+    }
+    
+    container.innerHTML = savingsGoals
+        .sort((a, b) => new Date(a.targetDate) - new Date(b.targetDate))
+        .map(goal => {
+            const progress = (goal.currentAmount / goal.targetAmount) * 100;
+            const daysLeft = Math.ceil((new Date(goal.targetDate) - new Date()) / (1000 * 60 * 60 * 24));
+            const isOverdue = daysLeft < 0;
+            const categoryEmoji = getCategoryEmoji(goal.category);
+            
+            return `
+                <div class="card bg-secondary mb-3">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <div>
+                                <h5 class="mb-1">${categoryEmoji} ${goal.name}</h5>
+                                <small class="text-muted">Target: ${new Date(goal.targetDate).toLocaleDateString()}</small>
+                            </div>
+                            <div class="dropdown">
+                                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown">
+                                    <i class="bi bi-three-dots"></i>
+                                </button>
+                                <ul class="dropdown-menu dropdown-menu-dark">
+                                    <li><a class="dropdown-item" href="#" onclick="addMoney(${goal.id})">
+                                        <i class="bi bi-plus"></i> Add Money
+                                    </a></li>
+                                    <li><a class="dropdown-item" href="#" onclick="editGoal(${goal.id})">
+                                        <i class="bi bi-pencil"></i> Edit Goal
+                                    </a></li>
+                                    <li><a class="dropdown-item text-danger" href="#" onclick="deleteGoal(${goal.id})">
+                                        <i class="bi bi-trash"></i> Delete
+                                    </a></li>
+                                </ul>
+                            </div>
+                        </div>
+                        
+                        <div class="mb-2">
+                            <div class="d-flex justify-content-between">
+                                <span>${goal.currentAmount.toFixed(2)} BRAD</span>
+                                <span>${goal.targetAmount.toFixed(2)} BRAD</span>
+                            </div>
+                            <div class="progress">
+                                <div class="progress-bar ${goal.isCompleted ? 'bg-success' : progress > 75 ? 'bg-warning' : 'bg-info'}" 
+                                     style="width: ${Math.min(progress, 100)}%"></div>
+                            </div>
+                            <small class="text-muted">${progress.toFixed(1)}% complete</small>
+                        </div>
+                        
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="badge ${goal.isCompleted ? 'bg-success' : isOverdue ? 'bg-danger' : daysLeft <= 30 ? 'bg-warning' : 'bg-info'}">
+                                ${goal.isCompleted ? '✓ Completed' : isOverdue ? `${Math.abs(daysLeft)} days overdue` : `${daysLeft} days left`}
+                            </span>
+                            <button class="btn btn-sm btn-outline-success" onclick="viewGoalDetails(${goal.id})">
+                                View Details
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+}
+
+function updateQuickStats() {
+    const activeGoals = savingsGoals.filter(g => !g.isCompleted);
+    const totalSaved = savingsGoals.reduce((sum, g) => sum + g.currentAmount, 0);
+    const avgProgress = savingsGoals.length > 0 
+        ? savingsGoals.reduce((sum, g) => sum + (g.currentAmount / g.targetAmount * 100), 0) / savingsGoals.length 
+        : 0;
+    
+    document.getElementById('totalGoals').textContent = activeGoals.length;
+    document.getElementById('totalSaved').textContent = `${totalSaved.toFixed(2)} BRAD`;
+    document.getElementById('avgProgress').textContent = `${avgProgress.toFixed(1)}%`;
+}
+
+function updateSavingsInsights() {
+    const container = document.getElementById('savingsInsights');
+    
+    if (savingsGoals.length === 0) {
+        container.innerHTML = `
+            <div class="col-12">
+                <p class="text-muted text-center">Create some goals to see personalized insights!</p>
+            </div>
+        `;
+        return;
+    }
+    
+    const insights = generateInsights();
+    
+    container.innerHTML = insights.map(insight => `
+        <div class="col-md-6 col-lg-4 mb-3">
+            <div class="card bg-secondary">
+                <div class="card-body text-center">
+                    <i class="bi ${insight.icon} text-${insight.color}" style="font-size: 2rem;"></i>
+                    <h6 class="mt-2">${insight.title}</h6>
+                    <p class="small text-muted">${insight.description}</p>
+                </div>
+            </div>
+        </div>
+    `).join('');
+}
+
+function generateInsights() {
+    const insights = [];
+    
+    // Completion rate insight
+    const completedGoals = savingsGoals.filter(g => g.isCompleted).length;
+    const completionRate = (completedGoals / savingsGoals.length) * 100;
+    
+    insights.push({
+        icon: 'bi-trophy',
+        color: completionRate >= 50 ? 'success' : 'warning',
+        title: 'Success Rate',
+        description: `You've completed ${completionRate.toFixed(0)}% of your goals`
+    });
+    
+    // Upcoming deadlines
+    const upcomingDeadlines = savingsGoals.filter(g => {
+        const daysLeft = Math.ceil((new Date(g.targetDate) - new Date()) / (1000 * 60 * 60 * 24));
+        return daysLeft > 0 && daysLeft <= 30 && !g.isCompleted;
+    }).length;
+    
+    if (upcomingDeadlines > 0) {
+        insights.push({
+            icon: 'bi-alarm',
+            color: 'warning',
+            title: 'Urgent Goals',
+            description: `${upcomingDeadlines} goal(s) due within 30 days`
+        });
+    }
+    
+    // Total target insight
+    const totalTarget = savingsGoals.reduce((sum, g) => sum + g.targetAmount, 0);
+    insights.push({
+        icon: 'bi-bullseye',
+        color: 'info',
+        title: 'Total Target',
+        description: `Working towards ${totalTarget.toFixed(0)} BRAD in total`
+    });
+    
+    return insights;
+}
+
+function addMoney(goalId) {
+    const goal = savingsGoals.find(g => g.id === goalId);
+    if (!goal) return;
+    
+    const amount = prompt(`Add money to "${goal.name}"\nCurrent: ${goal.currentAmount} BRAD\nTarget: ${goal.targetAmount} BRAD\n\nEnter amount to add:`);
+    
+    if (amount && !isNaN(amount) && parseFloat(amount) > 0) {
+        const addAmount = parseFloat(amount);
+        goal.currentAmount = Math.min(goal.currentAmount + addAmount, goal.targetAmount);
+        
+        if (goal.currentAmount >= goal.targetAmount) {
+            goal.isCompleted = true;
+            showSuccess(`🎉 Congratulations! You've reached your goal: ${goal.name}!`);
+        } else {
+            showSuccess(`Added ${addAmount} BRAD to ${goal.name}!`);
+        }
+        
+        localStorage.setItem('savingsGoals', JSON.stringify(savingsGoals));
+        updateDisplay();
+    }
+}
+
+function editGoal(goalId) {
+    const goal = savingsGoals.find(g => g.id === goalId);
+    if (!goal) return;
+    
+    document.getElementById('goalName').value = goal.name;
+    document.getElementById('targetAmount').value = goal.targetAmount;
+    document.getElementById('currentAmount').value = goal.currentAmount;
+    document.getElementById('targetDate').value = goal.targetDate;
+    document.getElementById('goalCategory').value = goal.category;
+    
+    // Remove the old goal and let user create updated version
+    deleteGoal(goalId, false);
+}
+
+function deleteGoal(goalId, confirm = true) {
+    if (confirm && !window.confirm('Are you sure you want to delete this goal?')) {
+        return;
+    }
+    
+    savingsGoals = savingsGoals.filter(g => g.id !== goalId);
+    localStorage.setItem('savingsGoals', JSON.stringify(savingsGoals));
+    updateDisplay();
+    
+    if (confirm) {
+        showSuccess('Goal deleted successfully!');
+    }
+}
+
+function viewGoalDetails(goalId) {
+    const goal = savingsGoals.find(g => g.id === goalId);
+    if (!goal) return;
+    
+    const progress = (goal.currentAmount / goal.targetAmount) * 100;
+    const daysLeft = Math.ceil((new Date(goal.targetDate) - new Date()) / (1000 * 60 * 60 * 24));
+    const monthlyNeeded = daysLeft > 0 ? (goal.targetAmount - goal.currentAmount) / (daysLeft / 30) : 0;
+    
+    document.getElementById('modalTitle').textContent = goal.name;
+    document.getElementById('modalBody').innerHTML = `
+        <div class="row">
+            <div class="col-6">
+                <strong>Category:</strong><br>
+                ${getCategoryEmoji(goal.category)} ${getCategoryName(goal.category)}
+            </div>
+            <div class="col-6">
+                <strong>Created:</strong><br>
+                ${new Date(goal.createdDate).toLocaleDateString()}
+            </div>
+        </div>
+        <hr>
+        <div class="row">
+            <div class="col-6">
+                <strong>Current Amount:</strong><br>
+                ${goal.currentAmount.toFixed(2)} BRAD
+            </div>
+            <div class="col-6">
+                <strong>Target Amount:</strong><br>
+                ${goal.targetAmount.toFixed(2)} BRAD
+            </div>
+        </div>
+        <hr>
+        <div class="row">
+            <div class="col-6">
+                <strong>Progress:</strong><br>
+                ${progress.toFixed(1)}%
+            </div>
+            <div class="col-6">
+                <strong>Target Date:</strong><br>
+                ${new Date(goal.targetDate).toLocaleDateString()}
+            </div>
+        </div>
+        <hr>
+        <div class="progress mb-3">
+            <div class="progress-bar ${goal.isCompleted ? 'bg-success' : 'bg-info'}" style="width: ${Math.min(progress, 100)}%"></div>
+        </div>
+        ${!goal.isCompleted && daysLeft > 0 ? `
+            <div class="alert alert-info">
+                <strong>To reach your goal:</strong><br>
+                Save approximately ${monthlyNeeded.toFixed(2)} BRAD per month
+            </div>
+        ` : ''}
+        ${goal.isCompleted ? `
+            <div class="alert alert-success">
+                🎉 Goal completed! Congratulations on reaching your target!
+            </div>
+        ` : ''}
+    `;
+    
+    document.getElementById('modalFooter').innerHTML = `
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+        ${!goal.isCompleted ? `<button type="button" class="btn btn-success" onclick="addMoney(${goal.id}); bootstrap.Modal.getInstance(document.getElementById('goalModal')).hide();">Add Money</button>` : ''}
+    `;
+    
+    new bootstrap.Modal(document.getElementById('goalModal')).show();
+}
+
+function getCategoryName(category) {
+    const names = {
+        general: 'General Savings',
+        emergency: 'Emergency Fund',
+        vacation: 'Vacation',
+        car: 'Vehicle',
+        house: 'Home',
+        education: 'Education',
+        retirement: 'Retirement',
+        other: 'Other'
+    };
+    return names[category] || 'Unknown';
+}
+
+function getCategoryEmoji(category) {
+    const emojis = {
+        general: '💰',
+        emergency: '🚨',
+        vacation: '🏖️',
+        car: '🚗',
+        house: '🏠',
+        education: '📚',
+        retirement: '👴',
+        other: '📦'
+    };
+    return emojis[category] || '📦';
+}
+
+function showSuccess(message) {
+    const toast = document.createElement('div');
+    toast.className = 'alert alert-success position-fixed';
+    toast.style.cssText = 'top: 20px; right: 20px; z-index: 9999;';
+    toast.textContent = message;
+    document.body.appendChild(toast);
+    
+    setTimeout(() => {
+        toast.remove();
+    }, 3000);
+}
+</script>
+{% endblock %}

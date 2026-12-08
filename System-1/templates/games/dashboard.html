@@ -1,0 +1,396 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-5">
+        <h1 class="display-4" style="color: var(--space-accent);">🎮 Gaming Center</h1>
+        <p class="lead">Make banking fun with interactive games and challenges!</p>
+    </div>
+
+    <!-- User Stats Panel -->
+    <div class="row mb-4">
+        <div class="col-md-4">
+            <div class="card bg-gradient-primary text-white">
+                <div class="card-body text-center">
+                    <i class="bi bi-star-fill" style="font-size: 2rem;"></i>
+                    <h3 class="mt-2">Level {{ user_level }}</h3>
+                    <p>Your Banking Level</p>
+                    <div class="progress bg-dark" style="height: 8px;">
+                        <div class="progress-bar bg-warning" style="width: {{ (user_level % 10) * 10 }}%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card bg-gradient-success text-white">
+                <div class="card-body text-center">
+                    <i class="bi bi-trophy-fill" style="font-size: 2rem;"></i>
+                    <h3 class="mt-2">{{ "%.0f"|format(current_user.balance) }}</h3>
+                    <p>BRAD Balance</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card bg-gradient-info text-white">
+                <div class="card-body text-center">
+                    <i class="bi bi-calendar-check" style="font-size: 2rem;"></i>
+                    <h3 class="mt-2">Daily</h3>
+                    <p>Challenge Available</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Daily Challenge -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card bg-dark border-warning">
+                <div class="card-header bg-warning text-dark">
+                    <h5 class="mb-0"><i class="bi bi-calendar-star"></i> Daily Challenge</h5>
+                </div>
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h6><i class="{{ daily_challenge.icon }}"></i> {{ daily_challenge.task }}</h6>
+                            <p class="text-muted mb-0">Complete this task to earn {{ daily_challenge.reward }} bonus points!</p>
+                        </div>
+                        <span class="badge bg-success fs-6">{{ daily_challenge.reward }} Points</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Games Grid -->
+    <h3 class="text-primary mb-3 mt-4">🎰 Luck-Based Games</h3>
+    <div class="row mb-4">
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-primary h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-arrow-clockwise text-primary" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Lucky Spin</h6>
+                    <p class="text-muted small">Daily wheel spin!</p>
+                    <a href="{{ url_for('gamification.spin_wheel') }}" class="btn btn-sm btn-primary">Play</a>
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-warning h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-coin text-warning" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Coin Flip</h6>
+                    <p class="text-muted small">Double or nothing!</p>
+                    <a href="{{ url_for('mini_games.coin_flip') }}" class="btn btn-sm btn-warning">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-danger h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-dice-3 text-danger" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Dice Roll</h6>
+                    <p class="text-muted small">Roll and win!</p>
+                    <a href="{{ url_for('mini_games.dice_roll') }}" class="btn btn-sm btn-danger">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-success h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-suit-spade-fill text-success" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Card Draw</h6>
+                    <p class="text-muted small">Higher card wins!</p>
+                    <a href="{{ url_for('mini_games.card_draw') }}" class="btn btn-sm btn-success">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-info h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-123 text-info" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Lucky Number</h6>
+                    <p class="text-muted small">Pick the right number!</p>
+                    <a href="{{ url_for('mini_games.lucky_number') }}" class="btn btn-sm btn-info">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-primary h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-gem text-primary" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Slot Machine</h6>
+                    <p class="text-muted small">Classic slots!</p>
+                    <a href="{{ url_for('mini_games.slot_machine') }}" class="btn btn-sm btn-primary">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-warning h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-box text-warning" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Mystery Box</h6>
+                    <p class="text-muted small">Open for prizes!</p>
+                    <a href="{{ url_for('mini_games.mystery_box') }}" class="btn btn-sm btn-warning">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-danger h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-lightning-fill text-danger" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Lightning Strike(UNDER MAINTAINANCE) </h6>
+                    <p class="text-muted small">Fast multiplier!</p>
+                     <a href="{{ url_for('mini_games.lightning_strike') }}" class="btn btn-sm btn-danger">Play</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <h3 class="text-success mb-3 mt-4">🎯 Skill-Based Games</h3>
+    <div class="row mb-4">
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-danger h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-question-circle text-danger" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Money Trivia</h6>
+                    <p class="text-muted small">50 BRAD per correct!</p>
+                    <a href="{{ url_for('gamification.financial_trivia') }}" class="btn btn-sm btn-danger">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-success h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-bullseye text-success" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Number Memory</h6>
+                    <p class="text-muted small">Remember the sequence!</p>
+                    <a href="{{ url_for('mini_games.number_memory') }}" class="btn btn-sm btn-success">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-info h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-puzzle text-info" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Math Quiz</h6>
+                    <p class="text-muted small">Solve to earn!</p>
+                    <a href="{{ url_for('mini_games.math_quiz') }}" class="btn btn-sm btn-info">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-warning h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-clock text-warning" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Fast Typer</h6>
+                    <p class="text-muted small">Type fast, earn more!</p>
+                    <a href="{{ url_for('mini_games.fast_typer') }}" class="btn btn-sm btn-warning">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-primary h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-grid-3x3 text-primary" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Pattern Match</h6>
+                    <p class="text-muted small">Match patterns!</p>
+                    <a href="{{ url_for('mini_games.pattern_match') }}" class="btn btn-sm btn-primary">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-danger h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-eyeglasses text-danger" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Color Match</h6>
+                    <p class="text-muted small">Match the colors!</p>
+                    <a href="{{ url_for('mini_games.color_match') }}" class="btn btn-sm btn-danger">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-success h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-arrow-down-up text-success" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Reaction Time</h6>
+                    <p class="text-muted small">Test your reflexes!</p>
+                    <a href="{{ url_for('mini_games.reaction_time') }}" class="btn btn-sm btn-success">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-info h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-card-list text-info" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Word Scramble</h6>
+                    <p class="text-muted small">Unscramble words!</p>
+                    <a href="{{ url_for('mini_games.word_scramble') }}" class="btn btn-sm btn-info">Play</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <h3 class="text-info mb-3 mt-4">📊 Strategy Games</h3>
+    <div class="row mb-4">
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-info h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-graph-up text-info" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Investment Game</h6>
+                    <p class="text-muted small">Trade virtually!</p>
+                    <a href="{{ url_for('gamification.investment_simulator') }}" class="btn btn-sm btn-info">Play</a>
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-warning h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-piggy-bank text-warning" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Budget Challenge</h6>
+                    <p class="text-muted small">Budgeting competition!</p>
+                    <a href="{{ url_for('gamification.budget_challenge') }}" class="btn btn-sm btn-warning">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-primary h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-cash-stack text-primary" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Business Empire</h6>
+                    <p class="text-muted small">Build your empire!</p>
+                    <a href="{{ url_for('mini_games.business_empire') }}" class="btn btn-sm btn-primary">Play</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-success h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-bank text-success" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Bank Tycoon</h6>
+                    <p class="text-muted small">Manage a bank!</p>
+                    <a href="{{ url_for('mini_games.bank_tycoon') }}" class="btn btn-sm btn-success">Play</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <h3 class="text-warning mb-3 mt-4">🛠️ Tools & Utilities</h3>
+    <div class="row mb-4">
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-success h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-calculator text-success" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Financial Calculator</h6>
+                    <p class="text-muted small">Planning tools!</p>
+                    <a href="{{ url_for('gamification.financial_calculator') }}" class="btn btn-sm btn-success">Open</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-secondary h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-people text-secondary" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Leaderboard</h6>
+                    <p class="text-muted small">Top players!</p>
+                    <a href="{{ url_for('gamification.social_leaderboard') }}" class="btn btn-sm btn-secondary">View</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-primary h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-graph-down text-primary" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Expense Tracker</h6>
+                    <p class="text-muted small">Track spending!</p>
+                    <a href="{{ url_for('gamification.expense_tracker') }}" class="btn btn-sm btn-primary">Open</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3 mb-3">
+            <div class="card bg-dark border-success h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-bullseye text-success" style="font-size: 2.5rem;"></i>
+                    <h6 class="mt-3">Savings Goals</h6>
+                    <p class="text-muted small">Set targets!</p>
+                    <a href="{{ url_for('gamification.savings_goal') }}" class="btn btn-sm btn-success">Open</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mini Leaderboard -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card bg-dark border-info">
+                <div class="card-header bg-info text-dark">
+                    <h5 class="mb-0"><i class="bi bi-trophy"></i> Top Players</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        {% for user in leaderboard[:5] %}
+                        <div class="col-md-2 text-center mb-2">
+                            <div class="{% if loop.index == 1 %}text-warning{% elif loop.index == 2 %}text-secondary{% elif loop.index == 3 %}text-danger{% else %}text-muted{% endif %}">
+                                <i class="bi bi-{% if loop.index == 1 %}trophy-fill{% elif loop.index == 2 %}award-fill{% elif loop.index == 3 %}gem{% else %}star{% endif %}" style="font-size: 1.5rem;"></i>
+                                <div class="mt-1">
+                                    <strong>{{ user.username }}</strong>
+                                    <br><small>Level {{ user.level }}</small>
+                                </div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Interactive Tools Section -->
+    <div class="row mt-4">
+        <div class="col-12">
+            <h3 class="text-primary mb-3">🛠️ Financial Tools</h3>
+        </div>
+        <div class="col-md-6 mb-3">
+            <div class="card bg-dark border-primary">
+                <div class="card-body">
+                    <h6><i class="bi bi-graph-down"></i> Expense Tracker</h6>
+                    <p class="text-muted small">Track and categorize your spending</p>
+                    <a href="{{ url_for('gamification.expense_tracker') }}" class="btn btn-primary btn-sm">
+                        Open Tracker
+                    </a>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 mb-3">
+            <div class="card bg-dark border-success">
+                <div class="card-body">
+                    <h6><i class="bi bi-bullseye"></i> Savings Goals</h6>
+                    <p class="text-muted small">Set and track your savings targets</p>
+                    <a href="{{ url_for('gamification.savings_goal') }}" class="btn btn-success btn-sm">
+                        Set Goals
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,320 @@
+{% extends "base.html" %}
+
+{% block content %}
+<style>
+.co-header {
+    background: linear-gradient(135deg, #08081e 0%, #0d1f4a 100%);
+    border: 1px solid #1a3a7a;
+    border-radius: 16px;
+    padding: 28px 32px;
+    margin-bottom: 20px;
+}
+.price-big { font-size: 2.2rem; font-weight: 700; font-family: monospace; color: #fff; }
+.price-up { color: #00d4aa; }
+.price-down { color: #ff4d6d; }
+.panel {
+    background: rgba(10,10,42,0.9);
+    border: 1px solid #1a3a7a;
+    border-radius: 14px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+.panel-title { font-size: 0.72rem; letter-spacing: 2px; text-transform: uppercase; color: #4a90e2; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 1px solid #1a3a7a; }
+.stat-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #0f1f3a; font-family: sans-serif; font-size: 0.88rem; }
+.stat-row:last-child { border-bottom: none; }
+.stat-key { color: #6060a0; }
+.stat-val { color: #c0c0e0; font-weight: 600; }
+.holder-row { padding: 12px 0; border-bottom: 1px solid #0f1f3a; }
+.holder-row:last-child { border-bottom: none; }
+.holder-bar { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #4a90e2, #00d4aa); margin-top: 5px; }
+.input-dark {
+    background: rgba(5,5,20,0.8) !important;
+    border: 1px solid #2a4a8a !important;
+    color: #e0e0ff !important;
+    border-radius: 8px;
+}
+.input-dark:focus { border-color: #4a90e2 !important; box-shadow: 0 0 0 2px rgba(74,144,226,0.2) !important; }
+.btn-sell {
+    background: linear-gradient(135deg, #6a1a2a, #4a0d1a);
+    border: 1px solid #ff4d6d;
+    color: #ff4d6d;
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    width: 100%;
+}
+.btn-sell:hover { background: #ff4d6d; color: #fff; }
+.btn-list {
+    background: linear-gradient(135deg, #4a3a0a, #3a2a0a);
+    border: 1px solid #ffc107;
+    color: #ffc107;
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    width: 100%;
+}
+.btn-list:hover { background: #ffc107; color: #000; }
+.order-row {
+    background: rgba(26,58,122,0.15);
+    border: 1px solid #1a3a7a;
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 8px;
+    font-family: sans-serif;
+    font-size: 0.85rem;
+}
+.insight-card {
+    background: rgba(26,58,122,0.15);
+    border: 1px solid #1a3a7a;
+    border-radius: 10px;
+    padding: 14px;
+    font-family: sans-serif;
+    font-size: 0.82rem;
+    color: #8080b0;
+}
+</style>
+
+<!-- Header -->
+<div class="co-header">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+        <div>
+            <div style="color:#4a90e2; font-size:0.72rem; letter-spacing:3px; text-transform:uppercase; margin-bottom:6px;">◈ COMPANY DASHBOARD</div>
+            <div class="d-flex align-items-center gap-3 mb-2">
+                <span style="background:linear-gradient(135deg,#1a3a7a,#0d2a5a); border:1px solid #4a90e2; border-radius:8px; padding:6px 16px; font-size:1.1rem; font-weight:700; color:#4a90e2; letter-spacing:2px;">
+                    {{ company.symbol }}
+                </span>
+            </div>
+            <h2 style="color:#fff; margin:0 0 6px; font-size:1.5rem;">{{ company.name }}</h2>
+            {% if company.description %}
+            <p style="color:#8080b0; font-family:sans-serif; font-size:0.85rem; margin:0;">{{ company.description }}</p>
+            {% endif %}
+        </div>
+        <div class="text-end">
+            <div class="price-big">{{ "%.4f"|format(current_price) }}</div>
+            <div style="font-size:0.75rem; color:#6060a0; text-transform:uppercase; letter-spacing:1px;">BRAD per share</div>
+            <div class="{{ 'price-up' if price_change_pct >= 0 else 'price-down' }}" style="font-size:0.9rem; font-family:sans-serif; margin-top:4px;">
+                <i class="bi bi-arrow-{{ 'up' if price_change_pct >= 0 else 'down' }}-right"></i>
+                {{ "%+.2f"|format(price_change_pct) }}% all time
+            </div>
+            <a href="{{ url_for('stocks.company_detail', company_id=company.id) }}" style="font-size:0.78rem; color:#4a90e2; font-family:sans-serif; display:block; margin-top:6px;">
+                View Public Page →
+            </a>
+        </div>
+    </div>
+</div>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% if messages %}
+{% for cat, msg in messages %}
+<div class="alert alert-{{ 'success' if cat == 'success' else ('warning' if cat == 'warning' else 'danger') }} alert-dismissible fade show mb-3" role="alert" style="border-radius:10px; background:rgba(10,10,42,0.9); color:#e0e0ff;">
+    {{ msg }}
+    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+</div>
+{% endfor %}
+{% endif %}
+{% endwith %}
+
+<div class="row g-3">
+    <!-- Left: Chart + Shareholders -->
+    <div class="col-12 col-lg-8">
+
+        <!-- Price Chart -->
+        <div class="panel">
+            <div class="panel-title">◈ Price History (= Your Balance ÷ {{ "{:,}".format(company.total_shares) }} shares)</div>
+            {% if chart_prices|length >= 2 %}
+            <canvas id="priceChart" height="80"></canvas>
+            {% else %}
+            <div style="text-align:center; padding:40px; color:#6060a0; font-family:sans-serif;">
+                Price history builds as trades happen. Share your company page to attract buyers!
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Company Stats -->
+        <div class="panel">
+            <div class="panel-title">◈ Company Stats</div>
+            <div class="row g-0">
+                <div class="col-6">
+                    <div class="stat-row"><span class="stat-key">Market Cap</span><span class="stat-val">{{ "%.2f"|format(company.market_cap) }} BRAD</span></div>
+                    <div class="stat-row"><span class="stat-key">Total Shares</span><span class="stat-val">{{ "{:,}".format(company.total_shares) }}</span></div>
+                    <div class="stat-row"><span class="stat-key">Public Float</span><span class="stat-val">{{ "{:,}".format(company.get_public_float()) }}</span></div>
+                </div>
+                <div class="col-6">
+                    <div class="stat-row"><span class="stat-key">Your Shares</span><span class="stat-val">{{ "{:,}".format(owner_holding.shares if owner_holding else 0) }}</span></div>
+                    <div class="stat-row"><span class="stat-key">Your %</span><span class="stat-val">{{ "%.1f"|format((owner_holding.shares if owner_holding else 0) / company.total_shares * 100 if company.total_shares else 0) }}%</span></div>
+                    <div class="stat-row"><span class="stat-key">Listed Since</span><span class="stat-val" style="font-size:0.78rem;">{{ company.created_at[:10] }}</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- How price moves insight -->
+        <div class="insight-card mb-3">
+            <i class="bi bi-lightbulb" style="color:#ffc107;"></i>
+            <strong style="color:#e0e0ff;">Price Insight:</strong>
+            Your current balance is <strong style="color:#4a90e2;">{{ "%.2f"|format(company.market_cap) }} BRAD</strong>.
+            Dividing by <strong style="color:#4a90e2;">{{ "{:,}".format(company.total_shares) }}</strong> shares =
+            <strong style="color:#00d4aa;">{{ "%.4f"|format(current_price) }} BRAD/share</strong>.
+            Earn more BRAD through salary, trading, or selling products to raise your stock price!
+        </div>
+
+        <!-- Shareholders -->
+        <div class="panel">
+            <div class="panel-title">◈ Shareholders ({{ holder_data|length }})</div>
+            {% if holder_data %}
+            {% for hd in holder_data %}
+            <div class="holder-row">
+                <div class="d-flex justify-content-between" style="font-family:sans-serif; font-size:0.85rem;">
+                    <span style="color:{{ '#4a90e2' if hd.is_owner else '#e0e0ff' }};">
+                        {{ hd.user.username }}
+                        {% if hd.is_owner %}<span style="font-size:0.7rem; margin-left:4px; color:#4a90e2;">YOU</span>{% endif %}
+                    </span>
+                    <span style="color:#8080b0;">{{ "{:,}".format(hd.shares) }} shares · {{ "%.1f"|format(hd.pct) }}%</span>
+                </div>
+                <div style="height:4px; border-radius:2px; background:#0f1f3a; margin-top:4px;">
+                    <div class="holder-bar" style="width:{{ hd.pct }}%;"></div>
+                </div>
+            </div>
+            {% endfor %}
+            {% else %}
+            <div style="color:#6060a0; font-family:sans-serif; text-align:center; padding:20px;">No external shareholders yet.</div>
+            {% endif %}
+        </div>
+
+    </div>
+
+    <!-- Right: Actions -->
+    <div class="col-12 col-lg-4">
+
+        <!-- Sell shares (list for secondary market) -->
+        <div class="panel">
+            <div class="panel-title">◈ List Shares for Sale</div>
+            <p style="font-family:sans-serif; font-size:0.78rem; color:#8080b0; margin-bottom:12px;">
+                Let other users buy your shares. You'll receive BRAD when they buy!
+            </p>
+            <form method="POST" action="{{ url_for('stocks.list_for_sale', company_id=company.id) }}">
+                <div class="mb-2">
+                    <label style="font-size:0.72rem; color:#6060a0; text-transform:uppercase; letter-spacing:1px;">Shares to list</label>
+                    <input type="number" name="shares" min="1" max="{{ owner_holding.shares if owner_holding else 0 }}"
+                           class="input-dark form-control" placeholder="Number of shares" value="1"
+                           oninput="updateListRevenue(this.value)">
+                    <div style="font-size:0.72rem; color:#6060a0; margin-top:3px;">You hold {{ "{:,}".format(owner_holding.shares if owner_holding else 0) }} shares</div>
+                </div>
+                <div class="mb-3">
+                    <label style="font-size:0.72rem; color:#6060a0; text-transform:uppercase; letter-spacing:1px;">Price per share (BRAD)</label>
+                    <input type="number" name="price_per_share" step="0.0001" id="listPrice"
+                           class="input-dark form-control" value="{{ "%.4f"|format(current_price) }}"
+                           oninput="updateListRevenue(document.querySelector('[name=shares]').value)">
+                </div>
+                <div style="text-align:center; font-family:sans-serif; font-size:0.82rem; color:#8080b0; margin-bottom:10px;">
+                    Revenue: <span id="listRevenue" style="color:#ffc107; font-weight:600;">{{ "%.2f"|format(current_price) }} BRAD</span>
+                </div>
+                <button type="submit" class="btn-list">
+                    <i class="bi bi-tags"></i> List for Sale
+                </button>
+            </form>
+        </div>
+
+        <!-- Open orders -->
+        {% if my_orders %}
+        <div class="panel">
+            <div class="panel-title">◈ My Open Orders</div>
+            {% for o in my_orders %}
+            <div class="order-row d-flex justify-content-between align-items-center gap-2">
+                <div>
+                    <span style="color:#ffc107;">{{ "{:,}".format(o.shares) }} shares</span>
+                    <span style="color:#6060a0; margin-left:6px;">@ {{ "%.4f"|format(o.price_per_share) }}</span>
+                </div>
+                <form method="POST" action="{{ url_for('stocks.cancel_order', order_id=o.id) }}">
+                    <button type="submit" class="btn btn-sm" style="background:transparent; border:1px solid #ff4d6d; color:#ff4d6d; border-radius:6px; font-size:0.75rem;">
+                        Cancel
+                    </button>
+                </form>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- How to increase price -->
+        <div class="panel" style="border-color:#1a4a2a;">
+            <div class="panel-title" style="color:#00d4aa;">◈ How to Raise Your Price</div>
+            <div style="font-family:sans-serif; font-size:0.82rem; color:#8080b0; line-height:1.8;">
+                <div>💰 Deposit more BRAD to your account</div>
+                <div>📈 Earn salary payments</div>
+                <div>🛒 Sell products in the marketplace</div>
+                <div>🎓 Sell courses</div>
+                <div>📦 Receive payment transfers</div>
+                <div style="margin-top:8px; color:#6060a0; font-size:0.75rem;">
+                    Any increase to your balance automatically raises your stock price.
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+const priceData = {{ chart_prices | tojson }};
+const priceLabels = {{ chart_labels | tojson }};
+const currentPrice = {{ current_price }};
+
+{% if chart_prices|length >= 2 %}
+const isUp = priceData[priceData.length-1] >= priceData[0];
+const lineColor = isUp ? '#00d4aa' : '#ff4d6d';
+const fillColor = isUp ? 'rgba(0,212,170,0.08)' : 'rgba(255,77,109,0.08)';
+
+new Chart(document.getElementById('priceChart'), {
+    type: 'line',
+    data: {
+        labels: priceLabels,
+        datasets: [{
+            label: 'Price (BRAD)',
+            data: priceData,
+            borderColor: lineColor,
+            backgroundColor: fillColor,
+            borderWidth: 2,
+            pointRadius: priceData.length < 20 ? 3 : 0,
+            pointBackgroundColor: lineColor,
+            tension: 0.3,
+            fill: true,
+        }]
+    },
+    options: {
+        responsive: true,
+        interaction: { intersect: false, mode: 'index' },
+        plugins: {
+            legend: { display: false },
+            tooltip: {
+                backgroundColor: 'rgba(10,10,42,0.95)',
+                borderColor: '#2a4a8a',
+                borderWidth: 1,
+                titleColor: '#4a90e2',
+                bodyColor: '#e0e0ff',
+                callbacks: { label: ctx => ` ${ctx.parsed.y.toFixed(4)} BRAD` }
+            }
+        },
+        scales: {
+            x: {
+                ticks: { color: '#6060a0', font: { size: 10 }, maxTicksLimit: 8 },
+                grid: { color: 'rgba(26,58,122,0.4)' }
+            },
+            y: {
+                ticks: { color: '#6060a0', font: { size: 10 }, callback: v => v.toFixed(4) },
+                grid: { color: 'rgba(26,58,122,0.4)' }
+            }
+        }
+    }
+});
+{% endif %}
+
+function updateListRevenue(shares) {
+    const price = parseFloat(document.getElementById('listPrice').value) || currentPrice;
+    const s = parseInt(shares) || 1;
+    document.getElementById('listRevenue').textContent = (s * price).toFixed(2) + ' BRAD';
+}
+</script>
+{% endblock %}

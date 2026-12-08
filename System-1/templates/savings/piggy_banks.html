@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 style="color: var(--space-accent);">My Piggy Banks</h2>
+        <a href="{{ url_for('savings.create_piggy_bank') }}" class="space-button">
+            <i class="bi bi-plus-circle"></i> New Piggy Bank
+        </a>
+    </div>
+
+    <div class="row">
+        {% for bank in piggy_banks %}
+        <div class="col-md-4 mb-4">
+            <div class="space-card p-3">
+                <h4>{{ bank.name }}</h4>
+                <div class="progress mb-3" style="height: 20px;">
+                    {% set progress = (bank.current_amount / bank.target_amount * 100)|round|int %}
+                    <div class="progress-bar {% if bank.is_completed %}bg-success{% else %}bg-info{% endif %}"
+                         role="progressbar" style="width: {{ progress }}%"
+                         aria-valuenow="{{ progress }}" aria-valuemin="0" aria-valuemax="100">
+                        {{ progress }}%
+                    </div>
+                </div>
+                <p class="mb-2">Target: {{ "%.2f"|format(bank.target_amount) }} BRAD</p>
+                <p class="mb-2">Current: {{ "%.2f"|format(bank.current_amount) }} BRAD</p>
+                {% if bank.target_date %}
+                <p class="mb-3">Target Date: {{ bank.target_date }}</p>
+                {% endif %}
+
+                {% if not bank.is_completed %}
+                <form action="{{ url_for('savings.add_to_piggy_bank', bank_id=bank.id) }}" method="POST">
+                    <div class="input-group mb-3">
+                        <input type="number" step="0.01" min="0" class="form-control bg-dark text-light"
+                               name="amount" placeholder="Amount" required>
+                        <button type="submit" class="btn btn-primary">Add Money</button>
+                    </div>
+                </form>
+                {% else %}
+                <div class="text-success">
+                    <i class="bi bi-check-circle-fill"></i> Goal Reached!
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        {% else %}
+        <div class="col-12 text-center">
+            <p>No piggy banks yet. Create one to start saving!</p>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

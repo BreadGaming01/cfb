@@ -1,0 +1,365 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-4">
+        <h2 style="color: var(--space-accent);">💰 Expense Tracker</h2>
+        <p class="lead">Track and categorize your spending habits</p>
+    </div>
+
+    <div class="row">
+        <!-- Add Expense Form -->
+        <div class="col-md-4">
+            <div class="card bg-dark border-primary">
+                <div class="card-header bg-primary text-dark">
+                    <h5 class="mb-0"><i class="bi bi-plus-circle"></i> Add Expense</h5>
+                </div>
+                <div class="card-body">
+                    <form id="expenseForm">
+                        <div class="mb-3">
+                            <label class="form-label">Amount (BRAD)</label>
+                            <input type="number" class="form-control bg-dark text-light" id="expenseAmount" required min="0.01" step="0.01">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Category</label>
+                            <select class="form-select bg-dark text-light" id="expenseCategory" required>
+                                <option value="">Select Category</option>
+                                <option value="food">🍔 Food & Dining</option>
+                                <option value="transport">🚗 Transportation</option>
+                                <option value="entertainment">🎬 Entertainment</option>
+                                <option value="shopping">🛍️ Shopping</option>
+                                <option value="utilities">💡 Utilities</option>
+                                <option value="healthcare">🏥 Healthcare</option>
+                                <option value="education">📚 Education</option>
+                                <option value="other">📦 Other</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Description</label>
+                            <input type="text" class="form-control bg-dark text-light" id="expenseDescription" placeholder="What did you spend on?">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Date</label>
+                            <input type="date" class="form-control bg-dark text-light" id="expenseDate" required>
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100">
+                            <i class="bi bi-plus"></i> Add Expense
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Monthly Budget -->
+            <div class="card bg-dark border-warning mt-3">
+                <div class="card-header bg-warning text-dark">
+                    <h6 class="mb-0"><i class="bi bi-wallet"></i> Monthly Budget</h6>
+                </div>
+                <div class="card-body">
+                    <div class="mb-2">
+                        <label class="form-label small">Set Budget</label>
+                        <input type="number" class="form-control form-control-sm bg-dark text-light" id="monthlyBudget" placeholder="Enter budget" min="0">
+                    </div>
+                    <div id="budgetStatus" class="text-center">
+                        <p class="text-muted small">Set your monthly budget to track progress</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Expense Chart -->
+        <div class="col-md-8">
+            <div class="card bg-dark border-info">
+                <div class="card-header bg-info text-dark">
+                    <h5 class="mb-0"><i class="bi bi-pie-chart"></i> Spending Overview</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="expenseChart" width="400" height="200"></canvas>
+                </div>
+            </div>
+
+            <!-- Recent Expenses -->
+            <div class="card bg-dark border-secondary mt-3">
+                <div class="card-header bg-secondary text-dark">
+                    <h5 class="mb-0"><i class="bi bi-clock-history"></i> Recent Expenses</h5>
+                </div>
+                <div class="card-body">
+                    <div id="recentExpenses">
+                        <p class="text-muted text-center">No expenses recorded yet</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Category Breakdown -->
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="card bg-dark border-success">
+                <div class="card-header bg-success text-dark">
+                    <h5 class="mb-0"><i class="bi bi-bar-chart"></i> Category Breakdown</h5>
+                </div>
+                <div class="card-body">
+                    <div id="categoryBreakdown" class="row">
+                        <!-- Categories will be populated by JavaScript -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+let expenses = JSON.parse(localStorage.getItem('expenses') || '[]');
+let chart = null;
+
+// Initialize page
+document.addEventListener('DOMContentLoaded', function() {
+    document.getElementById('expenseDate').value = new Date().toISOString().split('T')[0];
+    updateDisplay();
+    loadBudget();
+});
+
+// Handle form submission
+document.getElementById('expenseForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    
+    const expense = {
+        id: Date.now(),
+        amount: parseFloat(document.getElementById('expenseAmount').value),
+        category: document.getElementById('expenseCategory').value,
+        description: document.getElementById('expenseDescription').value,
+        date: document.getElementById('expenseDate').value,
+        timestamp: new Date().toISOString()
+    };
+    
+    expenses.push(expense);
+    localStorage.setItem('expenses', JSON.stringify(expenses));
+    
+    // Reset form
+    document.getElementById('expenseForm').reset();
+    document.getElementById('expenseDate').value = new Date().toISOString().split('T')[0];
+    
+    updateDisplay();
+    showSuccess('Expense added successfully!');
+});
+
+// Handle budget setting
+document.getElementById('monthlyBudget').addEventListener('change', function() {
+    const budget = parseFloat(this.value) || 0;
+    localStorage.setItem('monthlyBudget', budget.toString());
+    updateBudgetStatus();
+});
+
+function updateDisplay() {
+    updateRecentExpenses();
+    updateChart();
+    updateCategoryBreakdown();
+    updateBudgetStatus();
+}
+
+function updateRecentExpenses() {
+    const container = document.getElementById('recentExpenses');
+    
+    if (expenses.length === 0) {
+        container.innerHTML = '<p class="text-muted text-center">No expenses recorded yet</p>';
+        return;
+    }
+    
+    const recent = expenses.slice(-5).reverse();
+    
+    container.innerHTML = recent.map(expense => `
+        <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-2">
+            <div>
+                <strong>${getCategoryEmoji(expense.category)} ${expense.description || getCategoryName(expense.category)}</strong><br>
+                <small class="text-muted">${new Date(expense.date).toLocaleDateString()}</small>
+            </div>
+            <div class="text-end">
+                <span class="badge bg-danger">${expense.amount.toFixed(2)} BRAD</span><br>
+                <button class="btn btn-sm btn-outline-danger" onclick="deleteExpense(${expense.id})">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </div>
+        </div>
+    `).join('');
+}
+
+function updateChart() {
+    const ctx = document.getElementById('expenseChart').getContext('2d');
+    
+    if (chart) {
+        chart.destroy();
+    }
+    
+    if (expenses.length === 0) {
+        ctx.fillStyle = '#6c757d';
+        ctx.font = '16px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('No data to display', ctx.canvas.width / 2, ctx.canvas.height / 2);
+        return;
+    }
+    
+    const categoryTotals = {};
+    expenses.forEach(expense => {
+        categoryTotals[expense.category] = (categoryTotals[expense.category] || 0) + expense.amount;
+    });
+    
+    const labels = Object.keys(categoryTotals).map(cat => getCategoryName(cat));
+    const data = Object.values(categoryTotals);
+    const colors = [
+        '#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', 
+        '#9966FF', '#FF9F40', '#FF6384', '#C9CBCF'
+    ];
+    
+    chart = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+            labels: labels,
+            datasets: [{
+                data: data,
+                backgroundColor: colors,
+                borderColor: '#343a40',
+                borderWidth: 2
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                legend: {
+                    position: 'bottom',
+                    labels: {
+                        color: '#fff'
+                    }
+                }
+            }
+        }
+    });
+}
+
+function updateCategoryBreakdown() {
+    const container = document.getElementById('categoryBreakdown');
+    
+    if (expenses.length === 0) {
+        container.innerHTML = '<div class="col-12"><p class="text-muted text-center">No expenses to analyze</p></div>';
+        return;
+    }
+    
+    const categoryTotals = {};
+    const totalSpent = expenses.reduce((sum, exp) => sum + exp.amount, 0);
+    
+    expenses.forEach(expense => {
+        categoryTotals[expense.category] = (categoryTotals[expense.category] || 0) + expense.amount;
+    });
+    
+    container.innerHTML = Object.entries(categoryTotals)
+        .sort((a, b) => b[1] - a[1])
+        .map(([category, amount]) => {
+            const percentage = ((amount / totalSpent) * 100).toFixed(1);
+            return `
+                <div class="col-md-6 col-lg-4 mb-3">
+                    <div class="card bg-secondary">
+                        <div class="card-body">
+                            <h6>${getCategoryEmoji(category)} ${getCategoryName(category)}</h6>
+                            <h4>${amount.toFixed(2)} BRAD</h4>
+                            <div class="progress">
+                                <div class="progress-bar" style="width: ${percentage}%"></div>
+                            </div>
+                            <small class="text-muted">${percentage}% of total spending</small>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+}
+
+function updateBudgetStatus() {
+    const budget = parseFloat(localStorage.getItem('monthlyBudget') || '0');
+    const container = document.getElementById('budgetStatus');
+    
+    if (budget === 0) {
+        container.innerHTML = '<p class="text-muted small">Set your monthly budget to track progress</p>';
+        return;
+    }
+    
+    // Calculate current month expenses
+    const currentMonth = new Date().toISOString().substr(0, 7);
+    const monthlyExpenses = expenses
+        .filter(exp => exp.date.startsWith(currentMonth))
+        .reduce((sum, exp) => sum + exp.amount, 0);
+    
+    const percentage = (monthlyExpenses / budget) * 100;
+    const remaining = budget - monthlyExpenses;
+    
+    let statusClass = 'success';
+    if (percentage > 80) statusClass = 'danger';
+    else if (percentage > 60) statusClass = 'warning';
+    
+    container.innerHTML = `
+        <div class="progress mb-2">
+            <div class="progress-bar bg-${statusClass}" style="width: ${Math.min(percentage, 100)}%"></div>
+        </div>
+        <small class="text-${statusClass}">
+            ${monthlyExpenses.toFixed(2)} / ${budget.toFixed(2)} BRAD<br>
+            ${remaining >= 0 ? `${remaining.toFixed(2)} remaining` : `${Math.abs(remaining).toFixed(2)} over budget`}
+        </small>
+    `;
+}
+
+function loadBudget() {
+    const budget = localStorage.getItem('monthlyBudget');
+    if (budget) {
+        document.getElementById('monthlyBudget').value = budget;
+    }
+}
+
+function deleteExpense(id) {
+    if (confirm('Delete this expense?')) {
+        expenses = expenses.filter(exp => exp.id !== id);
+        localStorage.setItem('expenses', JSON.stringify(expenses));
+        updateDisplay();
+        showSuccess('Expense deleted successfully!');
+    }
+}
+
+function getCategoryName(category) {
+    const names = {
+        food: 'Food & Dining',
+        transport: 'Transportation',
+        entertainment: 'Entertainment',
+        shopping: 'Shopping',
+        utilities: 'Utilities',
+        healthcare: 'Healthcare',
+        education: 'Education',
+        other: 'Other'
+    };
+    return names[category] || 'Unknown';
+}
+
+function getCategoryEmoji(category) {
+    const emojis = {
+        food: '🍔',
+        transport: '🚗',
+        entertainment: '🎬',
+        shopping: '🛍️',
+        utilities: '💡',
+        healthcare: '🏥',
+        education: '📚',
+        other: '📦'
+    };
+    return emojis[category] || '📦';
+}
+
+function showSuccess(message) {
+    // Simple success message
+    const toast = document.createElement('div');
+    toast.className = 'alert alert-success position-fixed';
+    toast.style.cssText = 'top: 20px; right: 20px; z-index: 9999;';
+    toast.textContent = message;
+    document.body.appendChild(toast);
+    
+    setTimeout(() => {
+        toast.remove();
+    }, 3000);
+}
+</script>
+{% endblock %}

@@ -1,0 +1,237 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 style="color: var(--space-accent);">💰 Auto-Salary Management</h2>
+        <a href="{{ url_for('admin.admin_dashboard') }}" class="btn btn-secondary">
+            <i class="bi bi-arrow-left"></i> Back to Dashboard
+        </a>
+    </div>
+
+    <!-- Statistics Cards -->
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="card bg-primary text-white">
+                <div class="card-body text-center">
+                    <h3>{{ stats.total_users }}</h3>
+                    <p class="mb-0">Total Users</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-success text-white">
+                <div class="card-body text-center">
+                    <h3>{{ stats.enabled_users }}</h3>
+                    <p class="mb-0">Salary Enabled</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-warning text-white">
+                <div class="card-body text-center">
+                    <h3>{{ stats.users_due }}</h3>
+                    <p class="mb-0">Payments Due</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-info text-white">
+                <div class="card-body text-center">
+                    <h3>₹{{ "{:,.0f}".format(stats.total_salary_amount) }}</h3>
+                    <p class="mb-0">Total 12h Cost</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Control Panel -->
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5 class="mb-0"><i class="bi bi-gear"></i> Salary Control Panel</h5>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="alert alert-info">
+                        <strong>Auto-Salary System:</strong><br>
+                        • Payments are processed every 12 hours<br>
+                        • Money is transferred from the admin account with highest balance<br>
+                        • Users receive email notifications for each payment<br>
+                        • System automatically handles insufficient funds
+                    </div>
+                </div>
+                <div class="col-md-6 text-center">
+                    <form method="POST" action="{{ url_for('salary.process_salaries') }}" class="d-inline">
+                        <button type="submit" class="btn btn-success btn-lg">
+                            <i class="bi bi-play-circle"></i> Process All Due Salaries
+                        </button>
+                    </form>
+                    <br><small class="text-muted">Manually trigger salary payments</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Users Table -->
+    <div class="card">
+        <div class="card-header">
+            <h5 class="mb-0"><i class="bi bi-people"></i> User Salary Management</h5>
+        </div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-dark table-hover">
+                    <thead>
+                        <tr>
+                            <th>User</th>
+                            <th>Email</th>
+                            <th>Current Balance</th>
+                            <th>Salary Status</th>
+                            <th>Salary Amount</th>
+                            <th>Last Payment</th>
+                            <th>Next Due</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for user in users %}
+                        <tr>
+                            <td>
+                                <strong>{{ user.username }}</strong><br>
+                                <small class="text-muted">ID: {{ user.id }}</small>
+                            </td>
+                            <td>{{ user.email }}</td>
+                            <td>
+                                <span class="badge bg-primary">₹{{ "{:,.0f}".format(user.balance) }}</span>
+                            </td>
+                            <td>
+                                {% if user.auto_salary_enabled %}
+                                    <span class="badge bg-success">
+                                        <i class="bi bi-check-circle"></i> Enabled
+                                    </span>
+                                    {% if user.is_salary_due() %}
+                                        <br><span class="badge bg-warning">Payment Due</span>
+                                    {% endif %}
+                                {% else %}
+                                    <span class="badge bg-secondary">
+                                        <i class="bi bi-x-circle"></i> Disabled
+                                    </span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if user.auto_salary_enabled %}
+                                    <strong>₹{{ "{:,.0f}".format(user.salary_amount) }}</strong>
+                                    <br><small class="text-muted">every 12h</small>
+                                {% else %}
+                                    <span class="text-muted">-</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if user.last_salary_time %}
+                                    {{ user.last_salary_time[:19].replace('T', ' ') }}
+                                {% else %}
+                                    <span class="text-muted">Never</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if user.auto_salary_enabled and user.last_salary_time %}
+                                    {% if user.is_salary_due() %}
+                                        <span class="badge bg-danger">Due Now</span>
+                                    {% else %}
+                                        <span class="text-success">Within 12h</span>
+                                    {% endif %}
+                                {% else %}
+                                    <span class="text-muted">-</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if user.auto_salary_enabled %}
+                                    <!-- Disable Salary Form -->
+                                    <form method="POST" action="{{ url_for('salary.disable_salary', user_id=user.id) }}" class="d-inline">
+                                        <button type="submit" class="btn btn-sm btn-danger" onclick="return confirm('Disable auto-salary for {{ user.username }}?')">
+                                            <i class="bi bi-x"></i> Disable
+                                        </button>
+                                    </form>
+                                {% else %}
+                                    <!-- Enable Salary Form -->
+                                    <form method="POST" action="{{ url_for('salary.enable_salary', user_id=user.id) }}" class="d-inline">
+                                        <div class="input-group input-group-sm" style="width: 200px;">
+                                            <span class="input-group-text">₹</span>
+                                            <input type="number" name="salary_amount" class="form-control" placeholder="Amount" min="1" max="1000000" required>
+                                            <button type="submit" class="btn btn-success">
+                                                <i class="bi bi-check"></i> Enable
+                                            </button>
+                                        </div>
+                                    </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            
+            {% if not users %}
+            <div class="text-center py-4">
+                <i class="bi bi-people" style="font-size: 3rem; color: var(--bs-secondary);"></i>
+                <h5 class="mt-3 text-muted">No Users Found</h5>
+                <p class="text-muted">No regular users available for salary management.</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Recent Activity -->
+    <div class="card mt-4">
+        <div class="card-header">
+            <h5 class="mb-0"><i class="bi bi-clock-history"></i> Salary Payment History</h5>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-4">
+                    <div class="card bg-light">
+                        <div class="card-body text-center">
+                            <h6>Next Auto-Process</h6>
+                            <p class="mb-0"><strong>Every 12 Hours</strong></p>
+                            <small class="text-muted">Automatic background processing</small>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card bg-light">
+                        <div class="card-body text-center">
+                            <h6>Admin Balance Required</h6>
+                            <p class="mb-0"><strong>₹{{ "{:,.0f}".format(stats.total_salary_amount) }}</strong></p>
+                            <small class="text-muted">For next payment cycle</small>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card bg-light">
+                        <div class="card-body text-center">
+                            <h6>Monthly Cost</h6>
+                            <p class="mb-0"><strong>₹{{ "{:,.0f}".format(stats.total_salary_amount * 60) }}</strong></p>
+                            <small class="text-muted">Approximate (60 payments/month)</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// Auto-refresh statistics every 30 seconds
+setInterval(function() {
+    fetch('/admin/salary/stats')
+        .then(response => response.json())
+        .then(data => {
+            if (!data.error) {
+                // Update statistics if needed
+                console.log('Salary stats updated:', data);
+            }
+        })
+        .catch(error => console.log('Stats update failed:', error));
+}, 30000);
+</script>
+{% endblock %}

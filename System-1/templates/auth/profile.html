@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-12">
+        <div class="space-card p-4">
+            <h2 style="color: var(--space-accent);">Edit Profile</h2>
+            <form method="POST" enctype="multipart/form-data">
+                <div class="row">
+                    <!-- Profile Photo Section -->
+                    <div class="col-md-4 text-center mb-4">
+                        <div class="mb-3">
+                            {% if current_user.profile_photo %}
+                            <img src="{{ current_user.profile_photo }}" class="img-fluid rounded-circle mb-3" style="max-width: 200px; max-height: 200px; object-fit: cover;">
+                            {% else %}
+                            <div class="bg-dark text-white rounded-circle d-flex align-items-center justify-content-center mx-auto mb-3" style="width: 200px; height: 200px; font-size: 6rem;">
+                                <i class="bi bi-person"></i>
+                            </div>
+                            {% endif %}
+                            <label for="profile_photo" class="form-label">Profile Photo</label>
+                            <input type="file" class="form-control" id="profile_photo" name="profile_photo" accept="image/*">
+                            <small class="form-text text-muted">Upload a new profile picture (optional)</small>
+                        </div>
+                    </div>
+                    
+                    <!-- Basic Info Section -->
+                    <div class="col-md-8">
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label for="username" class="form-label">Username</label>
+                                <input type="text" class="form-control" id="username" name="username" value="{{ current_user.username }}" required>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label for="email" class="form-label">Email Address</label>
+                                <input type="email" class="form-control" id="email" name="email" value="{{ current_user.email }}" required>
+                            </div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="dob" class="form-label">Date of Birth</label>
+                            <input type="date" class="form-control" id="dob" name="dob" value="{{ current_user.dob or '' }}">
+                        </div>
+                        
+                        <!-- Account Details -->
+                        <div class="mb-4">
+                            <h4 style="color: var(--space-accent);">Account Information</h4>
+                            <div class="card bg-dark text-white p-3 mb-3">
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <p class="mb-1"><strong>Account Number:</strong></p>
+                                        <p class="mb-3">{{ current_user.account_number }}</p>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <p class="mb-1"><strong>CIF Number:</strong></p>
+                                        <p class="mb-3">{{ current_user.cif_number }}</p>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <p class="mb-1"><strong>Member Since:</strong></p>
+                                        <p>{{ current_user.get_creation_time_ist() }}</p>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <p class="mb-1"><strong>Account Type:</strong></p>
+                                        <p>{{ "Administrator" if current_user.is_admin else "Regular User" }}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Change Password Section -->
+                        <div class="mb-4">
+                            <h4 style="color: var(--space-accent);">Change Password</h4>
+                            <div class="card bg-dark p-3">
+                                <div class="mb-3">
+                                    <label for="current_password" class="form-label">Current Password</label>
+                                    <input type="password" class="form-control" id="current_password" name="current_password">
+                                </div>
+                                <div class="mb-3">
+                                    <label for="new_password" class="form-label">New Password</label>
+                                    <input type="password" class="form-control" id="new_password" name="new_password">
+                                </div>
+                                <div class="mb-3">
+                                    <label for="confirm_password" class="form-label">Confirm New Password</label>
+                                    <input type="password" class="form-control" id="confirm_password" name="confirm_password">
+                                </div>
+                                <div class="form-text text-muted mb-2">Leave password fields empty if you don't want to change your password.</div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3 text-end">
+                            <a href="{{ url_for('dashboard') }}" class="btn btn-secondary me-2">Cancel</a>
+                            <button type="submit" class="space-button">
+                                <i class="bi bi-check-circle"></i> Save Changes
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

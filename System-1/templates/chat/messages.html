@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-4">
+        <div class="space-card p-3">
+            <h4 class="mb-3" style="color: var(--space-accent);">Chat Users</h4>
+            {% for user in users %}
+                {% if user.id != current_user.id %}
+                    <a href="{{ url_for('chat.view_messages', user_id=user.id) }}" 
+                       class="d-block menu-item mb-2 {% if other_user and other_user.id == user.id %}active{% endif %}">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <i class="bi bi-person-circle"></i> {{ user.username }}
+                            </div>
+                        </div>
+                    </a>
+                {% endif %}
+            {% endfor %}
+        </div>
+    </div>
+    <div class="col-md-8">
+        <div class="space-card p-3" style="height: 70vh; display: flex; flex-direction: column;">
+            {% if other_user %}
+                <h4 class="mb-3" style="color: var(--space-accent);">Chat with {{ other_user.username }}</h4>
+                <div class="flex-grow-1 overflow-auto mb-3" id="messages-container" style="min-height: 300px;">
+                    {% if messages %}
+                        {% for message in messages %}
+                            <div class="mb-2 {% if message.sender_id == current_user.id %}text-end{% endif %}">
+                                <small class="text-muted">{{ message.get_creation_time_ist() }}</small>
+                                <div class="p-2 rounded {% if message.sender_id == current_user.id %}bg-primary text-white{% else %}bg-secondary{% endif %}"
+                                     style="display: inline-block; max-width: 70%; word-wrap: break-word;">
+                                    {{ message.content }}
+                                </div>
+                            </div>
+                        {% endfor %}
+                    {% else %}
+                        <div class="text-center text-muted my-4">
+                            No messages yet. Start the conversation!
+                        </div>
+                    {% endif %}
+                </div>
+                <form method="POST" action="{{ url_for('chat.send_message', user_id=other_user.id) }}" class="mt-auto">
+                    <div class="input-group">
+                        <input type="text" class="form-control bg-dark text-light" name="message" 
+                               placeholder="Type your message..." required autofocus>
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-send"></i> Send
+                        </button>
+                    </div>
+                </form>
+            {% else %}
+                <div class="text-center text-muted" style="margin-top: 30vh;">
+                    <i class="bi bi-chat-dots" style="font-size: 3rem;"></i>
+                    <h5 class="mt-3">Select a user to start chatting</h5>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<script>
+// Auto-scroll to bottom of messages container
+var messagesContainer = document.getElementById('messages-container');
+if (messagesContainer) {
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+}
+
+// Refresh chat every 5 seconds if a conversation is open
+{% if other_user %}
+setInterval(function() {
+    window.location.reload();
+}, 5000);
+{% endif %}
+</script>
+{% endblock %}

@@ -1,0 +1,416 @@
+{% extends "base.html" %}
+
+{% block content %}
+<style>
+.co-header {
+    background: linear-gradient(135deg, #08081e 0%, #0d1f4a 100%);
+    border: 1px solid #1a3a7a;
+    border-radius: 16px;
+    padding: 28px 32px;
+    margin-bottom: 20px;
+}
+.price-big { font-size: 2.4rem; font-weight: 700; font-family: monospace; color: #fff; }
+.price-up { color: #00d4aa; }
+.price-down { color: #ff4d6d; }
+.panel {
+    background: rgba(10,10,42,0.9);
+    border: 1px solid #1a3a7a;
+    border-radius: 14px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+.panel-title {
+    font-size: 0.72rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #4a90e2;
+    margin-bottom: 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #1a3a7a;
+}
+.stat-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #0f1f3a; font-family: sans-serif; font-size: 0.88rem; }
+.stat-row:last-child { border-bottom: none; }
+.stat-key { color: #6060a0; }
+.stat-val { color: #c0c0e0; font-weight: 600; }
+.order-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: rgba(26,58,122,0.3);
+    margin-bottom: 8px;
+    font-family: sans-serif;
+    font-size: 0.85rem;
+}
+.holder-bar {
+    height: 8px;
+    border-radius: 4px;
+    background: linear-gradient(90deg, #4a90e2, #00d4aa);
+    margin-top: 4px;
+}
+.input-dark {
+    background: rgba(10,10,42,0.8) !important;
+    border: 1px solid #2a4a8a !important;
+    color: #e0e0ff !important;
+    border-radius: 8px;
+}
+.input-dark:focus { border-color: #4a90e2 !important; box-shadow: 0 0 0 2px rgba(74,144,226,0.2) !important; }
+.btn-buy {
+    background: linear-gradient(135deg, #1a6a4a, #0d4a3a);
+    border: 1px solid #00d4aa;
+    color: #00d4aa;
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    width: 100%;
+}
+.btn-buy:hover { background: linear-gradient(135deg, #00d4aa, #1a6a4a); color: #fff; }
+.btn-sell {
+    background: linear-gradient(135deg, #6a1a2a, #4a0d1a);
+    border: 1px solid #ff4d6d;
+    color: #ff4d6d;
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    width: 100%;
+}
+.btn-sell:hover { background: #ff4d6d; color: #fff; }
+.btn-list {
+    background: linear-gradient(135deg, #4a3a0a, #3a2a0a);
+    border: 1px solid #ffc107;
+    color: #ffc107;
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    width: 100%;
+}
+.btn-list:hover { background: #ffc107; color: #000; }
+.tab-btn {
+    background: transparent;
+    border: 1px solid #2a4a8a;
+    color: #8080b0;
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+.tab-btn.active, .tab-btn:hover {
+    background: rgba(74,144,226,0.15);
+    border-color: #4a90e2;
+    color: #4a90e2;
+}
+</style>
+
+<!-- Flash messages -->
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% if messages %}
+{% for cat, msg in messages %}
+<div class="alert alert-{{ 'success' if cat == 'success' else ('warning' if cat == 'warning' else 'danger') }} alert-dismissible fade show mb-3" role="alert" style="border-radius:10px; background:rgba(10,10,42,0.9); border-color:{% if cat=='success' %}#00d4aa{% elif cat=='warning' %}#ffc107{% else %}#ff4d6d{% endif %}; color:#e0e0ff;">
+    {{ msg }}
+    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+</div>
+{% endfor %}
+{% endif %}
+{% endwith %}
+
+<!-- Company Header -->
+<div class="co-header">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+        <div>
+            <div class="d-flex align-items-center gap-3 mb-2">
+                <span style="background:linear-gradient(135deg,#1a3a7a,#0d2a5a); border:1px solid #4a90e2; border-radius:8px; padding:6px 16px; font-size:1.1rem; font-weight:700; color:#4a90e2; letter-spacing:2px;">
+                    {{ company.symbol }}
+                </span>
+                <span style="color:#8080b0; font-size:0.8rem; font-family:sans-serif;">Listed by {{ owner.username if owner else 'Unknown' }}</span>
+            </div>
+            <h2 style="color:#fff; margin:0 0 6px; font-size:1.6rem;">{{ company.name }}</h2>
+            {% if company.description %}
+            <p style="color:#8080b0; font-family:sans-serif; font-size:0.9rem; margin:0;">{{ company.description }}</p>
+            {% endif %}
+        </div>
+        <div class="text-end">
+            <div class="price-big">{{ "%.4f"|format(current_price) }}</div>
+            <div style="font-size:0.75rem; color:#6060a0; text-transform:uppercase; letter-spacing:1px;">BRAD per share</div>
+            <div class="{{ 'price-up' if price_change_pct >= 0 else 'price-down' }}" style="font-size:0.9rem; font-family:sans-serif; margin-top:4px;">
+                <i class="bi bi-arrow-{{ 'up' if price_change_pct >= 0 else 'down' }}-right"></i>
+                {{ "%+.2f"|format(price_change_pct) }}% all time
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <!-- Left column: Chart + Order Book + Shareholders -->
+    <div class="col-12 col-lg-8">
+
+        <!-- Price Chart -->
+        <div class="panel">
+            <div class="panel-title">◈ Price History</div>
+            {% if chart_prices|length >= 2 %}
+            <canvas id="priceChart" height="80"></canvas>
+            {% else %}
+            <div style="text-align:center; padding:40px; color:#6060a0; font-family:sans-serif;">
+                No price history yet. Be the first to trade!
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Company Stats -->
+        <div class="panel">
+            <div class="panel-title">◈ Company Stats</div>
+            <div class="row g-0">
+                <div class="col-6">
+                    <div class="stat-row"><span class="stat-key">Market Cap</span><span class="stat-val">{{ "%.2f"|format(company.market_cap) }} BRAD</span></div>
+                    <div class="stat-row"><span class="stat-key">Total Shares</span><span class="stat-val">{{ "{:,}".format(company.total_shares) }}</span></div>
+                    <div class="stat-row"><span class="stat-key">Public Float</span><span class="stat-val">{{ "{:,}".format(company.get_public_float()) }}</span></div>
+                </div>
+                <div class="col-6">
+                    <div class="stat-row"><span class="stat-key">Owner Shares</span><span class="stat-val">{{ "{:,}".format(company.get_owner_shares()) }}</span></div>
+                    <div class="stat-row"><span class="stat-key">Owner %</span><span class="stat-val">{{ "%.1f"|format(company.get_owner_shares() / company.total_shares * 100 if company.total_shares else 0) }}%</span></div>
+                    <div class="stat-row"><span class="stat-key">Listed</span><span class="stat-val" style="font-size:0.78rem;">{{ company.created_at[:10] }}</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Order Book -->
+        <div class="panel">
+            <div class="panel-title">◈ Sell Orders (Secondary Market)</div>
+            {% if order_data %}
+            {% for od in order_data %}
+            <div class="order-row">
+                <div>
+                    <span style="color:#ffc107; font-weight:600;">{{ od.order.shares }} shares</span>
+                    <span style="color:#6060a0; margin-left:8px;">by {{ od.seller.username if od.seller else '?' }}</span>
+                </div>
+                <div class="d-flex align-items-center gap-3">
+                    <span style="color:#e0e0ff; font-family:monospace;">{{ "%.4f"|format(od.order.price_per_share) }} BRAD</span>
+                    {% if current_user.is_authenticated and od.order.seller_id != current_user.id %}
+                    <form method="POST" action="{{ url_for('stocks.buy_sell_order', order_id=od.order.id) }}" style="display:flex;gap:6px;align-items:center;">
+                        <input type="number" name="shares" value="{{ od.order.shares }}" min="1" max="{{ od.order.shares }}"
+                               class="input-dark form-control form-control-sm" style="width:70px;">
+                        <button type="submit" class="btn btn-sm" style="background:#ffc107; color:#000; border-radius:6px; padding:4px 12px;">Buy</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+            {% else %}
+            <div style="text-align:center; padding:20px; color:#6060a0; font-family:sans-serif; font-size:0.9rem;">
+                No secondary market orders. Buy directly from the owner or list shares for sale.
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Shareholders -->
+        <div class="panel">
+            <div class="panel-title">◈ Shareholders</div>
+            {% if holder_data %}
+            {% for hd in holder_data %}
+            <div style="margin-bottom:14px;">
+                <div class="d-flex justify-content-between" style="font-family:sans-serif; font-size:0.85rem;">
+                    <span style="color:{{ '#4a90e2' if hd.is_owner else '#c0c0e0' }};">
+                        {{ hd.user.username }}
+                        {% if hd.is_owner %}<span style="color:#4a90e2; font-size:0.7rem; margin-left:4px;">OWNER</span>{% endif %}
+                    </span>
+                    <span style="color:#8080b0;">{{ "{:,}".format(hd.shares) }} shares · {{ "%.1f"|format(hd.pct) }}%</span>
+                </div>
+                <div style="height:4px; border-radius:2px; background:#0f1f3a; margin-top:4px;">
+                    <div class="holder-bar" style="width:{{ hd.pct }}%;"></div>
+                </div>
+            </div>
+            {% endfor %}
+            {% else %}
+            <div style="color:#6060a0; font-family:sans-serif; text-align:center; padding:20px;">No shareholders yet.</div>
+            {% endif %}
+        </div>
+
+    </div>
+
+    <!-- Right column: Trading panel -->
+    <div class="col-12 col-lg-4">
+
+        {% if current_user.is_authenticated %}
+        <!-- My Position -->
+        {% if user_holding and user_holding.shares > 0 %}
+        <div class="panel">
+            <div class="panel-title">◈ My Position</div>
+            <div class="stat-row"><span class="stat-key">Shares Held</span><span class="stat-val">{{ "{:,}".format(user_holding.shares) }}</span></div>
+            <div class="stat-row"><span class="stat-key">Avg Buy Price</span><span class="stat-val">{{ "%.4f"|format(user_holding.avg_buy_price) }}</span></div>
+            <div class="stat-row"><span class="stat-key">Current Value</span><span class="stat-val">{{ "%.2f"|format(user_holding.shares * current_price) }} BRAD</span></div>
+            {% set pnl = user_holding.shares * current_price - user_holding.shares * user_holding.avg_buy_price %}
+            <div class="stat-row">
+                <span class="stat-key">P&amp;L</span>
+                <span class="{{ 'price-up' if pnl >= 0 else 'price-down' }}">{{ "%+.2f"|format(pnl) }} BRAD</span>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if company.owner_id != current_user.id %}
+        <!-- Buy from Owner -->
+        <div class="panel">
+            <div class="panel-title">◈ Buy from Owner</div>
+            <div class="stat-row mb-3"><span class="stat-key">Available</span><span class="stat-val">{{ "{:,}".format(company.get_owner_shares()) }} shares</span></div>
+            <form method="POST" action="{{ url_for('stocks.buy_shares', company_id=company.id) }}">
+                <div class="mb-2">
+                    <input type="number" name="shares" min="1" max="{{ company.get_owner_shares() }}"
+                           class="input-dark form-control" placeholder="Number of shares" id="buyShares"
+                           oninput="updateBuyCost()" value="1">
+                </div>
+                <div style="text-align:center; font-family:sans-serif; font-size:0.85rem; color:#8080b0; margin-bottom:10px;">
+                    Cost: <span id="buyCost" style="color:#00d4aa; font-weight:600;">{{ "%.2f"|format(current_price) }} BRAD</span>
+                </div>
+                <button type="submit" class="btn-buy">
+                    <i class="bi bi-bag-plus"></i> Buy Shares
+                </button>
+            </form>
+            <div style="font-size:0.72rem; color:#6060a0; font-family:sans-serif; margin-top:8px; text-align:center;">
+                Your balance: {{ "%.2f"|format(current_user.balance) }} BRAD
+            </div>
+        </div>
+
+        <!-- Sell to Market -->
+        {% if user_holding and user_holding.shares > 0 %}
+        <div class="panel">
+            <div class="panel-title">◈ Sell to Owner</div>
+            <p style="font-family:sans-serif; font-size:0.78rem; color:#8080b0; margin-bottom:12px;">
+                Sell your shares back to the company owner at current market price.
+            </p>
+            <form method="POST" action="{{ url_for('stocks.sell_shares', company_id=company.id) }}">
+                <div class="mb-2">
+                    <input type="number" name="shares" min="1" max="{{ user_holding.shares }}"
+                           class="input-dark form-control" placeholder="Shares to sell" id="sellShares"
+                           oninput="updateSellValue()" value="1">
+                </div>
+                <div style="text-align:center; font-family:sans-serif; font-size:0.85rem; color:#8080b0; margin-bottom:10px;">
+                    You receive: <span id="sellVal" style="color:#ff4d6d; font-weight:600;">{{ "%.2f"|format(current_price) }} BRAD</span>
+                </div>
+                <button type="submit" class="btn-sell">
+                    <i class="bi bi-bag-dash"></i> Sell Shares
+                </button>
+            </form>
+        </div>
+
+        <!-- List for Secondary Market -->
+        <div class="panel">
+            <div class="panel-title">◈ List for Sale</div>
+            <p style="font-family:sans-serif; font-size:0.78rem; color:#8080b0; margin-bottom:12px;">
+                Create a sell order for other users to buy your shares.
+            </p>
+            <form method="POST" action="{{ url_for('stocks.list_for_sale', company_id=company.id) }}">
+                <div class="mb-2">
+                    <input type="number" name="shares" min="1" max="{{ user_holding.shares }}"
+                           class="input-dark form-control" placeholder="Shares to list" value="1">
+                </div>
+                <div class="mb-2">
+                    <input type="number" name="price_per_share" step="0.0001" min="{{ current_price * 0.5 }}"
+                           class="input-dark form-control" placeholder="Price per share (BRAD)"
+                           value="{{ "%.4f"|format(current_price) }}">
+                </div>
+                <button type="submit" class="btn-list">
+                    <i class="bi bi-tags"></i> List for Sale
+                </button>
+            </form>
+        </div>
+        {% endif %}
+
+        {% else %}
+        <!-- Owner's info -->
+        <div class="panel" style="border-color:#4a90e2;">
+            <div class="panel-title">◈ This is Your Company</div>
+            <p style="font-family:sans-serif; font-size:0.85rem; color:#8080b0;">
+                Your account balance drives this stock's price. Earn more BRAD to raise the price!
+            </p>
+            <a href="{{ url_for('stocks.my_company') }}" class="space-button d-block text-center" style="font-size:0.85rem;">
+                <i class="bi bi-building"></i> Manage Company
+            </a>
+        </div>
+        {% endif %}
+
+        {% else %}
+        <div class="panel" style="text-align:center;">
+            <p style="font-family:sans-serif; color:#8080b0;">Login to trade shares</p>
+            <a href="{{ url_for('auth.login') }}" class="space-button" style="font-size:0.85rem;">Login</a>
+        </div>
+        {% endif %}
+
+        <!-- Back to market -->
+        <a href="{{ url_for('stocks.market') }}" style="display:block; text-align:center; color:#6060a0; font-size:0.82rem; font-family:sans-serif; margin-top:8px;">
+            ← Back to Market
+        </a>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+const priceData = {{ chart_prices | tojson }};
+const priceLabels = {{ chart_labels | tojson }};
+const currentPrice = {{ current_price }};
+
+{% if chart_prices|length >= 2 %}
+const isUp = priceData[priceData.length - 1] >= priceData[0];
+const lineColor = isUp ? '#00d4aa' : '#ff4d6d';
+const fillColor = isUp ? 'rgba(0,212,170,0.08)' : 'rgba(255,77,109,0.08)';
+
+new Chart(document.getElementById('priceChart'), {
+    type: 'line',
+    data: {
+        labels: priceLabels,
+        datasets: [{
+            label: 'Price (BRAD)',
+            data: priceData,
+            borderColor: lineColor,
+            backgroundColor: fillColor,
+            borderWidth: 2,
+            pointRadius: priceData.length < 20 ? 3 : 0,
+            pointBackgroundColor: lineColor,
+            tension: 0.3,
+            fill: true,
+        }]
+    },
+    options: {
+        responsive: true,
+        interaction: { intersect: false, mode: 'index' },
+        plugins: {
+            legend: { display: false },
+            tooltip: {
+                backgroundColor: 'rgba(10,10,42,0.95)',
+                borderColor: '#2a4a8a',
+                borderWidth: 1,
+                titleColor: '#4a90e2',
+                bodyColor: '#e0e0ff',
+                callbacks: { label: ctx => ` ${ctx.parsed.y.toFixed(4)} BRAD` }
+            }
+        },
+        scales: {
+            x: {
+                ticks: { color: '#6060a0', font: { size: 10 }, maxTicksLimit: 8 },
+                grid: { color: 'rgba(26,58,122,0.4)' }
+            },
+            y: {
+                ticks: { color: '#6060a0', font: { size: 10 }, callback: v => v.toFixed(4) },
+                grid: { color: 'rgba(26,58,122,0.4)' }
+            }
+        }
+    }
+});
+{% endif %}
+
+function updateBuyCost() {
+    const s = parseInt(document.getElementById('buyShares').value) || 1;
+    document.getElementById('buyCost').textContent = (s * currentPrice).toFixed(2) + ' BRAD';
+}
+function updateSellValue() {
+    const s = parseInt(document.getElementById('sellShares')?.value) || 1;
+    const el = document.getElementById('sellVal');
+    if (el) el.textContent = (s * currentPrice).toFixed(2) + ' BRAD';
+}
+</script>
+{% endblock %}

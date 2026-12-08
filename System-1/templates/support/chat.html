@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <h2 class="mb-4" style="color: var(--space-accent);">AI Customer Support</h2>
+
+    {% if not ai_available %}
+    <div class="alert alert-warning mb-4">
+        <i class="bi bi-exclamation-triangle"></i> 
+        <strong>AI Support is running in basic mode!</strong> While you can still ask questions, responses will be limited.
+        <hr>
+        <p class="mb-0">To enable full AI capabilities, an administrator needs to add an OpenAI API key. The system will use keyword matching until then.</p>
+        {% if current_user.is_admin %}
+        <div class="mt-2 p-2 bg-dark rounded">
+            <p class="small text-info mb-1"><i class="bi bi-info-circle"></i> <strong>Admin Information:</strong></p>
+            <ol class="small text-light mb-0">
+                <li>Get an API key from <a href="https://platform.openai.com" target="_blank" class="text-info">OpenAI</a></li>
+                <li>Add it as an environment variable named <code>OPENAI_API_KEY</code></li>
+                <li>Restart the application</li>
+            </ol>
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="chat-container" style="height: 60vh; display: flex; flex-direction: column;">
+        <div id="chat-messages" class="flex-grow-1 overflow-auto mb-3 p-3" style="background: rgba(0,0,0,0.2); border-radius: 10px;">
+            <div class="message system-message">
+                <div class="p-3 rounded bg-primary text-white d-inline-block">
+                    {% if ai_available %}
+                    Hello! I'm your AI support assistant. How can I help you today?
+                    {% else %}
+                    Hello! I'm your AI support assistant running in basic mode. I'll respond to your questions based on common keywords. Try asking about deposits, transfers, stocks, tickets, or vouchers!
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="chat-input mt-auto">
+            <form id="support-form" class="d-flex gap-2">
+                <input type="text" id="query-input" class="form-control bg-dark text-light" 
+                       placeholder="Type your question here..." required>
+                <button type="submit" class="space-button" id="send-button">
+                    <i class="bi bi-send"></i> Send
+                </button>
+            </form>
+            <div id="cooldown-timer" class="text-muted mt-2 small" style="display: none;">
+                Next message available in: <span id="timer">30</span>s
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let isRequestInProgress = false;
+const COOLDOWN_TIME = 30000; // 30 seconds cooldown between requests
+let cooldownTimer = null;
+
+function updateTimer(seconds) {
+    document.getElementById('timer').textContent = seconds;
+}
+
+function startCooldown() {
+    const timerDisplay = document.getElementById('cooldown-timer');
+    timerDisplay.style.display = 'block';
+    let timeLeft = 30;
+    updateTimer(timeLeft);
+
+    cooldownTimer = setInterval(() => {
+        timeLeft--;
+        updateTimer(timeLeft);
+        if (timeLeft <= 0) {
+            clearInterval(cooldownTimer);
+            timerDisplay.style.display = 'none';
+            isRequestInProgress = false;
+        }
+    }, 1000);
+}
+
+document.getElementById('support-form').addEventListener('submit', async function(e) {
+    e.preventDefault();
+
+    if (isRequestInProgress) {
+        addMessage('Please wait before sending another message. This helps ensure our AI support system remains available for all users.', 'system');
+        return;
+    }
+
+    const input = document.getElementById('query-input');
+    const sendButton = document.getElementById('send-button');
+    const query = input.value.trim();
+    if (!query) return;
+
+    // Add user message
+    addMessage(query, 'user');
+    input.value = '';
+
+    // Disable input and button during request
+    input.disabled = true;
+    sendButton.disabled = true;
+    isRequestInProgress = true;
+
+    try {
+        const response = await fetch('/support/ask', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ query })
+        });
+
+        const data = await response.json();
+        if (data.error) {
+            addMessage(data.error, 'system');
+        } else {
+            addMessage(data.response, 'system');
+        }
+    } catch (error) {
+        addMessage('Sorry, I encountered an error. Please try again later.', 'system');
+    } finally {
+        // Start cooldown timer
+        startCooldown();
+
+        // Re-enable input but keep button disabled during cooldown
+        input.disabled = false;
+        input.focus();
+    }
+});
+
+function addMessage(content, type) {
+    const messagesContainer = document.getElementById('chat-messages');
+    const messageDiv = document.createElement('div');
+    messageDiv.className = `message ${type}-message mb-3 ${type === 'user' ? 'text-end' : ''}`;
+
+    const innerDiv = document.createElement('div');
+    innerDiv.className = `p-3 rounded ${type === 'user' ? 'bg-secondary' : 'bg-primary'} text-white d-inline-block`;
+    innerDiv.style.maxWidth = '80%';
+    innerDiv.textContent = content;
+
+    messageDiv.appendChild(innerDiv);
+    messagesContainer.appendChild(messageDiv);
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+}
+</script>
+
+<style>
+.message {
+    margin-bottom: 1rem;
+}
+.user-message {
+    text-align: right;
+}
+.system-message {
+    text-align: left;
+}
+</style>
+{% endblock %}

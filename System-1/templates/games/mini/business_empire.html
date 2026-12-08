@@ -1,0 +1,341 @@
+
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-4">
+        <h2 style="color: var(--space-accent); font-size: 2.5rem;">🏢 Business Empire</h2>
+        <p class="lead text-muted">Build your business empire and earn profits!</p>
+        <div class="row mt-3">
+            <div class="col-md-3">
+                <h5>Empire Cash: <span id="empireCash" class="text-success">1000</span> 💰</h5>
+            </div>
+            <div class="col-md-3">
+                <h5>Income/sec: <span id="incomeRate" class="text-info">0</span> 💵</h5>
+            </div>
+            <div class="col-md-3">
+                <h5>Total Earned: <span id="totalEarned" class="text-warning">0</span> 💎</h5>
+            </div>
+            <div class="col-md-3">
+                <h5>BRAD Balance: <span id="balance" class="text-primary">{{ "%.0f"|format(current_user.balance) }}</span></h5>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-8">
+            <div class="card bg-dark border-success mb-3">
+                <div class="card-header bg-success text-white">
+                    <h5 class="mb-0">🏪 Your Businesses</h5>
+                </div>
+                <div class="card-body" id="businessesContainer"></div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card bg-dark border-info mb-3">
+                <div class="card-header bg-info text-dark">
+                    <h5 class="mb-0">💼 Actions</h5>
+                </div>
+                <div class="card-body">
+                    <button class="btn btn-success btn-lg w-100 mb-3" onclick="convertToRealMoney()">
+                        <i class="bi bi-cash-coin"></i> Convert to BRAD<br>
+                        <small>(100 💰 = 1 BRAD)</small>
+                    </button>
+                    <button class="btn btn-warning btn-lg w-100 mb-3" onclick="saveProgress()">
+                        <i class="bi bi-save"></i> Save Progress
+                    </button>
+                    <button class="btn btn-danger btn-lg w-100" onclick="resetEmpire()">
+                        <i class="bi bi-arrow-clockwise"></i> Reset Empire
+                    </button>
+                </div>
+            </div>
+
+            <div class="card bg-dark border-warning">
+                <div class="card-header bg-warning text-dark">
+                    <h5 class="mb-0">📊 Statistics</h5>
+                </div>
+                <div class="card-body">
+                    <p>Total Businesses: <strong id="totalBusinesses">0</strong></p>
+                    <p>Highest Income: <strong id="highestIncome">0</strong>/sec</p>
+                    <p>Time Played: <strong id="timePlayed">0</strong>s</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="text-center mt-3">
+        <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary btn-lg">
+            <i class="bi bi-arrow-left"></i> Back to Games
+        </a>
+    </div>
+</div>
+
+<style>
+.business-card {
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    border: 3px solid #0f3460;
+    border-radius: 15px;
+    padding: 20px;
+    margin-bottom: 15px;
+    transition: all 0.3s ease;
+}
+
+.business-card:hover {
+    transform: translateY(-5px);
+    border-color: #00d4ff;
+    box-shadow: 0 10px 30px rgba(0, 212, 255, 0.3);
+}
+
+.business-icon {
+    font-size: 3rem;
+    margin-bottom: 10px;
+}
+
+.upgrade-btn {
+    transition: all 0.2s ease;
+}
+
+.upgrade-btn:hover {
+    transform: scale(1.05);
+}
+
+.progress-bar-animated {
+    animation: progress-glow 1.5s ease-in-out infinite;
+}
+
+@keyframes progress-glow {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.7; }
+}
+</style>
+
+<script>
+const businessTypes = [
+    { id: 'lemonade', name: 'Lemonade Stand', icon: '🍋', baseCost: 10, baseIncome: 0.1, owned: 0 },
+    { id: 'bakery', name: 'Bakery', icon: '🥖', baseCost: 50, baseIncome: 0.5, owned: 0 },
+    { id: 'cafe', name: 'Coffee Cafe', icon: '☕', baseCost: 200, baseIncome: 2, owned: 0 },
+    { id: 'restaurant', name: 'Restaurant', icon: '🍽️', baseCost: 800, baseIncome: 8, owned: 0 },
+    { id: 'hotel', name: 'Hotel', icon: '🏨', baseCost: 3000, baseIncome: 30, owned: 0 },
+    { id: 'mall', name: 'Shopping Mall', icon: '🏬', baseCost: 12000, baseIncome: 120, owned: 0 },
+    { id: 'bank', name: 'Bank Branch', icon: '🏦', baseCost: 50000, baseIncome: 500, owned: 0 },
+    { id: 'factory', name: 'Factory', icon: '🏭', baseCost: 200000, baseIncome: 2000, owned: 0 },
+    { id: 'skyscraper', name: 'Skyscraper', icon: '🏙️', baseCost: 1000000, baseIncome: 10000, owned: 0 },
+    { id: 'corporation', name: 'Corporation', icon: '🌐', baseCost: 5000000, baseIncome: 50000, owned: 0 }
+];
+
+let empireCash = 1000;
+let totalEarned = 0;
+let startTime = Date.now();
+let gameInterval = null;
+let highestIncome = 0;
+let isAdminMode = false;
+let currentUserId = {{ current_user.id }};
+
+function init() {
+    // Check if admin is viewing another user's game
+    isAdminMode = sessionStorage.getItem('admin_game_mode') === 'true';
+    
+    if (isAdminMode) {
+        const viewingUser = sessionStorage.getItem('admin_viewing_user');
+        document.querySelector('h2').innerHTML += ` <span class="badge bg-warning text-dark">Admin Mode - Viewing: ${viewingUser}</span>`;
+    }
+    
+    loadProgress();
+    renderBusinesses();
+    startGameLoop();
+}
+
+function startGameLoop() {
+    gameInterval = setInterval(() => {
+        const income = calculateIncome();
+        empireCash += income;
+        totalEarned += income;
+        
+        if (income > highestIncome) highestIncome = income;
+        
+        updateDisplay();
+    }, 1000);
+    
+    setInterval(() => {
+        const timePlayed = Math.floor((Date.now() - startTime) / 1000);
+        document.getElementById('timePlayed').textContent = timePlayed;
+    }, 1000);
+}
+
+function calculateIncome() {
+    return businessTypes.reduce((total, business) => {
+        return total + (business.baseIncome * business.owned);
+    }, 0);
+}
+
+function getCost(business) {
+    return Math.floor(business.baseCost * Math.pow(1.15, business.owned));
+}
+
+function buyBusiness(id) {
+    const business = businessTypes.find(b => b.id === id);
+    const cost = getCost(business);
+    
+    if (empireCash >= cost) {
+        empireCash -= cost;
+        business.owned++;
+        renderBusinesses();
+        updateDisplay();
+        playPurchaseSound();
+    }
+}
+
+function renderBusinesses() {
+    const container = document.getElementById('businessesContainer');
+    container.innerHTML = businessTypes.map(business => {
+        const cost = getCost(business);
+        const canAfford = empireCash >= cost;
+        const income = business.baseIncome * business.owned;
+        
+        return `
+            <div class="business-card">
+                <div class="row align-items-center">
+                    <div class="col-2 text-center">
+                        <div class="business-icon">${business.icon}</div>
+                    </div>
+                    <div class="col-6">
+                        <h5 class="mb-1">${business.name}</h5>
+                        <p class="mb-1 text-muted">Owned: <strong>${business.owned}</strong></p>
+                        <p class="mb-0 text-info">Income: ${income.toFixed(1)}/sec</p>
+                    </div>
+                    <div class="col-4 text-end">
+                        <button class="btn btn-${canAfford ? 'success' : 'secondary'} upgrade-btn" 
+                                onclick="buyBusiness('${business.id}')" 
+                                ${!canAfford ? 'disabled' : ''}>
+                            <i class="bi bi-cart-plus"></i> Buy<br>
+                            <small>${cost.toFixed(0)} 💰</small>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function updateDisplay() {
+    document.getElementById('empireCash').textContent = empireCash.toFixed(0);
+    document.getElementById('incomeRate').textContent = calculateIncome().toFixed(1);
+    document.getElementById('totalEarned').textContent = totalEarned.toFixed(0);
+    document.getElementById('totalBusinesses').textContent = businessTypes.reduce((sum, b) => sum + b.owned, 0);
+    document.getElementById('highestIncome').textContent = highestIncome.toFixed(1);
+    
+    // Update button states
+    renderBusinesses();
+}
+
+async function convertToRealMoney() {
+    const convertAmount = Math.floor(empireCash / 100);
+    
+    if (convertAmount < 1) {
+        alert('You need at least 100 Empire Cash to convert!');
+        return;
+    }
+    
+    if (!confirm(`Convert ${convertAmount * 100} Empire Cash to ${convertAmount} BRAD?`)) {
+        return;
+    }
+    
+    try {
+        const formData = new FormData();
+        formData.append('earnings', convertAmount);
+        
+        const response = await fetch('{{ url_for("mini_games.business_empire_save") }}', {
+            method: 'POST',
+            body: formData
+        });
+        
+        const data = await response.json();
+        if (data.success) {
+            empireCash -= (convertAmount * 100);
+            document.getElementById('balance').textContent = data.balance.toFixed(0);
+            updateDisplay();
+            alert(`✅ Converted ${convertAmount * 100} Empire Cash to ${convertAmount} BRAD!`);
+        }
+    } catch (error) {
+        console.error('Error converting:', error);
+        alert('Error converting to BRAD');
+    }
+}
+
+function saveProgress() {
+    const saveData = {
+        cash: empireCash,
+        earned: totalEarned,
+        businesses: businessTypes.map(b => ({ id: b.id, owned: b.owned })),
+        highest: highestIncome,
+        time: Date.now() - startTime
+    };
+    
+    const saveKey = isAdminMode ? 'businessEmpireSave' : `businessEmpireSave_user_${currentUserId}`;
+    localStorage.setItem(saveKey, JSON.stringify(saveData));
+    
+    // Also save to user-specific key for admin tracking
+    if (!isAdminMode) {
+        localStorage.setItem(`businessEmpireSave_user_${currentUserId}`, JSON.stringify(saveData));
+    }
+    
+    alert('✅ Progress saved!');
+}
+
+function loadProgress() {
+    const saveKey = isAdminMode ? 'businessEmpireSave' : `businessEmpireSave_user_${currentUserId}`;
+    const saved = localStorage.getItem(saveKey);
+    if (saved) {
+        const data = JSON.parse(saved);
+        empireCash = data.cash || 1000;
+        totalEarned = data.earned || 0;
+        highestIncome = data.highest || 0;
+        startTime = Date.now() - (data.time || 0);
+        
+        if (data.businesses) {
+            data.businesses.forEach(saved => {
+                const business = businessTypes.find(b => b.id === saved.id);
+                if (business) business.owned = saved.owned;
+            });
+        }
+    }
+}
+
+function resetEmpire() {
+    if (!confirm('Are you sure you want to reset your empire? This cannot be undone!')) {
+        return;
+    }
+    
+    empireCash = 1000;
+    totalEarned = 0;
+    highestIncome = 0;
+    startTime = Date.now();
+    businessTypes.forEach(b => b.owned = 0);
+    
+    localStorage.removeItem('businessEmpireSave');
+    renderBusinesses();
+    updateDisplay();
+}
+
+function playPurchaseSound() {
+    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    const oscillator = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+    
+    oscillator.frequency.value = 523.25;
+    oscillator.type = 'sine';
+    gainNode.gain.setValueAtTime(0.2, audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.2);
+    
+    oscillator.start(audioContext.currentTime);
+    oscillator.stop(audioContext.currentTime + 0.2);
+}
+
+// Initialize game
+init();
+</script>
+{% endblock %}

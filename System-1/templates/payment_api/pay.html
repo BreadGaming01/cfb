@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container my-5">
+    <div class="row justify-content-center">
+        <div class="col-md-7 col-lg-6">
+
+            {% if error %}
+            <!-- Error State -->
+            <div class="space-card p-5 text-center">
+                <i class="bi bi-exclamation-circle text-danger" style="font-size: 3rem;"></i>
+                <h4 class="mt-3">Payment Error</h4>
+                <p class="text-muted">{{ error }}</p>
+                <a href="{{ url_for('dashboard') }}" class="btn space-button mt-2">
+                    <i class="bi bi-house"></i> Back to Dashboard
+                </a>
+            </div>
+
+            {% else %}
+            <!-- Payment Card -->
+            <div class="space-card p-4">
+                <!-- Header -->
+                <div class="text-center mb-4">
+                    <div class="mb-2" style="font-size: 2.5rem;">💳</div>
+                    <h4>Merchant Payment</h4>
+                    <p class="text-muted small">You are paying via Chaddi Fun Bank</p>
+                </div>
+
+                <!-- Merchant + Amount -->
+                <div class="bg-dark rounded p-3 mb-4 text-center">
+                    <small class="text-muted d-block">Paying to</small>
+                    <strong class="fs-5">{{ payment_req.merchant_name if payment_req.merchant_name else merchant.username }}</strong>
+                    <div class="mt-2">
+                        <h2 class="fw-bold mb-0" style="color: var(--accent-color);">
+                            {{ payment_req.amount }} <span class="fs-5">BRAD</span>
+                        </h2>
+                        <small class="text-muted">Ref #{{ payment_req.id }}</small>
+                    </div>
+                </div>
+
+                <!-- Payment Form -->
+                <form method="POST" id="payForm">
+
+                    <!-- Payment Method Tabs -->
+                    <ul class="nav nav-pills mb-4 justify-content-center gap-2" id="payTabs">
+                        <li class="nav-item">
+                            <button type="button" class="nav-link active" onclick="selectMethod('balance', this)">
+                                <i class="bi bi-wallet2"></i> Balance
+                            </button>
+                        </li>
+                        <li class="nav-item">
+                            <button type="button" class="nav-link" onclick="selectMethod('prepaid_card', this)">
+                                <i class="bi bi-credit-card"></i> Prepaid Card
+                            </button>
+                        </li>
+                        <li class="nav-item">
+                            <button type="button" class="nav-link" onclick="selectMethod('credit_card', this)">
+                                <i class="bi bi-credit-card-2-front"></i> Credit Card
+                            </button>
+                        </li>
+                    </ul>
+
+                    <input type="hidden" name="payment_method" id="payment_method" value="balance">
+
+                    <!-- Balance Panel -->
+                    <div id="panel_balance">
+                        <div class="p-3 rounded mb-3" style="background: rgba(255,255,255,0.05);">
+                            <div class="d-flex justify-content-between small mb-1">
+                                <span class="text-muted">Your Balance</span>
+                                <span class="{{ 'text-success' if current_user.balance >= payment_req.amount else 'text-danger' }}">
+                                    {{ current_user.balance }} BRAD
+                                </span>
+                            </div>
+                            <div class="d-flex justify-content-between small">
+                                <span class="text-muted">After Payment</span>
+                                <span>{{ (current_user.balance - payment_req.amount) | round(2) }} BRAD</span>
+                            </div>
+                        </div>
+                        {% if current_user.balance < payment_req.amount %}
+                        <div class="alert alert-warning small py-2">
+                            <i class="bi bi-exclamation-triangle"></i>
+                            Insufficient balance. <a href="{{ url_for('banking.deposit') }}" class="alert-link">Top up here</a> or choose another payment method.
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <!-- Prepaid Card Panel -->
+                    <div id="panel_prepaid_card" style="display:none;">
+                        <div class="mb-3">
+                            <label class="form-label small">Card Number</label>
+                            <select class="form-select bg-dark text-light border-secondary" id="prepaid_card_select"
+                                    onchange="document.getElementById('card_number_pre').value=this.value">
+                                <option value="">— Select or enter card number —</option>
+                                {% for c in prepaid_cards %}
+                                <option value="{{ c.card_number }}">
+                                    {{ c.card_number }} ({{ c.balance }} BRAD)
+                                </option>
+                                {% endfor %}
+                            </select>
+                            <input type="text" class="form-control bg-dark text-light border-secondary mt-2"
+                                   id="card_number_pre" name="card_number_prepaid"
+                                   placeholder="Or type card number manually">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small">Card PIN</label>
+                            <input type="password" class="form-control bg-dark text-light border-secondary"
+                                   name="card_pin_prepaid" placeholder="Enter PIN">
+                        </div>
+                        <p class="text-muted small">Any active prepaid card can be used — you just need the card number and PIN.</p>
+                    </div>
+
+                    <!-- Credit Card Panel -->
+                    <div id="panel_credit_card" style="display:none;">
+                        <div class="mb-3">
+                            <label class="form-label small">Card Number</label>
+                            <select class="form-select bg-dark text-light border-secondary" id="credit_card_select"
+                                    onchange="document.getElementById('card_number_cred').value=this.value">
+                                <option value="">— Select or enter card number —</option>
+                                {% for c in credit_cards %}
+                                <option value="{{ c.card_number }}">
+                                    {{ c.card_number }} ({{ c.available_credit }} BRAD credit)
+                                </option>
+                                {% endfor %}
+                            </select>
+                            <input type="text" class="form-control bg-dark text-light border-secondary mt-2"
+                                   id="card_number_cred" name="card_number_credit"
+                                   placeholder="Or type card number manually">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small">Card PIN</label>
+                            <input type="password" class="form-control bg-dark text-light border-secondary"
+                                   name="card_pin_credit" placeholder="Enter PIN">
+                        </div>
+                        <p class="text-muted small">Any active credit card can be used — you just need the card number and PIN.</p>
+                    </div>
+
+                    <!-- Submit -->
+                    <button type="submit" id="submitBtn" class="btn space-button w-100 py-3 fs-5 mt-2">
+                        <i class="bi bi-check-circle"></i> Confirm Payment
+                    </button>
+
+                </form>
+
+                <div class="text-center mt-3">
+                    <small class="text-muted">
+                        After payment you will be redirected back to the merchant's website.
+                    </small>
+                </div>
+            </div>
+
+            <!-- Security Note -->
+            <div class="text-center mt-3">
+                <small class="text-muted">
+                    <i class="bi bi-shield-check"></i>
+                    Payment processed securely by <strong>Chaddi Fun Bank</strong>
+                </small>
+            </div>
+            {% endif %}
+
+        </div>
+    </div>
+</div>
+
+<script>
+var currentMethod = 'balance';
+
+function selectMethod(method, btn) {
+    currentMethod = method;
+    document.getElementById('payment_method').value = method;
+
+    ['balance', 'prepaid_card', 'credit_card'].forEach(function(m) {
+        document.getElementById('panel_' + m).style.display = (m === method) ? '' : 'none';
+    });
+
+    document.querySelectorAll('#payTabs .nav-link').forEach(function(b) {
+        b.classList.remove('active');
+    });
+    btn.classList.add('active');
+}
+
+function setHidden(name, value) {
+    var el = document.getElementById('hidden_' + name);
+    if (!el) {
+        el = document.createElement('input');
+        el.type = 'hidden';
+        el.id = 'hidden_' + name;
+        el.name = name;
+        document.getElementById('payForm').appendChild(el);
+    }
+    el.value = value;
+}
+
+document.getElementById('payForm').addEventListener('submit', function() {
+    var method = currentMethod;
+
+    if (method === 'prepaid_card') {
+        var num = document.getElementById('card_number_pre').value ||
+                  document.getElementById('prepaid_card_select').value;
+        var pin = document.querySelector('[name="card_pin_prepaid"]').value;
+        setHidden('card_number', num);
+        setHidden('card_pin', pin);
+    } else if (method === 'credit_card') {
+        var num = document.getElementById('card_number_cred').value ||
+                  document.getElementById('credit_card_select').value;
+        var pin = document.querySelector('[name="card_pin_credit"]').value;
+        setHidden('card_number', num);
+        setHidden('card_pin', pin);
+    }
+
+    var btn = document.getElementById('submitBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Processing...';
+});
+</script>
+{% endblock %}

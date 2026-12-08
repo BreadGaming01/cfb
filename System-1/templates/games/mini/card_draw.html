@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-5">
+        <h2 style="color: var(--space-accent); font-size: 2.5rem;">🃏 Card Draw Battle</h2>
+        <p class="lead text-muted">Beat the dealer's card and win 2x your bet!</p>
+        <div class="mt-3">
+            <h4>Your Balance: <span id="balance" class="text-success">{{ "%.2f"|format(current_user.balance) }}</span> BRAD</h4>
+        </div>
+    </div>
+
+    <div class="row justify-content-center">
+        <div class="col-lg-8">
+            <div class="card bg-gradient-dark border-success">
+                <div class="card-body">
+                    <form id="cardForm">
+                        <div class="mb-4">
+                            <label class="form-label fw-bold">Place Your Bet</label>
+                            <div class="input-group mb-2">
+                                <span class="input-group-text bg-success text-white">💰</span>
+                                <input type="number" class="form-control form-control-lg" id="betAmount" min="10" step="10" value="100" required>
+                                <span class="input-group-text">BRAD</span>
+                            </div>
+                            <div class="btn-group w-100 mt-2" role="group">
+                                <button type="button" class="btn btn-outline-success btn-sm" onclick="document.getElementById('betAmount').value = 50;">50</button>
+                                <button type="button" class="btn btn-outline-success btn-sm" onclick="document.getElementById('betAmount').value = 100;">100</button>
+                                <button type="button" class="btn btn-outline-success btn-sm" onclick="document.getElementById('betAmount').value = 500;">500</button>
+                                <button type="button" class="btn btn-outline-success btn-sm" onclick="document.getElementById('betAmount').value = 1000;">1000</button>
+                            </div>
+                        </div>
+
+                        <div class="alert alert-info mb-4">
+                            <strong>📋 Rules:</strong> Your card must be higher than dealer's. Equal = Tie (no win/loss).
+                        </div>
+
+                        <div class="row text-center mb-4">
+                            <div class="col-6">
+                                <p class="fw-bold text-primary">YOUR CARD</p>
+                                <div id="playerCard" style="font-size: 4rem; min-height: 100px;">🃏</div>
+                            </div>
+                            <div class="col-6">
+                                <p class="fw-bold text-danger">DEALER'S CARD</p>
+                                <div id="dealerCard" style="font-size: 4rem; min-height: 100px;">🃏</div>
+                            </div>
+                        </div>
+
+                        <div id="result" class="alert" style="display: none;"></div>
+
+                        <button type="submit" class="btn btn-success btn-lg w-100 fw-bold" id="drawBtn">
+                            <i class="bi bi-shuffle"></i> DRAW CARDS
+                        </button>
+
+                        <div class="mt-3 text-center">
+                            <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary btn-sm">
+                                <i class="bi bi-arrow-left"></i> Back
+                            </a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const cardNames = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+
+document.getElementById('cardForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    
+    const bet = parseFloat(document.getElementById('betAmount').value);
+    const drawBtn = document.getElementById('drawBtn');
+    const playerCardDiv = document.getElementById('playerCard');
+    const dealerCardDiv = document.getElementById('dealerCard');
+    const resultDiv = document.getElementById('result');
+    
+    drawBtn.disabled = true;
+    resultDiv.style.display = 'none';
+    playerCardDiv.textContent = '?';
+    dealerCardDiv.textContent = '?';
+    
+    const formData = new FormData();
+    formData.append('bet', bet);
+    
+    try {
+        const response = await fetch('/games/card-draw/play', {
+            method: 'POST',
+            body: formData
+        });
+        
+        const data = await response.json();
+        
+        setTimeout(() => {
+            if (data.success) {
+                playerCardDiv.textContent = cardNames[data.player_card - 1];
+                dealerCardDiv.textContent = cardNames[data.dealer_card - 1];
+                document.getElementById('balance').textContent = data.balance.toFixed(2);
+                
+                if (data.won === true) {
+                    resultDiv.className = 'alert alert-success alert-lg';
+                    resultDiv.innerHTML = `<h4>🎉 YOU WON!</h4><p>Your ${cardNames[data.player_card - 1]} beat dealer's ${cardNames[data.dealer_card - 1]}. Won <strong>${data.winnings.toFixed(2)} BRAD</strong>!</p>`;
+                } else if (data.won === false) {
+                    resultDiv.className = 'alert alert-danger alert-lg';
+                    resultDiv.innerHTML = `<h4>❌ YOU LOST!</h4><p>Your ${cardNames[data.player_card - 1]} lost to dealer's ${cardNames[data.dealer_card - 1]}.</p>`;
+                } else {
+                    resultDiv.className = 'alert alert-warning alert-lg';
+                    resultDiv.innerHTML = `<h4>🤝 TIE!</h4><p>Both drew ${cardNames[data.player_card - 1]}. No money won or lost.</p>`;
+                }
+                
+                resultDiv.style.display = 'block';
+            } else {
+                resultDiv.className = 'alert alert-warning';
+                resultDiv.innerHTML = data.message;
+                resultDiv.style.display = 'block';
+            }
+            
+            drawBtn.disabled = false;
+        }, 800);
+    } catch (error) {
+        resultDiv.className = 'alert alert-danger';
+        resultDiv.innerHTML = 'Error: ' + error.message;
+        resultDiv.style.display = 'block';
+        drawBtn.disabled = false;
+    }
+});
+</script>
+{% endblock %}

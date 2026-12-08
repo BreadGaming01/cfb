@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container my-5">
+    <div class="row">
+        <div class="col-md-8">
+            <h2>🛒 Course Checkout</h2>
+            <hr>
+            
+            <div class="space-card p-4 mb-4">
+                <h4>{{ course.name }}</h4>
+                <p class="text-muted">By <strong>{{ course.get_creator().username }}</strong></p>
+                <p>{{ course.description }}</p>
+                
+                <div class="alert alert-info mt-3">
+                    <strong>Price: {{ course.price }} BRAD</strong>
+                </div>
+            </div>
+            
+            <h4 class="mt-5">💳 Payment Method</h4>
+            <form method="POST" class="mt-4">
+                <div class="space-card p-4">
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="radio" name="payment_method" id="account_balance" value="account_balance" checked>
+                        <label class="form-check-label" for="account_balance">
+                            <strong>Account Balance</strong>
+                            <br>
+                            <small class="text-muted">Current Balance: {{ current_user.balance }} BRAD</small>
+                        </label>
+                    </div>
+                </div>
+                
+                {% if current_user.balance < course.price %}
+                <div class="alert alert-danger mt-4">
+                    ⚠️ <strong>Insufficient Balance</strong><br>
+                    You need {{ course.price - current_user.balance }} more BRAD to purchase this course.
+                </div>
+                <a href="{{ url_for('dashboard') }}" class="btn btn-secondary mt-3">Go Back</a>
+                {% else %}
+                <div class="mt-5">
+                    <button type="submit" class="btn space-button btn-lg w-100">
+                        <i class="bi bi-credit-card"></i> Complete Purchase - {{ course.price }} BRAD
+                    </button>
+                </div>
+                <p class="text-muted mt-3 text-center">
+                    By completing this purchase, you agree to our terms of service.
+                </p>
+                {% endif %}
+            </form>
+        </div>
+        
+        <div class="col-md-4">
+            <div class="space-card p-4">
+                <h5>📋 Order Summary</h5>
+                <hr>
+                
+                <div class="mb-3">
+                    <p class="text-muted mb-1">Course</p>
+                    <p class="mb-0"><strong>{{ course.name }}</strong></p>
+                </div>
+                
+                <hr>
+                
+                <div class="mb-3">
+                    <p class="text-muted mb-1">Price</p>
+                    <h5 class="mb-0"><strong>{{ course.price }} BRAD</strong></h5>
+                </div>
+                
+                <hr>
+                
+                <div>
+                    <small class="text-muted">✅ You will get instant access after purchase</small><br>
+                    <small class="text-muted">✉️ Confirmation email will be sent</small><br>
+                    <small class="text-muted">🔒 Secure transaction</small>
+                </div>
+            </div>
+            
+            <a href="{{ url_for('courses.view_course', course_id=course.id) }}" class="btn btn-outline-secondary w-100 mt-3">
+                Back to Course
+            </a>
+        </div>
+    </div>
+</div>
+
+<style>
+    .space-card {
+        background: rgba(10, 10, 42, 0.8);
+        border: 1px solid #2a4a8a;
+        border-radius: 15px;
+        box-shadow: 0 0 20px rgba(74, 144, 226, 0.2);
+    }
+    .space-button {
+        background: linear-gradient(135deg, #4a90e2, #357abd);
+        border: none;
+        color: white;
+        font-weight: 500;
+    }
+    .space-button:hover {
+        background: linear-gradient(135deg, #357abd, #2a5fa3);
+        color: white;
+    }
+</style>
+{% endblock %}

@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-4">
+        <h2 style="color: var(--space-accent);">🏆 Community Leaderboard</h2>
+        <p class="lead">See how you stack up against other users!</p>
+    </div>
+
+    <!-- Leaderboard Tabs -->
+    <ul class="nav nav-tabs mb-4" id="leaderboardTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="wealth-tab" data-bs-toggle="tab" data-bs-target="#wealth" type="button">
+                💰 Wealth Rankings
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="level-tab" data-bs-toggle="tab" data-bs-target="#level" type="button">
+                ⭐ Level Rankings
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content" id="leaderboardTabContent">
+        <!-- Wealth Leaderboard -->
+        <div class="tab-pane fade show active" id="wealth" role="tabpanel">
+            <div class="card bg-dark border-warning">
+                <div class="card-header bg-warning text-dark">
+                    <h5 class="mb-0"><i class="bi bi-cash-stack"></i> Top Earners</h5>
+                </div>
+                <div class="card-body">
+                    {% for user in wealth_board %}
+                    <div class="d-flex justify-content-between align-items-center p-3 mb-2 rounded {% if loop.index <= 3 %}bg-gradient-primary{% else %}bg-secondary{% endif %}">
+                        <div class="d-flex align-items-center">
+                            <div class="rank-badge me-3">
+                                {% if loop.index == 1 %}
+                                    <i class="bi bi-trophy-fill text-warning" style="font-size: 2rem;"></i>
+                                {% elif loop.index == 2 %}
+                                    <i class="bi bi-award-fill text-secondary" style="font-size: 1.8rem;"></i>
+                                {% elif loop.index == 3 %}
+                                    <i class="bi bi-gem text-danger" style="font-size: 1.6rem;"></i>
+                                {% else %}
+                                    <span class="badge bg-dark fs-6">#{{ loop.index }}</span>
+                                {% endif %}
+                            </div>
+                            <div>
+                                <h6 class="mb-0 {% if user.username == current_user.username %}text-warning{% else %}text-light{% endif %}">
+                                    {{ user.username }}
+                                    {% if user.username == current_user.username %}<small>(You)</small>{% endif %}
+                                </h6>
+                                <small class="text-muted">Level {{ user.level }}</small>
+                            </div>
+                        </div>
+                        <div class="text-end">
+                            <h5 class="mb-0 text-success">{{ "%.0f"|format(user.balance) }} BRAD</h5>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Level Leaderboard -->
+        <div class="tab-pane fade" id="level" role="tabpanel">
+            <div class="card bg-dark border-info">
+                <div class="card-header bg-info text-dark">
+                    <h5 class="mb-0"><i class="bi bi-star-fill"></i> Top Banking Masters</h5>
+                </div>
+                <div class="card-body">
+                    {% for user in level_board %}
+                    <div class="d-flex justify-content-between align-items-center p-3 mb-2 rounded {% if loop.index <= 3 %}bg-gradient-info{% else %}bg-secondary{% endif %}">
+                        <div class="d-flex align-items-center">
+                            <div class="rank-badge me-3">
+                                {% if loop.index == 1 %}
+                                    <i class="bi bi-trophy-fill text-warning" style="font-size: 2rem;"></i>
+                                {% elif loop.index == 2 %}
+                                    <i class="bi bi-award-fill text-secondary" style="font-size: 1.8rem;"></i>
+                                {% elif loop.index == 3 %}
+                                    <i class="bi bi-gem text-danger" style="font-size: 1.6rem;"></i>
+                                {% else %}
+                                    <span class="badge bg-dark fs-6">#{{ loop.index }}</span>
+                                {% endif %}
+                            </div>
+                            <div>
+                                <h6 class="mb-0 {% if user.username == current_user.username %}text-warning{% else %}text-light{% endif %}">
+                                    {{ user.username }}
+                                    {% if user.username == current_user.username %}<small>(You)</small>{% endif %}
+                                </h6>
+                                <small class="text-muted">{{ "%.0f"|format(user.balance) }} BRAD</small>
+                            </div>
+                        </div>
+                        <div class="text-end">
+                            <h5 class="mb-0 text-info">Level {{ user.level }}</h5>
+                            <div class="progress" style="width: 100px; height: 6px;">
+                                <div class="progress-bar bg-warning" style="width: {{ (user.level % 10) * 10 }}%"></div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Achievement Showcase -->
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="card bg-dark border-success">
+                <div class="card-header bg-success text-dark">
+                    <h5 class="mb-0"><i class="bi bi-award"></i> Recent Achievements</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-4 text-center mb-3">
+                            <i class="bi bi-piggy-bank-fill text-success" style="font-size: 2rem;"></i>
+                            <h6 class="mt-2">First Savings</h6>
+                            <small class="text-muted">Make your first deposit</small>
+                        </div>
+                        <div class="col-md-4 text-center mb-3">
+                            <i class="bi bi-graph-up text-primary" style="font-size: 2rem;"></i>
+                            <h6 class="mt-2">Stock Trader</h6>
+                            <small class="text-muted">Buy your first stock</small>
+                        </div>
+                        <div class="col-md-4 text-center mb-3">
+                            <i class="bi bi-credit-card text-warning" style="font-size: 2rem;"></i>
+                            <h6 class="mt-2">Card Master</h6>
+                            <small class="text-muted">Use cards for transactions</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Personal Stats -->
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="card bg-dark border-primary">
+                <div class="card-header bg-primary text-dark">
+                    <h5 class="mb-0"><i class="bi bi-person-circle"></i> Your Performance</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row text-center">
+                        <div class="col-md-3">
+                            <h4 class="text-primary">
+                                {% set user_rank = 'N/A' %}
+                                {% for user in wealth_board %}
+                                    {% if user.username == current_user.username %}
+                                        {% set user_rank = '#' + loop.index|string %}
+                                    {% endif %}
+                                {% endfor %}
+                                {{ user_rank }}
+                            </h4>
+                            <small class="text-muted">Wealth Rank</small>
+                        </div>
+                        <div class="col-md-3">
+                            <h4 class="text-success">{{ "%.0f"|format(current_user.balance) }}</h4>
+                            <small class="text-muted">BRAD Balance</small>
+                        </div>
+                        <div class="col-md-3">
+                            <h4 class="text-warning">
+                                {% for user in level_board %}
+                                    {% if user.username == current_user.username %}Level {{ user.level }}{% endif %}
+                                {% endfor %}
+                            </h4>
+                            <small class="text-muted">Banking Level</small>
+                        </div>
+                        <div class="col-md-3">
+                            <h4 class="text-info">Active</h4>
+                            <small class="text-muted">Status</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="text-center mt-4">
+        <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary">
+            <i class="bi bi-arrow-left"></i> Back to Games
+        </a>
+    </div>
+</div>
+{% endblock %}

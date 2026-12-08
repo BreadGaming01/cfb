@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 style="color: var(--space-accent);">💳 Create Credit Card</h2>
+        <a href="{{ url_for('cards.admin_cards') }}" class="btn btn-secondary">
+            <i class="bi bi-arrow-left"></i> Back to Cards
+        </a>
+    </div>
+
+    <div class="row justify-content-center">
+        <div class="col-md-8">
+            <form method="POST" class="space-form">
+                <div class="mb-3">
+                    <label for="user_id" class="form-label">Select User</label>
+                    <select class="form-select" id="user_id" name="user_id" required>
+                        <option value="">Choose a user...</option>
+                        {% for user in users %}
+                        <option value="{{ user.id }}">{{ user.username }} ({{ user.email }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label for="card_holder_name" class="form-label">Card Holder Name</label>
+                    <input type="text" class="form-control" id="card_holder_name" name="card_holder_name" required>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label for="credit_limit" class="form-label">Credit Limit (BRAD)</label>
+                        <input type="number" step="0.01" class="form-control" id="credit_limit" name="credit_limit" min="100" max="50000" required>
+                        <div class="form-text">Minimum: 100 BRAD, Maximum: 50,000 BRAD</div>
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label for="interest_rate" class="form-label">Annual Interest Rate (%)</label>
+                        <input type="number" step="0.1" class="form-control" id="interest_rate" name="interest_rate" value="18.0" min="5" max="35" required>
+                        <div class="form-text">Default: 18.0%</div>
+                    </div>
+                </div>
+
+                <div class="card bg-dark border-warning mb-3">
+                    <div class="card-body">
+                        <h6 class="text-warning"><i class="bi bi-info-circle"></i> Credit Card Details</h6>
+                        <ul class="mb-0 text-muted">
+                            <li>Card number will be automatically generated</li>
+                            <li>Card will be activated immediately upon creation</li>
+                            <li>Interest is calculated on outstanding balance</li>
+                            <li>Minimum payment due is 5% of outstanding balance</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="d-grid gap-2">
+                    <button type="submit" class="btn btn-success space-button">
+                        <i class="bi bi-credit-card"></i> Create Credit Card
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const userSelect = document.getElementById('user_id');
+    const cardHolderName = document.getElementById('card_holder_name');
+    
+    userSelect.addEventListener('change', function() {
+        if (this.value) {
+            const selectedOption = this.options[this.selectedIndex];
+            const username = selectedOption.text.split(' (')[0];
+            cardHolderName.value = username.toUpperCase();
+        }
+    });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,336 @@
+
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="space-card p-4">
+        <div class="text-center mb-4">
+            <h2 class="text-primary"><i class="bi bi-box"></i> Mystery Box Treasures</h2>
+            <p class="text-muted">Open boxes for mysterious prizes! Each box costs 100 BRAD</p>
+        </div>
+
+        <div class="row mb-4">
+            <div class="col-md-4">
+                <div class="card bg-dark border-success">
+                    <div class="card-body text-center">
+                        <h5 class="text-success">Balance</h5>
+                        <h3 id="balance">{{ "%.0f"|format(current_user.balance) }} BRAD</h3>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card bg-dark border-warning">
+                    <div class="card-body text-center">
+                        <h5 class="text-warning">Boxes Opened</h5>
+                        <h3 id="boxesOpened">0</h3>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card bg-dark border-danger">
+                    <div class="card-body text-center">
+                        <h5 class="text-danger">Best Prize</h5>
+                        <h3 id="bestPrize">0 BRAD</h3>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Prize Table -->
+        <div class="card bg-dark border-info mb-4">
+            <div class="card-body">
+                <h6 class="text-info"><i class="bi bi-gift"></i> Possible Prizes</h6>
+                <div class="row text-center">
+                    <div class="col">🏆 Jackpot: 2000 (5%)</div>
+                    <div class="col">💰 Large: 500 (20%)</div>
+                    <div class="col">💵 Medium: 150 (30%)</div>
+                    <div class="col">🪙 Small: 50 (40%)</div>
+                    <div class="col">❌ Nothing (5%)</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Mystery Boxes Grid -->
+        <div class="boxes-grid mb-4">
+            <div class="mystery-box" onclick="openBox(1)">
+                <div class="box-lid"></div>
+                <div class="box-body"></div>
+                <div class="box-number">1</div>
+            </div>
+            <div class="mystery-box" onclick="openBox(2)">
+                <div class="box-lid"></div>
+                <div class="box-body"></div>
+                <div class="box-number">2</div>
+            </div>
+            <div class="mystery-box" onclick="openBox(3)">
+                <div class="box-lid"></div>
+                <div class="box-body"></div>
+                <div class="box-number">3</div>
+            </div>
+            <div class="mystery-box" onclick="openBox(4)">
+                <div class="box-lid"></div>
+                <div class="box-body"></div>
+                <div class="box-number">4</div>
+            </div>
+        </div>
+
+        <!-- Prize Reveal Area -->
+        <div id="prizeReveal" class="prize-reveal" style="display: none;">
+            <div class="prize-content">
+                <div id="prizeIcon" class="prize-icon"></div>
+                <h3 id="prizeName" class="prize-name"></h3>
+                <h2 id="prizeAmount" class="prize-amount"></h2>
+            </div>
+        </div>
+
+        <div id="result" class="alert" style="display: none;"></div>
+
+        <div class="text-center mt-4">
+            <button class="btn btn-primary btn-lg" onclick="resetBoxes()">
+                <i class="bi bi-arrow-clockwise"></i> Reset Boxes (100 BRAD each)
+            </button>
+        </div>
+
+        <div class="text-center mt-3">
+            <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary">
+                <i class="bi bi-arrow-left"></i> Back to Games
+            </a>
+        </div>
+    </div>
+</div>
+
+<style>
+.boxes-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 30px;
+    padding: 20px;
+}
+
+.mystery-box {
+    position: relative;
+    width: 200px;
+    height: 200px;
+    margin: 0 auto;
+    cursor: pointer;
+    transition: transform 0.3s;
+}
+
+.mystery-box:hover {
+    transform: translateY(-10px);
+}
+
+.box-body {
+    width: 100%;
+    height: 70%;
+    background: linear-gradient(135deg, #8e44ad 0%, #3498db 100%);
+    border-radius: 10px;
+    position: absolute;
+    bottom: 0;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+}
+
+.box-lid {
+    width: 110%;
+    height: 40%;
+    background: linear-gradient(135deg, #9b59b6 0%, #5dade2 100%);
+    border-radius: 10px 10px 0 0;
+    position: absolute;
+    top: 0;
+    left: -5%;
+    box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+    transform-origin: bottom;
+    transition: transform 0.6s;
+}
+
+.mystery-box.opening .box-lid {
+    transform: rotateX(-120deg);
+}
+
+.box-number {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 3rem;
+    font-weight: bold;
+    color: white;
+    text-shadow: 0 0 10px rgba(0,0,0,0.5);
+    z-index: 1;
+}
+
+.mystery-box.opened {
+    opacity: 0.3;
+    pointer-events: none;
+}
+
+.prize-reveal {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0,0,0,0.9);
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.prize-content {
+    text-align: center;
+    animation: prizeAppear 0.6s ease-out;
+}
+
+.prize-icon {
+    font-size: 10rem;
+    margin-bottom: 20px;
+}
+
+.prize-name {
+    color: #f39c12;
+    font-size: 2rem;
+    margin-bottom: 10px;
+}
+
+.prize-amount {
+    color: #2ecc71;
+    font-size: 3rem;
+    font-weight: bold;
+    text-shadow: 0 0 20px rgba(46, 204, 113, 0.5);
+}
+
+@keyframes prizeAppear {
+    0% {
+        transform: scale(0) rotate(180deg);
+        opacity: 0;
+    }
+    50% {
+        transform: scale(1.2) rotate(360deg);
+    }
+    100% {
+        transform: scale(1) rotate(360deg);
+        opacity: 1;
+    }
+}
+
+.jackpot-prize {
+    animation: jackpotPulse 1s ease-in-out infinite;
+}
+
+@keyframes jackpotPulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.1); }
+}
+</style>
+
+<script>
+let balance = {{ current_user.balance }};
+let boxesOpened = 0;
+let bestPrize = 0;
+let isOpening = false;
+
+function resetBoxes() {
+    document.querySelectorAll('.mystery-box').forEach(box => {
+        box.classList.remove('opened', 'opening');
+    });
+}
+
+function openBox(boxNum) {
+    if (isOpening) return;
+    
+    const box = event.currentTarget;
+    if (box.classList.contains('opened')) {
+        showResult('This box is already opened!', 'warning');
+        return;
+    }
+    
+    if (balance < 100) {
+        showResult('Insufficient balance! Each box costs 100 BRAD', 'danger');
+        return;
+    }
+    
+    isOpening = true;
+    box.classList.add('opening');
+    
+    // Animate box opening
+    setTimeout(() => {
+        const formData = new FormData();
+        
+        fetch('{{ url_for("mini_games.mystery_box_play") }}', {
+            method: 'POST',
+            body: formData
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                balance = data.balance;
+                document.getElementById('balance').textContent = balance.toFixed(0) + ' BRAD';
+                
+                boxesOpened++;
+                document.getElementById('boxesOpened').textContent = boxesOpened;
+                
+                if (data.amount > bestPrize) {
+                    bestPrize = data.amount;
+                    document.getElementById('bestPrize').textContent = bestPrize.toFixed(0) + ' BRAD';
+                }
+                
+                // Show prize reveal
+                showPrize(data.prize, data.amount);
+                
+                box.classList.add('opened');
+                box.classList.remove('opening');
+            } else {
+                showResult(data.message, 'danger');
+                box.classList.remove('opening');
+            }
+            
+            isOpening = false;
+        });
+    }, 800);
+}
+
+function showPrize(prizeName, amount) {
+    const prizeReveal = document.getElementById('prizeReveal');
+    const prizeIcon = document.getElementById('prizeIcon');
+    const prizeNameEl = document.getElementById('prizeName');
+    const prizeAmountEl = document.getElementById('prizeAmount');
+    
+    // Set prize details
+    const prizeIcons = {
+        'Jackpot': '🏆',
+        'Large Prize': '💰',
+        'Medium Prize': '💵',
+        'Small Prize': '🪙',
+        'Nothing': '❌'
+    };
+    
+    prizeIcon.textContent = prizeIcons[prizeName] || '🎁';
+    prizeNameEl.textContent = prizeName;
+    prizeAmountEl.textContent = amount > 0 ? `+${amount.toFixed(0)} BRAD` : 'Better luck next time!';
+    
+    if (prizeName === 'Jackpot') {
+        prizeIcon.classList.add('jackpot-prize');
+    }
+    
+    prizeReveal.style.display = 'flex';
+    
+    // Hide after 3 seconds
+    setTimeout(() => {
+        prizeReveal.style.display = 'none';
+        prizeIcon.classList.remove('jackpot-prize');
+    }, 3000);
+}
+
+function showResult(message, type) {
+    const resultDiv = document.getElementById('result');
+    resultDiv.className = `alert alert-${type}`;
+    resultDiv.textContent = message;
+    resultDiv.style.display = 'block';
+    
+    setTimeout(() => {
+        resultDiv.style.display = 'none';
+    }, 4000);
+}
+</script>
+{% endblock %}

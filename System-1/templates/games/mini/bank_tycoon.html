@@ -1,0 +1,411 @@
+
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-4">
+        <h2 style="color: var(--space-accent); font-size: 2.5rem;">🏦 Bank Tycoon</h2>
+        <p class="lead text-muted">Manage your own bank and maximize profits!</p>
+        <div class="row mt-3">
+            <div class="col-md-2">
+                <h6>Bank Funds: <span id="bankFunds" class="text-success">5000</span> 💵</h6>
+            </div>
+            <div class="col-md-2">
+                <h6>Customers: <span id="customers" class="text-info">0</span> 👥</h6>
+            </div>
+            <div class="col-md-2">
+                <h6>Loans Out: <span id="loansOut" class="text-warning">0</span> 📋</h6>
+            </div>
+            <div class="col-md-2">
+                <h6>Interest: <span id="interestRate" class="text-primary">5</span>% 📈</h6>
+            </div>
+            <div class="col-md-2">
+                <h6>Daily Profit: <span id="dailyProfit" class="text-danger">0</span> 💰</h6>
+            </div>
+            <div class="col-md-2">
+                <h6>BRAD: <span id="balance" class="text-success">{{ "%.0f"|format(current_user.balance) }}</span></h6>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-4">
+            <div class="card bg-dark border-primary mb-3">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0">🏢 Bank Upgrades</h5>
+                </div>
+                <div class="card-body" id="upgradesContainer"></div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card bg-dark border-success mb-3">
+                <div class="card-header bg-success text-white">
+                    <h5 class="mb-0">💳 Services</h5>
+                </div>
+                <div class="card-body" id="servicesContainer"></div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card bg-dark border-warning mb-3">
+                <div class="card-header bg-warning text-dark">
+                    <h5 class="mb-0">💼 Management</h5>
+                </div>
+                <div class="card-body">
+                    <button class="btn btn-info btn-lg w-100 mb-2" onclick="processDailyOperations()">
+                        <i class="bi bi-calendar-check"></i> Process Day
+                    </button>
+                    <button class="btn btn-success btn-lg w-100 mb-2" onclick="withdrawProfits()">
+                        <i class="bi bi-cash-coin"></i> Withdraw to BRAD
+                    </button>
+                    <button class="btn btn-warning btn-lg w-100 mb-2" onclick="saveBank()">
+                        <i class="bi bi-save"></i> Save Bank
+                    </button>
+                    <button class="btn btn-danger btn-lg w-100" onclick="resetBank()">
+                        <i class="bi bi-arrow-clockwise"></i> Reset Bank
+                    </button>
+                    
+                    <div class="mt-3 p-3" style="background: #1a1a2e; border-radius: 10px;">
+                        <h6>📊 Statistics</h6>
+                        <p class="mb-1">Total Profit: <strong id="totalProfit">0</strong></p>
+                        <p class="mb-1">Days Active: <strong id="daysActive">0</strong></p>
+                        <p class="mb-0">Success Rate: <strong id="successRate">0</strong>%</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="text-center mt-3">
+        <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary btn-lg">
+            <i class="bi bi-arrow-left"></i> Back to Games
+        </a>
+    </div>
+</div>
+
+<style>
+.upgrade-item, .service-item {
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    border: 2px solid #0f3460;
+    border-radius: 10px;
+    padding: 15px;
+    margin-bottom: 10px;
+    transition: all 0.3s ease;
+}
+
+.upgrade-item:hover, .service-item:hover {
+    border-color: #00d4ff;
+    transform: translateX(5px);
+}
+
+.buy-btn {
+    transition: all 0.2s ease;
+}
+
+.buy-btn:hover:not(:disabled) {
+    transform: scale(1.05);
+}
+</style>
+
+<script>
+const upgrades = [
+    { id: 'teller', name: 'Teller Window', icon: '🏪', cost: 1000, owned: 0, customerBonus: 5 },
+    { id: 'atm', name: 'ATM Machine', icon: '🏧', cost: 3000, owned: 0, customerBonus: 10 },
+    { id: 'vault', name: 'Security Vault', icon: '🔐', cost: 8000, owned: 0, customerBonus: 15 },
+    { id: 'branch', name: 'New Branch', icon: '🏢', cost: 25000, owned: 0, customerBonus: 50 },
+    { id: 'online', name: 'Online Banking', icon: '💻', cost: 50000, owned: 0, customerBonus: 100 }
+];
+
+const services = [
+    { id: 'savings', name: 'Savings Accounts', icon: '💰', cost: 2000, unlocked: false, dailyRevenue: 50 },
+    { id: 'checking', name: 'Checking Accounts', icon: '💳', cost: 5000, unlocked: false, dailyRevenue: 100 },
+    { id: 'loans', name: 'Personal Loans', icon: '📋', cost: 15000, unlocked: false, dailyRevenue: 300 },
+    { id: 'mortgage', name: 'Mortgages', icon: '🏠', cost: 40000, unlocked: false, dailyRevenue: 800 },
+    { id: 'investment', name: 'Investment Services', icon: '📈', cost: 100000, unlocked: false, dailyRevenue: 2000 }
+];
+
+let bankFunds = 5000;
+let customers = 0;
+let loansOut = 0;
+let interestRate = 5;
+let totalProfit = 0;
+let daysActive = 0;
+let successfulDays = 0;
+let isAdminMode = false;
+let currentUserId = {{ current_user.id }};
+
+function init() {
+    // Check if admin is viewing another user's game
+    isAdminMode = sessionStorage.getItem('admin_game_mode') === 'true';
+    
+    if (isAdminMode) {
+        const viewingUser = sessionStorage.getItem('admin_viewing_user');
+        document.querySelector('h2').innerHTML += ` <span class="badge bg-warning text-dark">Admin Mode - Viewing: ${viewingUser}</span>`;
+    }
+    
+    loadBank();
+    render();
+}
+
+function render() {
+    renderUpgrades();
+    renderServices();
+    updateDisplay();
+}
+
+function renderUpgrades() {
+    const container = document.getElementById('upgradesContainer');
+    container.innerHTML = upgrades.map(upgrade => {
+        const cost = Math.floor(upgrade.cost * Math.pow(1.2, upgrade.owned));
+        const canAfford = bankFunds >= cost;
+        
+        return `
+            <div class="upgrade-item">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <h6 class="mb-0">${upgrade.icon} ${upgrade.name}</h6>
+                        <small class="text-muted">Owned: ${upgrade.owned} | +${upgrade.customerBonus} customers</small>
+                    </div>
+                    <button class="btn btn-sm btn-${canAfford ? 'primary' : 'secondary'} buy-btn"
+                            onclick="buyUpgrade('${upgrade.id}')"
+                            ${!canAfford ? 'disabled' : ''}>
+                        ${cost.toFixed(0)} 💵
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function renderServices() {
+    const container = document.getElementById('servicesContainer');
+    container.innerHTML = services.map(service => {
+        const canAfford = bankFunds >= service.cost;
+        
+        return `
+            <div class="service-item">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <h6 class="mb-0">${service.icon} ${service.name}</h6>
+                        <small class="text-muted">${service.unlocked ? `+${service.dailyRevenue} 💰/day` : 'Locked'}</small>
+                    </div>
+                    ${!service.unlocked ? `
+                        <button class="btn btn-sm btn-${canAfford ? 'success' : 'secondary'} buy-btn"
+                                onclick="unlockService('${service.id}')"
+                                ${!canAfford ? 'disabled' : ''}>
+                            ${service.cost.toFixed(0)} 💵
+                        </button>
+                    ` : `<span class="badge bg-success">Active</span>`}
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function buyUpgrade(id) {
+    const upgrade = upgrades.find(u => u.id === id);
+    const cost = Math.floor(upgrade.cost * Math.pow(1.2, upgrade.owned));
+    
+    if (bankFunds >= cost) {
+        bankFunds -= cost;
+        upgrade.owned++;
+        customers += upgrade.customerBonus;
+        render();
+        playSound(400);
+    }
+}
+
+function unlockService(id) {
+    const service = services.find(s => s.id === id);
+    
+    if (bankFunds >= service.cost && !service.unlocked) {
+        bankFunds -= service.cost;
+        service.unlocked = true;
+        render();
+        playSound(600);
+    }
+}
+
+function calculateCustomers() {
+    return upgrades.reduce((total, upgrade) => total + (upgrade.owned * upgrade.customerBonus), 0);
+}
+
+function calculateDailyRevenue() {
+    return services.reduce((total, service) => {
+        return total + (service.unlocked ? service.dailyRevenue : 0);
+    }, 0);
+}
+
+function processDailyOperations() {
+    daysActive++;
+    customers = calculateCustomers();
+    
+    const revenue = calculateDailyRevenue();
+    const expenses = Math.floor(customers * 2); // Operating costs
+    const loanInterest = Math.floor(loansOut * (interestRate / 100));
+    
+    const dailyProfit = revenue + loanInterest - expenses;
+    
+    // Random events
+    const eventChance = Math.random();
+    let eventMessage = '';
+    
+    if (eventChance < 0.1) {
+        // Bad event
+        const loss = Math.floor(dailyProfit * 0.3);
+        bankFunds += dailyProfit - loss;
+        eventMessage = `⚠️ Unexpected expense! Lost ${loss} 💵`;
+    } else if (eventChance > 0.9) {
+        // Good event
+        const bonus = Math.floor(dailyProfit * 0.5);
+        bankFunds += dailyProfit + bonus;
+        eventMessage = `🎉 Bonus revenue! Gained extra ${bonus} 💵`;
+        successfulDays++;
+    } else {
+        bankFunds += dailyProfit;
+        successfulDays++;
+    }
+    
+    totalProfit += dailyProfit;
+    loansOut = Math.floor(customers * 0.3); // 30% of customers take loans
+    
+    render();
+    
+    alert(`Day ${daysActive} Complete!\n\nRevenue: ${revenue} 💵\nExpenses: ${expenses} 💵\nLoan Interest: ${loanInterest} 💵\nNet Profit: ${dailyProfit} 💵\n\n${eventMessage}`);
+}
+
+async function withdrawProfits() {
+    const withdrawAmount = Math.floor(totalProfit / 10);
+    
+    if (withdrawAmount < 1) {
+        alert('You need at least 10 total profit to withdraw!');
+        return;
+    }
+    
+    if (!confirm(`Withdraw ${withdrawAmount} BRAD (${withdrawAmount * 10} profit)?`)) {
+        return;
+    }
+    
+    try {
+        const formData = new FormData();
+        formData.append('profits', withdrawAmount);
+        
+        const response = await fetch('{{ url_for("mini_games.bank_tycoon_save") }}', {
+            method: 'POST',
+            body: formData
+        });
+        
+        const data = await response.json();
+        if (data.success) {
+            totalProfit -= (withdrawAmount * 10);
+            document.getElementById('balance').textContent = data.balance.toFixed(0);
+            render();
+            alert(`✅ Withdrew ${withdrawAmount} BRAD!`);
+        }
+    } catch (error) {
+        console.error('Error withdrawing:', error);
+    }
+}
+
+function updateDisplay() {
+    document.getElementById('bankFunds').textContent = bankFunds.toFixed(0);
+    document.getElementById('customers').textContent = customers;
+    document.getElementById('loansOut').textContent = loansOut;
+    document.getElementById('interestRate').textContent = interestRate;
+    document.getElementById('dailyProfit').textContent = calculateDailyRevenue().toFixed(0);
+    document.getElementById('totalProfit').textContent = totalProfit.toFixed(0);
+    document.getElementById('daysActive').textContent = daysActive;
+    document.getElementById('successRate').textContent = daysActive > 0 ? Math.floor((successfulDays / daysActive) * 100) : 0;
+}
+
+function saveBank() {
+    const saveData = {
+        funds: bankFunds,
+        customers,
+        loans: loansOut,
+        rate: interestRate,
+        profit: totalProfit,
+        days: daysActive,
+        success: successfulDays,
+        upgrades: upgrades.map(u => ({ id: u.id, owned: u.owned })),
+        services: services.map(s => ({ id: s.id, unlocked: s.unlocked }))
+    };
+    
+    const saveKey = isAdminMode ? 'bankTycoonSave' : `bankTycoonSave_user_${currentUserId}`;
+    localStorage.setItem(saveKey, JSON.stringify(saveData));
+    
+    // Also save to user-specific key for admin tracking
+    if (!isAdminMode) {
+        localStorage.setItem(`bankTycoonSave_user_${currentUserId}`, JSON.stringify(saveData));
+    }
+    
+    alert('✅ Bank saved!');
+}
+
+function loadBank() {
+    const saveKey = isAdminMode ? 'bankTycoonSave' : `bankTycoonSave_user_${currentUserId}`;
+    const saved = localStorage.getItem(saveKey);
+    if (saved) {
+        const data = JSON.parse(saved);
+        bankFunds = data.funds || 5000;
+        customers = data.customers || 0;
+        loansOut = data.loans || 0;
+        interestRate = data.rate || 5;
+        totalProfit = data.profit || 0;
+        daysActive = data.days || 0;
+        successfulDays = data.success || 0;
+        
+        if (data.upgrades) {
+            data.upgrades.forEach(saved => {
+                const upgrade = upgrades.find(u => u.id === saved.id);
+                if (upgrade) upgrade.owned = saved.owned;
+            });
+        }
+        
+        if (data.services) {
+            data.services.forEach(saved => {
+                const service = services.find(s => s.id === saved.id);
+                if (service) service.unlocked = saved.unlocked;
+            });
+        }
+    }
+}
+
+function resetBank() {
+    if (!confirm('Reset your bank? This cannot be undone!')) return;
+    
+    bankFunds = 5000;
+    customers = 0;
+    loansOut = 0;
+    totalProfit = 0;
+    daysActive = 0;
+    successfulDays = 0;
+    
+    upgrades.forEach(u => u.owned = 0);
+    services.forEach(s => s.unlocked = false);
+    
+    localStorage.removeItem('bankTycoonSave');
+    render();
+}
+
+function playSound(freq) {
+    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    const oscillator = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+    
+    oscillator.frequency.value = freq;
+    oscillator.type = 'sine';
+    gainNode.gain.setValueAtTime(0.2, audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.2);
+    
+    oscillator.start(audioContext.currentTime);
+    oscillator.stop(audioContext.currentTime + 0.2);
+}
+
+init();
+</script>
+{% endblock %}

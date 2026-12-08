@@ -1,0 +1,349 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-4">
+        <h2 style="color: var(--space-accent);">📈 Investment Simulator</h2>
+        <p class="lead">Practice trading with virtual money - no risk, all learning!</p>
+    </div>
+
+    <div class="row">
+        <div class="col-md-8">
+            <!-- Trading Interface -->
+            <div class="card bg-dark border-primary mb-3">
+                <div class="card-header bg-primary text-dark">
+                    <h5 class="mb-0">Virtual Trading Dashboard</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row mb-3">
+                        <div class="col-md-4">
+                            <h6>Virtual Portfolio Value</h6>
+                            <h4 class="text-success" id="portfolioValue">100,000 BRAD</h4>
+                        </div>
+                        <div class="col-md-4">
+                            <h6>Available Cash</h6>
+                            <h4 class="text-info" id="availableCash">100,000 BRAD</h4>
+                        </div>
+                        <div class="col-md-4">
+                            <h6>Total P&L</h6>
+                            <h4 class="text-warning" id="totalPL">0 BRAD</h4>
+                        </div>
+                    </div>
+                    
+                    <div class="table-responsive">
+                        <table class="table table-dark table-striped">
+                            <thead>
+                                <tr>
+                                    <th>Stock</th>
+                                    <th>Price</th>
+                                    <th>Change</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stockList">
+                                <!-- Will be populated by JavaScript -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-md-4">
+            <!-- Trading Form -->
+            <div class="card bg-dark border-success mb-3">
+                <div class="card-header bg-success text-dark">
+                    <h5 class="mb-0">Place Trade</h5>
+                </div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label">Stock Symbol</label>
+                        <select class="form-select bg-dark text-light" id="stockSymbol">
+                            <option value="">Select Stock</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Action</label>
+                        <select class="form-select bg-dark text-light" id="tradeAction">
+                            <option value="buy">Buy</option>
+                            <option value="sell">Sell</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Quantity</label>
+                        <input type="number" class="form-control bg-dark text-light" id="quantity" min="1" value="1">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Price per Share</label>
+                        <input type="number" class="form-control bg-dark text-light" id="pricePerShare" readonly>
+                    </div>
+                    <div class="mb-3">
+                        <strong>Total Cost: <span id="totalCost">0 BRAD</span></strong>
+                    </div>
+                    <button class="btn btn-success w-100" onclick="executeTrade()">Execute Trade</button>
+                </div>
+            </div>
+            
+            <!-- Portfolio Holdings -->
+            <div class="card bg-dark border-warning">
+                <div class="card-header bg-warning text-dark">
+                    <h5 class="mb-0">Your Holdings</h5>
+                </div>
+                <div class="card-body">
+                    <div id="holdings">
+                        <p class="text-muted text-center">No holdings yet</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Game Results -->
+    <div id="gameResults" class="alert alert-info mt-3" style="display: none;">
+        <!-- Results will be shown here -->
+    </div>
+    
+    <div class="text-center mt-4">
+        <button class="btn btn-danger" onclick="resetSimulation()">Reset Simulation</button>
+        <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary">
+            <i class="bi bi-arrow-left"></i> Back to Games
+        </a>
+    </div>
+</div>
+
+<script>
+// Virtual trading simulation data
+let virtualStocks = [
+    { symbol: 'TECH', name: 'TechCorp', price: 150.00, change: 0 },
+    { symbol: 'BANK', name: 'BankCorp', price: 80.50, change: 0 },
+    { symbol: 'RETAIL', name: 'RetailCorp', price: 45.25, change: 0 },
+    { symbol: 'ENERGY', name: 'EnergyCorp', price: 95.75, change: 0 },
+    { symbol: 'HEALTH', name: 'HealthCorp', price: 120.30, change: 0 }
+];
+
+let portfolio = {
+    cash: 100000,
+    holdings: {},
+    totalValue: 100000
+};
+
+let gameTimer;
+let gameActive = true;
+
+function initializeSimulation() {
+    updateStockList();
+    updatePortfolioDisplay();
+    populateStockSelect();
+    startPriceUpdates();
+}
+
+function updateStockList() {
+    const tbody = document.getElementById('stockList');
+    tbody.innerHTML = '';
+    
+    virtualStocks.forEach(stock => {
+        const changePercent = ((stock.change / (stock.price - stock.change)) * 100).toFixed(2);
+        const changeClass = stock.change >= 0 ? 'text-success' : 'text-danger';
+        const changeIcon = stock.change >= 0 ? '↗' : '↘';
+        
+        tbody.innerHTML += `
+            <tr>
+                <td>
+                    <strong>${stock.symbol}</strong><br>
+                    <small class="text-muted">${stock.name}</small>
+                </td>
+                <td>${stock.price.toFixed(2)} BRAD</td>
+                <td class="${changeClass}">
+                    ${changeIcon} ${stock.change.toFixed(2)} (${changePercent}%)
+                </td>
+                <td>
+                    <button class="btn btn-sm btn-primary" onclick="selectStock('${stock.symbol}')">
+                        Trade
+                    </button>
+                </td>
+            </tr>
+        `;
+    });
+}
+
+function populateStockSelect() {
+    const select = document.getElementById('stockSymbol');
+    select.innerHTML = '<option value="">Select Stock</option>';
+    
+    virtualStocks.forEach(stock => {
+        select.innerHTML += `<option value="${stock.symbol}">${stock.symbol} - ${stock.name}</option>`;
+    });
+}
+
+function selectStock(symbol) {
+    document.getElementById('stockSymbol').value = symbol;
+    updateTradeForm();
+}
+
+function updateTradeForm() {
+    const symbol = document.getElementById('stockSymbol').value;
+    const quantity = parseInt(document.getElementById('quantity').value) || 0;
+    
+    if (symbol) {
+        const stock = virtualStocks.find(s => s.symbol === symbol);
+        document.getElementById('pricePerShare').value = stock.price.toFixed(2);
+        
+        const totalCost = stock.price * quantity;
+        document.getElementById('totalCost').textContent = totalCost.toFixed(2) + ' BRAD';
+    } else {
+        document.getElementById('pricePerShare').value = '';
+        document.getElementById('totalCost').textContent = '0 BRAD';
+    }
+}
+
+function executeTrade() {
+    const symbol = document.getElementById('stockSymbol').value;
+    const action = document.getElementById('tradeAction').value;
+    const quantity = parseInt(document.getElementById('quantity').value);
+    
+    if (!symbol || !quantity) {
+        alert('Please select a stock and enter quantity');
+        return;
+    }
+    
+    const stock = virtualStocks.find(s => s.symbol === symbol);
+    const totalCost = stock.price * quantity;
+    
+    if (action === 'buy') {
+        if (portfolio.cash < totalCost) {
+            alert('Insufficient cash for this trade');
+            return;
+        }
+        
+        portfolio.cash -= totalCost;
+        portfolio.holdings[symbol] = (portfolio.holdings[symbol] || 0) + quantity;
+        
+        showTradeResult(`Bought ${quantity} shares of ${symbol} for ${totalCost.toFixed(2)} BRAD`, 'success');
+    } else {
+        if (!portfolio.holdings[symbol] || portfolio.holdings[symbol] < quantity) {
+            alert('Insufficient shares to sell');
+            return;
+        }
+        
+        portfolio.cash += totalCost;
+        portfolio.holdings[symbol] -= quantity;
+        
+        if (portfolio.holdings[symbol] === 0) {
+            delete portfolio.holdings[symbol];
+        }
+        
+        showTradeResult(`Sold ${quantity} shares of ${symbol} for ${totalCost.toFixed(2)} BRAD`, 'info');
+    }
+    
+    updatePortfolioDisplay();
+    updateHoldingsDisplay();
+}
+
+function updatePortfolioDisplay() {
+    let totalValue = portfolio.cash;
+    
+    // Calculate holdings value
+    Object.keys(portfolio.holdings).forEach(symbol => {
+        const stock = virtualStocks.find(s => s.symbol === symbol);
+        totalValue += stock.price * portfolio.holdings[symbol];
+    });
+    
+    portfolio.totalValue = totalValue;
+    const pnl = totalValue - 100000;
+    
+    document.getElementById('portfolioValue').textContent = totalValue.toFixed(2) + ' BRAD';
+    document.getElementById('availableCash').textContent = portfolio.cash.toFixed(2) + ' BRAD';
+    document.getElementById('totalPL').textContent = pnl.toFixed(2) + ' BRAD';
+    document.getElementById('totalPL').className = pnl >= 0 ? 'text-success' : 'text-danger';
+}
+
+function updateHoldingsDisplay() {
+    const holdingsDiv = document.getElementById('holdings');
+    
+    if (Object.keys(portfolio.holdings).length === 0) {
+        holdingsDiv.innerHTML = '<p class="text-muted text-center">No holdings yet</p>';
+        return;
+    }
+    
+    let holdingsHTML = '';
+    Object.keys(portfolio.holdings).forEach(symbol => {
+        const stock = virtualStocks.find(s => s.symbol === symbol);
+        const shares = portfolio.holdings[symbol];
+        const value = stock.price * shares;
+        
+        holdingsHTML += `
+            <div class="d-flex justify-content-between align-items-center mb-2 p-2 bg-secondary rounded">
+                <div>
+                    <strong>${symbol}</strong><br>
+                    <small>${shares} shares</small>
+                </div>
+                <div class="text-end">
+                    <div>${value.toFixed(2)} BRAD</div>
+                    <small class="text-muted">${stock.price.toFixed(2)}/share</small>
+                </div>
+            </div>
+        `;
+    });
+    
+    holdingsDiv.innerHTML = holdingsHTML;
+}
+
+function startPriceUpdates() {
+    gameTimer = setInterval(() => {
+        if (!gameActive) return;
+        
+        virtualStocks.forEach(stock => {
+            // Random price change between -5% and +5%
+            const changePercent = (Math.random() - 0.5) * 10;
+            const oldPrice = stock.price;
+            stock.price *= (1 + changePercent / 100);
+            stock.price = Math.max(stock.price, 1); // Minimum price of 1
+            stock.change = stock.price - oldPrice;
+        });
+        
+        updateStockList();
+        updatePortfolioDisplay();
+        updateHoldingsDisplay();
+        updateTradeForm();
+    }, 3000); // Update every 3 seconds
+}
+
+function showTradeResult(message, type) {
+    const resultDiv = document.getElementById('gameResults');
+    resultDiv.className = `alert alert-${type} mt-3`;
+    resultDiv.innerHTML = message;
+    resultDiv.style.display = 'block';
+    
+    setTimeout(() => {
+        resultDiv.style.display = 'none';
+    }, 3000);
+}
+
+function resetSimulation() {
+    portfolio = {
+        cash: 100000,
+        holdings: {},
+        totalValue: 100000
+    };
+    
+    virtualStocks.forEach(stock => {
+        stock.price = Math.floor(Math.random() * 100) + 50; // Random price between 50-150
+        stock.change = 0;
+    });
+    
+    updateStockList();
+    updatePortfolioDisplay();
+    updateHoldingsDisplay();
+    populateStockSelect();
+    
+    showTradeResult('Simulation reset! Starting with 100,000 BRAD', 'info');
+}
+
+// Event listeners
+document.getElementById('stockSymbol').addEventListener('change', updateTradeForm);
+document.getElementById('quantity').addEventListener('input', updateTradeForm);
+
+// Initialize when page loads
+document.addEventListener('DOMContentLoaded', initializeSimulation);
+</script>
+{% endblock %}

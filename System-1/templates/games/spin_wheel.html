@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-4">
+        <h2 style="color: var(--space-accent);">🎰 Lucky Spin Wheel</h2>
+        <p class="lead">Spin once per day for amazing rewards!</p>
+    </div>
+
+    <!-- Spin Wheel Container -->
+    <div class="row justify-content-center">
+        <div class="col-md-8 text-center">
+            <div class="wheel-container mb-4">
+                <canvas id="wheelCanvas" width="400" height="400" style="border: 3px solid var(--space-accent); border-radius: 50%; background: #000;"></canvas>
+                <div class="wheel-pointer"></div>
+            </div>
+            
+            <button id="spinBtn" class="space-button btn-lg mb-3">
+                <i class="bi bi-arrow-clockwise"></i> SPIN THE WHEEL
+            </button>
+            
+            <div id="resultMessage" class="alert" style="display: none;"></div>
+            
+            <div class="text-center">
+                <p class="text-muted">Current Balance: <span class="text-success">{{ "%.2f"|format(current_user.balance) }} BRAD</span></p>
+                <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary">
+                    <i class="bi bi-arrow-left"></i> Back to Games
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.wheel-container {
+    position: relative;
+    display: inline-block;
+}
+
+.wheel-pointer {
+    position: absolute;
+    top: -10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 0;
+    height: 0;
+    border-left: 15px solid transparent;
+    border-right: 15px solid transparent;
+    border-top: 30px solid var(--space-accent);
+    z-index: 10;
+}
+
+#wheelCanvas {
+    transition: transform 3s cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+.spinning {
+    animation: spin 3s cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(1440deg); }
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const canvas = document.getElementById('wheelCanvas');
+    const ctx = canvas.getContext('2d');
+    const spinBtn = document.getElementById('spinBtn');
+    const resultMessage = document.getElementById('resultMessage');
+    
+    // Wheel segments
+    const segments = [
+        { text: '50 BRAD', color: '#FF6B6B', angle: 0 },
+        { text: 'Better Luck!', color: '#4ECDC4', angle: 72 },
+        { text: '100 BRAD', color: '#45B7D1', angle: 144 },
+        { text: 'Better Luck!', color: '#96CEB4', angle: 216 },
+        { text: '200 BRAD', color: '#FFEAA7', angle: 288 }
+    ];
+    
+    let currentRotation = 0;
+    let isSpinning = false;
+    
+    function drawWheel() {
+        const centerX = canvas.width / 2;
+        const centerY = canvas.height / 2;
+        const radius = 180;
+        
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        segments.forEach((segment, index) => {
+            const startAngle = (segment.angle + currentRotation) * Math.PI / 180;
+            const endAngle = (segment.angle + 72 + currentRotation) * Math.PI / 180;
+            
+            // Draw segment
+            ctx.beginPath();
+            ctx.moveTo(centerX, centerY);
+            ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+            ctx.closePath();
+            ctx.fillStyle = segment.color;
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            
+            // Draw text
+            ctx.save();
+            ctx.translate(centerX, centerY);
+            ctx.rotate(startAngle + (endAngle - startAngle) / 2);
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 16px Arial';
+            ctx.fillText(segment.text, radius / 2, 5);
+            ctx.restore();
+        });
+    }
+    
+    function spin() {
+        if (isSpinning) return;
+        
+        isSpinning = true;
+        spinBtn.disabled = true;
+        spinBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> SPINNING...';
+        
+        fetch('/games/spin-wheel/spin', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.error) {
+                showResult(data.error, 'warning');
+                isSpinning = false;
+                spinBtn.disabled = false;
+                spinBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> SPIN THE WHEEL';
+                return;
+            }
+            
+            // Animate wheel spin
+            const spins = Math.floor(Math.random() * 5) + 5; // 5-10 full rotations
+            const finalRotation = spins * 360 + Math.random() * 360;
+            
+            let startTime = null;
+            function animate(timestamp) {
+                if (!startTime) startTime = timestamp;
+                const elapsed = timestamp - startTime;
+                const duration = 3000; // 3 seconds
+                
+                if (elapsed < duration) {
+                    const progress = elapsed / duration;
+                    const easeOut = 1 - Math.pow(1 - progress, 3);
+                    currentRotation = finalRotation * easeOut;
+                    drawWheel();
+                    requestAnimationFrame(animate);
+                } else {
+                    currentRotation = finalRotation % 360;
+                    drawWheel();
+                    
+                    // Show result
+                    setTimeout(() => {
+                        if (data.amount > 0) {
+                            showResult(`🎉 Congratulations! You won ${data.prize}!`, 'success');
+                            // Update balance display
+                            const balanceDisplay = document.querySelector('.text-success');
+                            if (balanceDisplay) {
+                                balanceDisplay.textContent = `${data.new_balance.toFixed(2)} BRAD`;
+                            }
+                        } else {
+                            showResult(`${data.prize} Try again tomorrow!`, 'info');
+                        }
+                        
+                        isSpinning = false;
+                        spinBtn.disabled = true;
+                        spinBtn.innerHTML = '<i class="bi bi-clock"></i> COME BACK TOMORROW';
+                    }, 500);
+                }
+            }
+            requestAnimationFrame(animate);
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            showResult('Something went wrong. Please try again.', 'danger');
+            isSpinning = false;
+            spinBtn.disabled = false;
+            spinBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> SPIN THE WHEEL';
+        });
+    }
+    
+    function showResult(message, type) {
+        resultMessage.className = `alert alert-${type}`;
+        resultMessage.innerHTML = message;
+        resultMessage.style.display = 'block';
+    }
+    
+    spinBtn.addEventListener('click', spin);
+    
+    // Initial draw
+    drawWheel();
+});
+</script>
+{% endblock %}

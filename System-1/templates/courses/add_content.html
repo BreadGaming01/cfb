@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container my-5">
+    <div class="row justify-content-center">
+        <div class="col-md-8">
+            <div class="space-card p-4">
+                <h2 class="mb-4">📚 Add Content to {{ course.name }}</h2>
+                
+                <form method="POST" enctype="multipart/form-data">
+                    <div class="mb-3">
+                        <label for="content_type" class="form-label">Content Type</label>
+                        <select class="form-control" id="content_type" name="content_type" required onchange="updateFields()">
+                            <option value="">Select Type...</option>
+                            <option value="video">🎥 YouTube Video</option>
+                            <option value="pdf">📄 PDF Document</option>
+                            <option value="image">🖼️ Image</option>
+                            <option value="link">🔗 External Link</option>
+                            <option value="html">🧩 HTML Snippet</option>
+                        </select>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="title" class="form-label">Title</label>
+                        <input type="text" class="form-control" id="title" name="title" required>
+                    </div>
+                    
+                    <div id="video_field" style="display:none;">
+                        <div class="mb-3">
+                            <label for="video_url" class="form-label">YouTube Video URL</label>
+                            <input type="text" class="form-control" id="video_url" name="video_url" placeholder="https://www.youtube.com/watch?v=...">
+                            <small class="text-muted">Paste the full YouTube URL</small>
+                        </div>
+                    </div>
+                    
+                    <div id="pdf_field" style="display:none;">
+                        <div class="mb-3">
+                            <label for="pdf_file" class="form-label">PDF File</label>
+                            <input type="file" class="form-control" id="pdf_file" name="pdf_file" accept=".pdf">
+                        </div>
+                    </div>
+                    
+                    <div id="image_field" style="display:none;">
+                        <div class="mb-3">
+                            <label for="image_file" class="form-label">Image File</label>
+                            <input type="file" class="form-control" id="image_file" name="image_file" accept="image/*">
+                        </div>
+                    </div>
+                    
+                    <div id="link_field" style="display:none;">
+                        <div class="mb-3">
+                            <label for="link_url" class="form-label">URL</label>
+                            <input type="text" class="form-control" id="link_url" name="link_url" placeholder="https://example.com">
+                            <small class="text-muted">Paste any external link (article, website, resource, etc.)</small>
+                        </div>
+                    </div>
+
+                    <div id="html_field" style="display:none;">
+                        <div class="mb-3">
+                            <label for="html_code" class="form-label">HTML Snippet</label>
+                            <textarea class="form-control font-monospace" id="html_code" name="html_code"
+                                      rows="12" placeholder="<h2>Hello!</h2>&#10;<p>Write any HTML here...</p>"
+                                      style="background:#0d0d2b; color:#e0e0ff; border-color:#2a4a8a; font-size:0.85rem;"></textarea>
+                            <small class="text-muted">This HTML will be rendered directly in the course. You can use any HTML, CSS, or inline styles.</small>
+                        </div>
+                    </div>
+                    
+                    <button type="submit" class="btn space-button w-100">Add Content</button>
+                    <a href="{{ url_for('courses.view_course', course_id=course.id) }}" class="btn btn-secondary w-100 mt-2">Back to Course</a>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function updateFields() {
+    const type = document.getElementById('content_type').value;
+    document.getElementById('video_field').style.display  = type === 'video'  ? 'block' : 'none';
+    document.getElementById('pdf_field').style.display    = type === 'pdf'    ? 'block' : 'none';
+    document.getElementById('image_field').style.display  = type === 'image'  ? 'block' : 'none';
+    document.getElementById('link_field').style.display   = type === 'link'   ? 'block' : 'none';
+    document.getElementById('html_field').style.display   = type === 'html'   ? 'block' : 'none';
+}
+</script>
+{% endblock %}

@@ -1,0 +1,338 @@
+{% extends "base.html" %}
+
+{% block title %}Admin - Loan Application Review{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="row">
+        <div class="col-md-8">
+            <div class="card">
+                <div class="card-header bg-primary text-white">
+                    <h4 class="mb-0">Loan Application Review - #{{ application.id }}</h4>
+                </div>
+                <div class="card-body">
+                    <div class="row mb-4">
+                        <div class="col-md-6">
+                            <h6>Applicant Information</h6>
+                            <table class="table table-sm">
+                                <tr>
+                                    <td><strong>Name:</strong></td>
+                                    <td>{{ application.get_user().username }}</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Email:</strong></td>
+                                    <td>{{ application.get_user().email }}</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Account Number:</strong></td>
+                                    <td>{{ application.get_user().account_number }}</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Current Balance:</strong></td>
+                                    <td>₹{{ "{:,.2f}".format(application.get_user().balance) }}</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Account Created:</strong></td>
+                                    <td>{{ application.get_user().get_creation_time_ist() }}</td>
+                                </tr>
+                            </table>
+                        </div>
+                        <div class="col-md-6">
+                            <h6>Financial Profile</h6>
+                            <table class="table table-sm">
+                                <tr>
+                                    <td><strong>Monthly Income:</strong></td>
+                                    <td>₹{{ "{:,.0f}".format(application.monthly_income) }}</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Employment Status:</strong></td>
+                                    <td>{{ application.employment_status|title }}</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Credit Score:</strong></td>
+                                    <td>
+                                        {% if application.credit_score >= 750 %}
+                                            <span class="badge bg-success">{{ application.credit_score }}</span> Excellent
+                                        {% elif application.credit_score >= 700 %}
+                                            <span class="badge bg-info">{{ application.credit_score }}</span> Good
+                                        {% elif application.credit_score >= 650 %}
+                                            <span class="badge bg-warning">{{ application.credit_score }}</span> Fair
+                                        {% else %}
+                                            <span class="badge bg-danger">{{ application.credit_score }}</span> Poor
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Debt-to-Income Ratio:</strong></td>
+                                    <td>
+                                        {% set debt_ratio = (application.amount / 12) / application.monthly_income %}
+                                        {% if debt_ratio < 0.3 %}
+                                            <span class="text-success">{{ "{:.1%}".format(debt_ratio) }}</span> Low Risk
+                                        {% elif debt_ratio < 0.5 %}
+                                            <span class="text-warning">{{ "{:.1%}".format(debt_ratio) }}</span> Moderate Risk
+                                        {% else %}
+                                            <span class="text-danger">{{ "{:.1%}".format(debt_ratio) }}</span> High Risk
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="row mb-4">
+                        <div class="col-12">
+                            <h6>Loan Request Details</h6>
+                            <div class="card bg-light">
+                                <div class="card-body">
+                                    <div class="row">
+                                        <div class="col-md-6">
+                                            <p><strong>Loan Type:</strong> {{ application.get_loan_type().name }}</p>
+                                            <p><strong>Requested Amount:</strong> ₹{{ "{:,.2f}".format(application.amount) }}</p>
+                                            <p><strong>Term:</strong> {{ application.term_months }} months</p>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <p><strong>Default Interest Rate:</strong> {{ application.get_loan_type().interest_rate }}% per annum</p>
+                                            {% set total_interest = (application.amount * application.get_loan_type().interest_rate * application.term_months) / (12 * 100) %}
+                                            {% set total_amount = application.amount + total_interest %}
+                                            {% set monthly_emi = total_amount / application.term_months %}
+                                            <p><strong>Estimated Monthly EMI:</strong> ₹{{ "{:,.2f}".format(monthly_emi) }}</p>
+                                            <p><strong>Total Repayment:</strong> ₹{{ "{:,.2f}".format(total_amount) }}</p>
+                                        </div>
+                                    </div>
+                                    <div class="mt-3">
+                                        <strong>Purpose:</strong>
+                                        <p class="mt-2 p-3 bg-white border rounded">{{ application.purpose }}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Decision Form -->
+                    {% if application.status == 'pending' %}
+                    <div class="row">
+                        <div class="col-12">
+                            <h6>Decision</h6>
+                            <div class="card border-warning">
+                                <div class="card-body">
+                                    <div class="row">
+                                        <div class="col-md-6">
+                                            <!-- Approve Form -->
+                                            <form method="POST" action="{{ url_for('loans.admin_approve_loan', application_id=application.id) }}">
+                                                <h6 class="text-success">Approve Application</h6>
+                                                <div class="mb-3">
+                                                    <label for="approved_amount" class="form-label">Approved Amount (₹)</label>
+                                                    <input type="number" class="form-control" id="approved_amount" name="approved_amount" 
+                                                           value="{{ application.amount }}" min="1000" step="1000" required>
+                                                </div>
+                                                <div class="mb-3">
+                                                    <label for="approved_rate" class="form-label">Interest Rate (%)</label>
+                                                    <input type="number" class="form-control" id="approved_rate" name="approved_rate" 
+                                                           value="{{ application.get_loan_type().interest_rate }}" min="0.1" max="50" step="0.1">
+                                                    <div class="form-text">Leave empty to use default rate</div>
+                                                </div>
+                                                <div class="mb-3">
+                                                    <label for="admin_notes_approve" class="form-label">Admin Notes (Optional)</label>
+                                                    <textarea class="form-control" id="admin_notes_approve" name="admin_notes" rows="3"></textarea>
+                                                </div>
+                                                <button type="submit" class="btn btn-success w-100">
+                                                    <i class="fas fa-check"></i> Approve Loan
+                                                </button>
+                                            </form>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <!-- Reject Form -->
+                                            <form method="POST" action="{{ url_for('loans.admin_reject_loan', application_id=application.id) }}">
+                                                <h6 class="text-danger">Reject Application</h6>
+                                                <div class="mb-3">
+                                                    <label for="admin_notes_reject" class="form-label">Reason for Rejection</label>
+                                                    <textarea class="form-control" id="admin_notes_reject" name="admin_notes" rows="6" required></textarea>
+                                                    <div class="form-text">Provide a detailed reason for rejection</div>
+                                                </div>
+                                                <button type="submit" class="btn btn-danger w-100">
+                                                    <i class="fas fa-times"></i> Reject Application
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% else %}
+                    <div class="alert alert-info">
+                        <h6>Application Status: {{ application.status|title }}</h6>
+                        {% if application.approved_at %}
+                            <p><strong>Processed on:</strong> {{ application.approved_at[:10] }}</p>
+                        {% endif %}
+                        {% if application.admin_notes %}
+                            <p><strong>Admin Notes:</strong> {{ application.admin_notes }}</p>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                    <div class="d-flex justify-content-between mt-4">
+                        <a href="{{ url_for('loans.admin_loans') }}" class="btn btn-secondary">
+                            <i class="fas fa-arrow-left"></i> Back to Applications
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Risk Assessment Sidebar -->
+        <div class="col-md-4">
+            <div class="card">
+                <div class="card-header bg-info text-white">
+                    <h6 class="mb-0">Risk Assessment</h6>
+                </div>
+                <div class="card-body">
+                    <!-- Credit Score Assessment -->
+                    <div class="mb-3">
+                        <h6>Credit Score Analysis</h6>
+                        <div class="progress mb-2" style="height: 20px;">
+                            {% set score_percent = (application.credit_score - 300) / (850 - 300) * 100 %}
+                            <div class="progress-bar {% if application.credit_score >= 750 %}bg-success{% elif application.credit_score >= 650 %}bg-warning{% else %}bg-danger{% endif %}" 
+                                 role="progressbar" style="width: {{ score_percent }}%">
+                                {{ application.credit_score }}
+                            </div>
+                        </div>
+                        <small class="text-muted">Score Range: 300-850</small>
+                    </div>
+
+                    <!-- Income vs EMI -->
+                    <div class="mb-3">
+                        <h6>Income vs EMI Ratio</h6>
+                        {% set emi_ratio = (monthly_emi / application.monthly_income) * 100 %}
+                        <div class="progress mb-2" style="height: 20px;">
+                            <div class="progress-bar {% if emi_ratio < 30 %}bg-success{% elif emi_ratio < 50 %}bg-warning{% else %}bg-danger{% endif %}" 
+                                 role="progressbar" style="width: {{ emi_ratio }}%">
+                                {{ "{:.1f}".format(emi_ratio) }}%
+                            </div>
+                        </div>
+                        <small class="text-muted">EMI: ₹{{ "{:,.0f}".format(monthly_emi) }} / Income: ₹{{ "{:,.0f}".format(application.monthly_income) }}</small>
+                    </div>
+
+                    <!-- Loan Amount vs Balance -->
+                    <div class="mb-3">
+                        <h6>Loan vs Current Balance</h6>
+                        {% set balance_ratio = (application.get_user().balance / application.amount) * 100 if application.amount > 0 else 0 %}
+                        {% set display_ratio = balance_ratio if balance_ratio <= 100 else 100 %}
+                        <div class="progress mb-2" style="height: 20px;">
+                            <div class="progress-bar bg-info" role="progressbar" style="width: {{ display_ratio }}%">
+                                {{ "{:.1f}".format(balance_ratio) }}%
+                            </div>
+                        </div>
+                        <small class="text-muted">Current Balance: ₹{{ "{:,.0f}".format(application.get_user().balance) }}</small>
+                    </div>
+
+                    <!-- Employment Risk -->
+                    <div class="mb-3">
+                        <h6>Employment Risk</h6>
+                        {% if application.employment_status == 'employed' %}
+                            <span class="badge bg-success">Low Risk</span>
+                        {% elif application.employment_status == 'self_employed' %}
+                            <span class="badge bg-warning">Medium Risk</span>
+                        {% else %}
+                            <span class="badge bg-danger">High Risk</span>
+                        {% endif %}
+                        <p class="mt-2 small">{{ application.employment_status|title }}</p>
+                    </div>
+
+                    <!-- Overall Recommendation -->
+                    <div class="card bg-light">
+                        <div class="card-body">
+                            <h6>AI Recommendation</h6>
+                            {% if application.credit_score >= 700 and emi_ratio < 40 %}
+                                <div class="alert alert-success alert-sm">
+                                    <strong>RECOMMEND APPROVAL</strong><br>
+                                    Low risk profile with good creditworthiness.
+                                </div>
+                            {% elif application.credit_score >= 650 and emi_ratio < 50 %}
+                                <div class="alert alert-warning alert-sm">
+                                    <strong>CONDITIONAL APPROVAL</strong><br>
+                                    Consider reduced amount or higher interest rate.
+                                </div>
+                            {% else %}
+                                <div class="alert alert-danger alert-sm">
+                                    <strong>HIGH RISK</strong><br>
+                                    Careful review recommended before approval.
+                                </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// EMI Calculator for approval form
+document.getElementById('approved_amount')?.addEventListener('input', calculateEMI);
+document.getElementById('approved_rate')?.addEventListener('input', calculateEMI);
+
+function calculateEMI() {
+    const amount = parseFloat(document.getElementById('approved_amount').value) || 0;
+    const rate = parseFloat(document.getElementById('approved_rate').value) || {{ application.get_loan_type().interest_rate }};
+    const term = {{ application.term_months }};
+    
+    if (amount > 0 && rate > 0 && term > 0) {
+        // Time-based compound interest calculation to match backend
+        const days = term * 30;
+        const dailyRate = rate / (365 * 100);
+        const totalAmount = amount * Math.pow((1 + dailyRate), days);
+        const monthlyEMI = totalAmount / term;
+        
+        // Update display (if element exists)
+        const emiDisplay = document.getElementById('emi-display');
+        if (emiDisplay) {
+            emiDisplay.textContent = '₹' + monthlyEMI.toLocaleString('en-IN', {maximumFractionDigits: 2});
+        }
+    }
+}
+
+// Form validation
+document.addEventListener('DOMContentLoaded', function() {
+    const approveForm = document.querySelector('form[action*="approve"]');
+    const rejectForm = document.querySelector('form[action*="reject"]');
+    
+    if (approveForm) {
+        approveForm.addEventListener('submit', function(e) {
+            if (!confirm('Are you sure you want to approve this loan application?')) {
+                e.preventDefault();
+            }
+        });
+    }
+    
+    if (rejectForm) {
+        rejectForm.addEventListener('submit', function(e) {
+            if (!confirm('Are you sure you want to reject this loan application?')) {
+                e.preventDefault();
+            }
+        });
+    }
+});
+</script>
+
+<style>
+.alert-sm {
+    padding: 0.5rem;
+    margin-bottom: 0.5rem;
+    font-size: 0.875rem;
+}
+
+.progress {
+    background-color: #e9ecef;
+}
+
+.card {
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+}
+
+.table-sm td {
+    padding: 0.3rem;
+    border-top: 1px solid #dee2e6;
+}
+</style>
+{% endblock %}

@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+
+{% block title %}Marketplace - Chaddi Fun Bank{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="row mb-4">
+        <div class="col-md-8">
+            <h2><i class="fas fa-store"></i> Marketplace</h2>
+            <p class="text-muted">Discover amazing products from our community</p>
+        </div>
+        <div class="col-md-4 text-right">
+            {% if current_user.is_authenticated %}
+            <div class="btn-group" role="group">
+                <a href="{{ url_for('products.cart') }}" class="btn btn-outline-primary">
+                    <i class="fas fa-shopping-cart"></i> Cart
+                </a>
+                <a href="{{ url_for('products.add_product') }}" class="btn btn-primary">
+                    <i class="fas fa-plus"></i> Sell
+                </a>
+                <a href="{{ url_for('products.my_products') }}" class="btn btn-outline-info">
+                    <i class="fas fa-box"></i> My Products
+                </a>
+                <a href="{{ url_for('products.my_orders') }}" class="btn btn-outline-success">
+                    <i class="fas fa-receipt"></i> Orders
+                </a>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if products %}
+    <div class="row">
+        {% for product in products %}
+        <div class="col-lg-3 col-md-4 col-sm-6 mb-4">
+            <div class="card product-card h-100">
+                <div class="position-relative">
+                    {% if product.image_url %}
+                        <img src="{{ url_for('static', filename=product.image_url) }}" 
+                             alt="{{ product.name }}" 
+                             class="card-img-top"
+                             style="height: 200px; object-fit: cover;">
+                    {% else %}
+                        <div class="card-img-top bg-light d-flex align-items-center justify-content-center" 
+                             style="height: 200px;">
+                            <i class="fas fa-image fa-3x text-muted"></i>
+                        </div>
+                    {% endif %}
+                    <span class="badge badge-secondary position-absolute" style="top: 10px; left: 10px;">
+                        {{ product.category }}
+                    </span>
+                    {% if product.quantity <= 0 %}
+                    <span class="badge badge-danger position-absolute" style="top: 10px; right: 10px;">
+                        Out of Stock
+                    </span>
+                    {% endif %}
+                </div>
+                
+                <div class="card-body d-flex flex-column">
+                    <h6 class="card-title font-weight-bold">{{ product.name }}</h6>
+                    <p class="card-text text-muted small flex-grow-1">
+                        {{ product.description[:80] }}{% if product.description|length > 80 %}...{% endif %}
+                    </p>
+                    
+                    <div class="pricing-section mb-3">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h5 class="text-primary mb-0">₹{{ "%.2f"|format(product.price) }}</h5>
+                            <small class="text-muted">{{ product.quantity }} in stock</small>
+                        </div>
+                    </div>
+                    
+                    {% if current_user.is_authenticated and current_user.id != product.seller_id and product.quantity > 0 %}
+                    <div class="action-buttons">
+                        <div class="row mb-2">
+                            <div class="col-md-7">
+                                <div class="input-group input-group-sm">
+                                    <input type="number" id="qty-{{ product.id }}" class="form-control" 
+                                           min="1" max="{{ product.quantity }}" value="1">
+                                    <div class="input-group-append">
+                                        <span class="input-group-text">qty</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-5">
+                                <button type="button" class="btn btn-outline-primary btn-block add-to-cart-btn" 
+                                        data-product-id="{{ product.id }}">
+                                    <i class="fas fa-cart-plus"></i> Add
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <form method="POST" action="{{ url_for('products.buy_product', product_id=product.id) }}" class="buy-now-form">
+                            <input type="hidden" name="quantity" value="1" class="buy-quantity">
+                            <button type="submit" class="btn btn-primary btn-block">
+                                <i class="fas fa-bolt"></i> Buy Now
+                            </button>
+                        </form>
+                    </div>
+                    {% elif current_user.is_authenticated and current_user.id == product.seller_id %}
+                    <div class="text-center">
+                        <span class="badge badge-info">Your Product</span>
+                    </div>
+                    {% elif product.quantity <= 0 %}
+                    <button class="btn btn-secondary btn-sm btn-block" disabled>
+                        <i class="fas fa-times"></i> Out of Stock
+                    </button>
+                    {% else %}
+                    <div class="text-center">
+                        <a href="{{ url_for('auth.login') }}" class="btn btn-outline-primary btn-sm">
+                            Login to Purchase
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="text-center py-5">
+        <i class="fas fa-store-slash fa-4x text-muted mb-4"></i>
+        <h4>No products available</h4>
+        <p class="text-muted">Be the first to add a product to our marketplace!</p>
+        {% if current_user.is_authenticated %}
+        <a href="{{ url_for('products.add_product') }}" class="btn btn-primary">
+            <i class="fas fa-plus"></i> Add First Product
+        </a>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+
+<!-- Success Toast -->
+<div class="position-fixed" style="top: 20px; right: 20px; z-index: 1050;">
+    <div id="cart-toast" class="toast" role="alert" aria-live="assertive" aria-atomic="true">
+        <div class="toast-header">
+            <i class="fas fa-shopping-cart text-success"></i>
+            <strong class="mr-auto ml-2">Cart</strong>
+            <button type="button" class="ml-2 mb-1 close" data-dismiss="toast">
+                <span>&times;</span>
+            </button>
+        </div>
+        <div class="toast-body" id="toast-message">
+            Product added to cart!
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // Add to cart functionality
+    document.querySelectorAll('.add-to-cart-btn').forEach(button => {
+        button.addEventListener('click', function() {
+            const productId = this.getAttribute('data-product-id');
+            const quantityInput = document.getElementById(`qty-${productId}`);
+            const quantity = quantityInput.value;
+            
+            const formData = new FormData();
+            formData.append('quantity', quantity);
+            
+            fetch(`/cart/add/${productId}`, {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                const toast = document.getElementById('cart-toast');
+                const toastMessage = document.getElementById('toast-message');
+                
+                if (data.success) {
+                    toastMessage.textContent = data.message;
+                    toastMessage.className = 'toast-body text-success';
+                } else {
+                    toastMessage.textContent = data.message;
+                    toastMessage.className = 'toast-body text-danger';
+                }
+                
+                $(toast).toast('show');
+            })
+            .catch(error => {
+                console.error('Error:', error);
+            });
+        });
+    });
+    
+    // Update buy now quantity when cart quantity changes
+    document.querySelectorAll('input[id^="qty-"]').forEach(input => {
+        input.addEventListener('change', function() {
+            const productId = this.id.replace('qty-', '');
+            const buyForm = this.closest('.card').querySelector('.buy-now-form');
+            if (buyForm) {
+                buyForm.querySelector('.buy-quantity').value = this.value;
+            }
+        });
+    });
+});
+</script>
+
+<style>
+.product-card {
+    transition: all 0.3s ease;
+    border: 1px solid #dee2e6;
+}
+
+.product-card:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 8px 25px rgba(0,0,0,0.1);
+}
+
+.pricing-section {
+    border-top: 1px solid #f0f0f0;
+    border-bottom: 1px solid #f0f0f0;
+    padding-top: 0.75rem;
+    padding-bottom: 0.75rem;
+}
+
+.action-buttons .btn {
+    font-size: 0.875rem;
+}
+
+.badge {
+    font-size: 0.75rem;
+}
+
+.toast {
+    min-width: 250px;
+}
+</style>
+{% endblock %}

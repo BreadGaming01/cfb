@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 style="color: var(--space-accent);">💰 Load Card Balance</h2>
+        <a href="{{ url_for('cards.my_cards') }}" class="btn btn-secondary">
+            <i class="bi bi-arrow-left"></i> Back to Cards
+        </a>
+    </div>
+
+    <div class="row justify-content-center">
+        <div class="col-md-8">
+            <div class="card bg-dark border-info mb-4">
+                <div class="card-body">
+                    <h6 class="text-info"><i class="bi bi-info-circle"></i> Account Information</h6>
+                    <p class="mb-1">Your Account Number: <strong>{{ current_user.account_number }}</strong></p>
+                    <p class="mb-0">Available Balance: <strong class="text-success">{{ "%.2f"|format(current_user.balance) }} BRAD</strong></p>
+                </div>
+            </div>
+
+            <form method="POST" class="space-form">
+                <div class="mb-3">
+                    <label for="card_number" class="form-label">Select Prepaid Card</label>
+                    <select class="form-select" id="card_number" name="card_number" required>
+                        <option value="">Choose a prepaid card...</option>
+                        {% for card in prepaid_cards %}
+                        {% if card.is_active %}
+                        <option value="{{ card.card_number }}" data-balance="{{ card.balance }}">
+                            Card {{ card.card_number }} - {{ card.card_holder_name or "N/A" }} ({{ "%.2f"|format(card.balance) }} BRAD)
+                        </option>
+                        {% endif %}
+                        {% endfor %}
+                    </select>
+                    {% if not prepaid_cards %}
+                    <div class="form-text text-warning">You don't have any prepaid cards. Contact admin to create one.</div>
+                    {% endif %}
+                </div>
+
+                <div class="mb-3">
+                    <label for="amount" class="form-label">Amount to Load (BRAD)</label>
+                    <input type="number" step="0.01" class="form-control" id="amount" name="amount" min="1" max="{{ current_user.balance }}" required>
+                    <div class="form-text">Maximum: {{ "%.2f"|format(current_user.balance) }} BRAD</div>
+                </div>
+
+                <div class="card bg-dark border-success mb-3" id="transfer-summary" style="display: none;">
+                    <div class="card-body">
+                        <h6 class="text-success"><i class="bi bi-arrow-right-left"></i> Transfer Summary</h6>
+                        <div class="row">
+                            <div class="col-6">
+                                <small class="text-muted">From Bank Account:</small><br>
+                                <span id="from-balance">{{ "%.2f"|format(current_user.balance) }} BRAD</span>
+                            </div>
+                            <div class="col-6">
+                                <small class="text-muted">To Card Balance:</small><br>
+                                <span id="to-balance">0.00 BRAD</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="d-grid gap-2">
+                    <button type="submit" class="btn btn-success space-button" id="load-btn" disabled>
+                        <i class="bi bi-plus-circle"></i> Load Balance
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const cardSelect = document.getElementById('card_number');
+    const amountInput = document.getElementById('amount');
+    const loadBtn = document.getElementById('load-btn');
+    const transferSummary = document.getElementById('transfer-summary');
+    const toBalance = document.getElementById('to-balance');
+    
+    function validateForm() {
+        const cardSelected = cardSelect.value !== '';
+        const amountValid = amountInput.value && parseFloat(amountInput.value) > 0;
+        const balanceValid = parseFloat(amountInput.value || 0) <= {{ current_user.balance }};
+        
+        loadBtn.disabled = !(cardSelected && amountValid && balanceValid);
+        
+        if (cardSelected && amountValid && balanceValid) {
+            transferSummary.style.display = 'block';
+            const currentCardBalance = parseFloat(cardSelect.options[cardSelect.selectedIndex].dataset.balance || 0);
+            const loadAmount = parseFloat(amountInput.value);
+            const newBalance = currentCardBalance + loadAmount;
+            toBalance.textContent = newBalance.toFixed(2) + ' BRAD';
+        } else {
+            transferSummary.style.display = 'none';
+        }
+        
+        if (parseFloat(amountInput.value || 0) > {{ current_user.balance }}) {
+            amountInput.classList.add('border-danger');
+        } else {
+            amountInput.classList.remove('border-danger');
+        }
+    }
+    
+    cardSelect.addEventListener('change', validateForm);
+    amountInput.addEventListener('input', validateForm);
+});
+</script>
+{% endblock %}

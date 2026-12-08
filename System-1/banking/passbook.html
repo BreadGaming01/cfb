@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 style="color: var(--space-accent);">Account Passbook</h2>
+        <div>
+            <p class="mb-0">Account Number: {{ current_user.account_number }}</p>
+            <p class="mb-0">Current Balance: {{ "%.2f"|format(current_user.balance) }} BRAD</p>
+            <a href="{{ url_for('banking.download_passbook') }}" class="btn btn-primary mt-2">
+                <i class="bi bi-download"></i> Download PDF Passbook
+            </a>
+        </div>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-dark table-hover">
+            <thead>
+                <tr>
+                    <th>Date & Time</th>
+                    <th>Description</th>
+                    <th>Type</th>
+                    <th>Amount</th>
+                    <th>Balance</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for transaction in transactions %}
+                <tr>
+                    <td>{{ transaction.timestamp }}</td>
+                    <td>
+                        <span {% if 'stock' in transaction.description.lower() %}class="text-info"
+                              {% elif 'ticket' in transaction.description.lower() %}class="text-warning"
+                              {% elif 'transfer' in transaction.description.lower() %}class="text-success"
+                              {% endif %}>
+                            {{ transaction.description }}
+                        </span>
+                    </td>
+                    <td>
+                        <span class="badge {% if transaction.type == 'credit' %}bg-success{% else %}bg-danger{% endif %}">
+                            {{ transaction.type|upper }}
+                        </span>
+                    </td>
+                    <td class="{% if transaction.type == 'credit' %}text-success{% else %}text-danger{% endif %}">
+                        {{ "%.2f"|format(transaction.amount) }}
+                    </td>
+                    <td>{{ "%.2f"|format(transaction.balance) }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

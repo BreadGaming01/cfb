@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 style="color: var(--space-accent);">Monthly Budget</h2>
+        {% if not budget %}
+        <a href="{{ url_for('savings.create_budget') }}" class="space-button">
+            <i class="bi bi-plus-circle"></i> Create Budget
+        </a>
+        {% endif %}
+    </div>
+
+    {% if budget %}
+    <div class="row">
+        <div class="col-md-6">
+            <h4 class="mb-3">Budget Allocation</h4>
+            <div class="space-card p-3 mb-4">
+                <p class="mb-2">Total Budget: {{ "%.2f"|format(budget.total_budget) }} BRAD</p>
+                {% for category, amount in budget.categories.items() %}
+                <div class="mb-3">
+                    <label class="d-flex justify-content-between">
+                        <span>{{ category }}</span>
+                        <span>{{ "%.2f"|format(amount) }} BRAD</span>
+                    </label>
+                    {% if spending %}
+                    {% set used = spending[category] %}
+                    {% set percentage = (used / amount * 100)|round|int if amount > 0 else 100 %}
+                    <div class="progress" style="height: 15px;">
+                        <div class="progress-bar {% if percentage > 100 %}bg-danger{% elif percentage > 80 %}bg-warning{% else %}bg-success{% endif %}"
+                             role="progressbar" style="width: {{ percentage }}%">
+                            {{ percentage }}%
+                        </div>
+                    </div>
+                    <small class="text-muted">Used: {{ "%.2f"|format(used) }} BRAD</small>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        
+        <div class="col-md-6">
+            <h4 class="mb-3">Spending Overview</h4>
+            <div class="space-card p-3">
+                {% if spending %}
+                <canvas id="spendingChart"></canvas>
+                <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+                <script>
+                    const ctx = document.getElementById('spendingChart').getContext('2d');
+                    new Chart(ctx, {
+                        type: 'doughnut',
+                        data: {
+                            labels: {{ spending.keys()|list|tojson }},
+                            datasets: [{
+                                data: {{ spending.values()|list|tojson }},
+                                backgroundColor: [
+                                    '#4a90e2',
+                                    '#e25c5c',
+                                    '#5ce28f',
+                                    '#e2c55c'
+                                ]
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            plugins: {
+                                legend: {
+                                    position: 'bottom',
+                                    labels: {
+                                        color: '#e0e0ff'
+                                    }
+                                }
+                            }
+                        }
+                    });
+                </script>
+                {% else %}
+                <p>No spending data available for this month yet.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <div class="text-center">
+        <p>No budget set for this month. Create one to start tracking your expenses!</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

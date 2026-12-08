@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+
+{% block title %}Apply for {{ loan_type.name }} - Chaddi Fun Bank{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="row justify-content-center">
+        <div class="col-md-8">
+            <div class="card">
+                <div class="card-header bg-primary text-white">
+                    <h4 class="mb-0">💰 Apply for {{ loan_type.name }}</h4>
+                </div>
+                <div class="card-body">
+                    <!-- Loan Type Information -->
+                    <div class="alert alert-info mb-4">
+                        <h5>{{ loan_type.name }} Details</h5>
+                        <p class="mb-2">{{ loan_type.description }}</p>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <strong>Amount Range:</strong> ₹{{ "{:,.0f}".format(loan_type.min_amount) }} - ₹{{ "{:,.0f}".format(loan_type.max_amount) }}
+                            </div>
+                            <div class="col-md-6">
+                                {% if loan_type.term_type == 'days' %}
+                                    <strong>Term:</strong> {{ loan_type.min_term_days }} - {{ loan_type.max_term_days }} days
+                                {% else %}
+                                    <strong>Term:</strong> {{ loan_type.min_term_months }} - {{ loan_type.max_term_months }} months
+                                {% endif %}
+                            </div>
+                        </div>
+                        <div class="row mt-2">
+                            <div class="col-md-6">
+                                {% if loan_type.term_type == 'days' %}
+                                    <strong>Interest Rate:</strong> {{ loan_type.interest_rate }}% per day
+                                {% else %}
+                                    <strong>Interest Rate:</strong> {{ loan_type.interest_rate }}% per annum
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Application Form -->
+                    <form method="POST">
+                        <div class="row mb-3">
+                            <div class="col-md-6">
+                                <label for="amount" class="form-label">Loan Amount (₹)</label>
+                                <input type="number" class="form-control" id="amount" name="amount" 
+                                       min="{{ loan_type.min_amount }}" max="{{ loan_type.max_amount }}" 
+                                       step="1000" required>
+                                <div class="form-text">Between ₹{{ "{:,.0f}".format(loan_type.min_amount) }} and ₹{{ "{:,.0f}".format(loan_type.max_amount) }}</div>
+                            </div>
+                            <div class="col-md-6">
+                                {% if loan_type.term_type == 'days' %}
+                                    <label for="term_days" class="form-label">Loan Term (Days)</label>
+                                    <select class="form-select" id="term_days" name="term_days" required>
+                                        {% for days in range(loan_type.min_term_days, loan_type.max_term_days + 1, 7) %}
+                                            <option value="{{ days }}">{{ days }} days</option>
+                                        {% endfor %}
+                                    </select>
+                                {% else %}
+                                    <label for="term_months" class="form-label">Loan Term (Months)</label>
+                                    <select class="form-select" id="term_months" name="term_months" required>
+                                        {% for months in range(loan_type.min_term_months, loan_type.max_term_months + 1, 6) %}
+                                            <option value="{{ months }}">{{ months }} months</option>
+                                        {% endfor %}
+                                    </select>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="purpose" class="form-label">Purpose of Loan</label>
+                            <textarea class="form-control" id="purpose" name="purpose" rows="3" 
+                                      placeholder="Please provide a detailed explanation of how you plan to use this loan..." 
+                                      minlength="10" required></textarea>
+                            <div class="form-text">Minimum 10 characters required</div>
+                        </div>
+
+                        <div class="row mb-3">
+                            <div class="col-md-6">
+                                <label for="monthly_income" class="form-label">Monthly Income (₹)</label>
+                                <input type="number" class="form-control" id="monthly_income" name="monthly_income" 
+                                       min="1000" step="1000" required>
+                                <div class="form-text">Your gross monthly income</div>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="employment_status" class="form-label">Employment Status</label>
+                                <select class="form-select" id="employment_status" name="employment_status" required>
+                                    <option value="">Select your employment status</option>
+                                    <option value="employed">Employed (Full-time)</option>
+                                    <option value="self_employed">Self-employed</option>
+                                    <option value="part_time">Part-time</option>
+                                    <option value="student">Student</option>
+                                    <option value="unemployed">Unemployed</option>
+                                    <option value="retired">Retired</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- EMI Calculator Preview -->
+                        <div class="alert alert-light mb-4" id="emi-preview" style="display: none;">
+                            <h6>Estimated Monthly EMI</h6>
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <strong>Monthly EMI:</strong> <span id="emi-amount">₹0</span>
+                                </div>
+                                <div class="col-md-6">
+                                    <strong>Total Amount:</strong> <span id="total-amount">₹0</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="terms" required>
+                                <label class="form-check-label" for="terms">
+                                    I agree to the terms and conditions and authorize Chaddi Fun Bank to process my loan application
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                            <a href="{{ url_for('loans.loans_list') }}" class="btn btn-secondary me-md-2">Cancel</a>
+                            <button type="submit" class="btn btn-primary">Submit Application</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// EMI Calculator
+function calculateEMI() {
+    const amount = parseFloat(document.getElementById('amount').value) || 0;
+    const termMonths = parseInt(document.getElementById('term_months').value) || 0;
+    const interestRate = {{ loan_type.interest_rate }};
+    
+    if (amount > 0 && termMonths > 0) {
+        // Simple interest calculation for preview
+        const totalInterest = (amount * interestRate * termMonths) / (12 * 100);
+        const totalAmount = amount + totalInterest;
+        const monthlyEMI = totalAmount / termMonths;
+        
+        document.getElementById('emi-amount').textContent = '₹' + monthlyEMI.toLocaleString('en-IN', {maximumFractionDigits: 2});
+        document.getElementById('total-amount').textContent = '₹' + totalAmount.toLocaleString('en-IN', {maximumFractionDigits: 2});
+        document.getElementById('emi-preview').style.display = 'block';
+    } else {
+        document.getElementById('emi-preview').style.display = 'none';
+    }
+}
+
+// Add event listeners for real-time EMI calculation
+document.getElementById('amount').addEventListener('input', calculateEMI);
+document.getElementById('term_months').addEventListener('change', calculateEMI);
+
+// Debt-to-income ratio warning
+document.getElementById('monthly_income').addEventListener('input', function() {
+    const monthlyIncome = parseFloat(this.value) || 0;
+    const amount = parseFloat(document.getElementById('amount').value) || 0;
+    const termMonths = parseInt(document.getElementById('term_months').value) || 0;
+    
+    if (monthlyIncome > 0 && amount > 0 && termMonths > 0) {
+        const interestRate = {{ loan_type.interest_rate }};
+        const totalInterest = (amount * interestRate * termMonths) / (12 * 100);
+        const totalAmount = amount + totalInterest;
+        const monthlyEMI = totalAmount / termMonths;
+        const debtToIncomeRatio = monthlyEMI / monthlyIncome;
+        
+        // Remove existing warning
+        const existingWarning = document.getElementById('debt-warning');
+        if (existingWarning) {
+            existingWarning.remove();
+        }
+        
+        if (debtToIncomeRatio > 0.5) {
+            const warning = document.createElement('div');
+            warning.id = 'debt-warning';
+            warning.className = 'alert alert-warning mt-2';
+            warning.innerHTML = '<i class="fas fa-exclamation-triangle"></i> Warning: Your EMI would be more than 50% of your monthly income, which may affect loan approval.';
+            this.parentNode.appendChild(warning);
+        }
+    }
+});
+</script>
+{% endblock %}

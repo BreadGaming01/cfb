@@ -1,0 +1,279 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 style="color: var(--space-accent);">💳 My Cards</h2>
+        <div class="d-flex gap-2">
+            <a href="{{ url_for('cards.request_card') }}" class="btn btn-warning">
+                <i class="bi bi-plus-square"></i> Request Card
+            </a>
+            <a href="{{ url_for('cards.transfer_money') }}" class="btn btn-primary">
+                <i class="bi bi-arrow-left-right"></i> Transfer Money
+            </a>
+            <a href="{{ url_for('cards.load_balance') }}" class="btn btn-success">
+                <i class="bi bi-plus-circle"></i> Load Balance
+            </a>
+        </div>
+    </div>
+
+    <!-- Card Requests Section -->
+    {% if card_requests %}
+    <div class="row mb-4">
+        <div class="col-12">
+            <h4 class="text-info mb-3">
+                <i class="bi bi-hourglass-split"></i> My Card Requests
+                <span class="badge bg-info ms-2">{{ card_requests|length }}</span>
+            </h4>
+            <div class="table-responsive">
+                <table class="table table-dark table-hover">
+                    <thead>
+                        <tr>
+                            <th>Card Type</th>
+                            <th>Request Date</th>
+                            <th>Status</th>
+                            <th>Admin Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for req in card_requests %}
+                        <tr>
+                            <td>{{ req.card_type.title() }}</td>
+                            <td>{{ req.get_creation_time_ist() }}</td>
+                            <td>
+                                <span class="badge 
+                                    {% if req.status == 'approved' %}bg-success
+                                    {% elif req.status == 'rejected' %}bg-danger
+                                    {% else %}bg-warning text-dark{% endif %}">
+                                    {{ req.status.title() }}
+                                </span>
+                            </td>
+                            <td>{{ req.admin_notes or 'Pending review' }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Prepaid Cards Section -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <h4 class="text-warning mb-3">
+                <i class="bi bi-credit-card"></i> Prepaid Cards
+                <span class="badge bg-warning text-dark ms-2">{{ prepaid_cards|length }}</span>
+            </h4>
+            
+            {% if prepaid_cards %}
+                <div class="row">
+                    {% for card in prepaid_cards %}
+                    <div class="col-md-6 col-lg-4 mb-3">
+                        <div class="card bg-gradient {% if card.is_active %}bg-primary{% else %}bg-secondary{% endif %} text-white">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start mb-3">
+                                    <h5 class="card-title">
+                                        <i class="bi bi-credit-card-2-front"></i> Prepaid Card
+                                    </h5>
+                                    <span class="badge {% if card.is_active %}bg-success{% else %}bg-danger{% endif %}">
+                                        {{ "Active" if card.is_active else "Inactive" }}
+                                    </span>
+                                </div>
+                                
+                                <div class="mb-3">
+                                    <h6 class="card-number" style="font-family: monospace; font-size: 1.2rem; letter-spacing: 2px;">
+                                        {{ card.card_number }}
+                                    </h6>
+                                    <small class="text-light">6-Digit Card Number</small>
+                                </div>
+                                
+                                <div class="d-flex justify-content-between align-items-center mb-3">
+                                    <div>
+                                        <small class="text-light">Balance</small>
+                                        <h4 class="mb-0">{{ "%.2f"|format(card.balance) }} BRAD</h4>
+                                    </div>
+                                    <div class="text-end">
+                                        <small class="text-light">Expires</small>
+                                        <div>{{ card.expiry_date }}</div>
+                                    </div>
+                                </div>
+                                
+                                {% if card.card_holder_name %}
+                                <div class="mb-2">
+                                    <small class="text-light">Card Holder</small>
+                                    <div>{{ card.card_holder_name }}</div>
+                                </div>
+                                {% endif %}
+                                
+                                <div class="d-flex gap-2 mt-3">
+                                    <button class="btn btn-sm btn-outline-light" onclick="showCardDetails('{{ card.card_number }}', '{{ card.pin }}')">
+                                        <i class="bi bi-eye"></i> Details
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="alert alert-info">
+                    <i class="bi bi-info-circle"></i> You don't have any prepaid cards yet. Contact admin to request one.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Credit Cards Section -->
+    <div class="row">
+        <div class="col-12">
+            <h4 class="text-danger mb-3">
+                <i class="bi bi-credit-card"></i> Credit Cards
+                <span class="badge bg-danger ms-2">{{ credit_cards|length }}</span>
+            </h4>
+            
+            {% if credit_cards %}
+                <div class="row">
+                    {% for card in credit_cards %}
+                    <div class="col-md-6 col-lg-4 mb-3">
+                        <div class="card bg-gradient {% if card.is_active %}bg-danger{% else %}bg-secondary{% endif %} text-white">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start mb-3">
+                                    <h5 class="card-title">
+                                        <i class="bi bi-credit-card-2-back"></i> Credit Card
+                                    </h5>
+                                    <span class="badge {% if card.is_active %}bg-success{% else %}bg-secondary{% endif %}">
+                                        {{ "Active" if card.is_active else "Inactive" }}
+                                    </span>
+                                </div>
+                                
+                                <div class="mb-3">
+                                    <h6 class="card-number" style="font-family: monospace; font-size: 1.2rem; letter-spacing: 2px;">
+                                        {{ card.card_number }}
+                                    </h6>
+                                    <small class="text-light">6-Digit Card Number</small>
+                                </div>
+                                
+                                <div class="row mb-3">
+                                    <div class="col-6">
+                                        <small class="text-light">Available Credit</small>
+                                        <h6 class="mb-0 text-success">{{ "%.2f"|format(card.available_credit) }}</h6>
+                                    </div>
+                                    <div class="col-6">
+                                        <small class="text-light">Credit Limit</small>
+                                        <h6 class="mb-0">{{ "%.2f"|format(card.credit_limit) }}</h6>
+                                    </div>
+                                </div>
+                                
+                                <div class="row mb-3">
+                                    <div class="col-6">
+                                        <small class="text-light">Outstanding</small>
+                                        <h6 class="mb-0 text-warning">{{ "%.2f"|format(card.outstanding_balance) }}</h6>
+                                    </div>
+                                    <div class="col-6">
+                                        <small class="text-light">Interest Rate</small>
+                                        <h6 class="mb-0">{{ card.interest_rate }}%</h6>
+                                    </div>
+                                </div>
+                                
+                                {% if card.card_holder_name %}
+                                <div class="mb-2">
+                                    <small class="text-light">Card Holder</small>
+                                    <div>{{ card.card_holder_name }}</div>
+                                </div>
+                                {% endif %}
+                                
+                                <div class="d-flex gap-2 mt-3">
+                                    <button class="btn btn-sm btn-outline-light" onclick="showCardDetails('{{ card.card_number }}', '{{ card.pin }}')">
+                                        <i class="bi bi-eye"></i> Details
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="alert alert-info">
+                    <i class="bi bi-info-circle"></i> You don't have any credit cards yet. Contact admin to request one.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Card Details Modal -->
+<div class="modal fade" id="cardDetailsModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content bg-dark text-light">
+            <div class="modal-header">
+                <h5 class="modal-title">Card Details</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="cardDetailsContent"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function showCardDetails(cardNumber, pin) {
+    document.getElementById('cardDetailsContent').innerHTML = `
+        <div class="text-center">
+            <h4 style="font-family: monospace; letter-spacing: 3px;">${cardNumber}</h4>
+            <p class="text-muted">Card Number</p>
+            <h5 style="font-family: monospace;">PIN: ${pin}</h5>
+            <p class="text-warning"><small><i class="bi bi-shield-exclamation"></i> Keep this information secure</small></p>
+        </div>
+    `;
+    
+    // Try different methods to show the modal
+    const modalElement = document.getElementById('cardDetailsModal');
+    
+    // Method 1: Use Bootstrap 5 Modal
+    if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        const modal = new bootstrap.Modal(modalElement);
+        modal.show();
+    }
+    // Method 2: Use jQuery Bootstrap modal (fallback)
+    else if (typeof $ !== 'undefined' && $.fn.modal) {
+        $(modalElement).modal('show');
+    }
+    // Method 3: Manual display (last resort)
+    else {
+        modalElement.style.display = 'block';
+        modalElement.classList.add('show');
+        document.body.classList.add('modal-open');
+        
+        // Add backdrop
+        const backdrop = document.createElement('div');
+        backdrop.className = 'modal-backdrop fade show';
+        backdrop.id = 'modalBackdrop';
+        document.body.appendChild(backdrop);
+        
+        // Close functionality
+        const closeButtons = modalElement.querySelectorAll('[data-bs-dismiss="modal"]');
+        closeButtons.forEach(btn => {
+            btn.onclick = function() {
+                modalElement.style.display = 'none';
+                modalElement.classList.remove('show');
+                document.body.classList.remove('modal-open');
+                const existingBackdrop = document.getElementById('modalBackdrop');
+                if (existingBackdrop) {
+                    existingBackdrop.remove();
+                }
+            };
+        });
+        
+        // Click outside to close
+        backdrop.onclick = function() {
+            modalElement.style.display = 'none';
+            modalElement.classList.remove('show');
+            document.body.classList.remove('modal-open');
+            backdrop.remove();
+        };
+    }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-8">
+        <div class="space-card p-4">
+            <h2 class="text-center mb-4" style="color: var(--space-accent);">Validate Ticket</h2>
+            
+            <form method="POST" class="space-form mb-4">
+                <div class="mb-3">
+                    <label for="ticket_code" class="form-label">Enter Ticket Code</label>
+                    <input type="text" class="form-control bg-dark text-light border-0" id="ticket_code" name="ticket_code" required minlength="15" maxlength="15" pattern="\d{15}" title="Please enter a valid 15-digit ticket code">
+                </div>
+                <div class="d-grid">
+                    <button type="submit" class="space-button">Verify Ticket</button>
+                </div>
+            </form>
+
+            {% if ticket_info %}
+            <div class="card bg-dark">
+                <div class="card-body">
+                    <h3 class="card-title">Ticket Information</h3>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <p><strong>Ticket Code:</strong> <code>{{ ticket_info.user_ticket.ticket_code }}</code></p>
+                            <p><strong>Ticket Name:</strong> {{ ticket_info.ticket.name }}</p>
+                            <p><strong>Description:</strong> {{ ticket_info.ticket.description }}</p>
+                            <p><strong>Purchase Date:</strong> {{ ticket_info.user_ticket.purchase_date }}</p>
+                        </div>
+                        <div class="col-md-6">
+                            <p><strong>User Name:</strong> {{ ticket_info.user.username }}</p>
+                            <p><strong>User Email:</strong> {{ ticket_info.user.email }}</p>
+                            <p><strong>Status:</strong> 
+                                <span class="badge {% if ticket_info.user_ticket.is_used %}bg-danger{% else %}bg-success{% endif %}">
+                                    {{ "Used" if ticket_info.user_ticket.is_used else "Valid" }}
+                                </span>
+                            </p>
+                        </div>
+                    </div>
+                    {% if not ticket_info.user_ticket.is_used %}
+                    <form action="{{ url_for('tickets.mark_ticket_used', ticket_code=ticket_info.user_ticket.ticket_code) }}" method="POST" class="mt-3">
+                        <button type="submit" class="btn btn-warning">Mark as Used</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

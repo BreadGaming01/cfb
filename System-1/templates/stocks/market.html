@@ -1,0 +1,306 @@
+{% extends "base.html" %}
+
+{% block content %}
+<style>
+.market-header {
+    background: linear-gradient(135deg, #0a0a2a 0%, #0d1f4a 50%, #0a0a2a 100%);
+    border: 1px solid #1a3a7a;
+    border-radius: 16px;
+    padding: 32px;
+    margin-bottom: 24px;
+    position: relative;
+    overflow: hidden;
+}
+.market-header::before {
+    content: '';
+    position: absolute;
+    top: -50%;
+    left: -50%;
+    width: 200%;
+    height: 200%;
+    background: radial-gradient(circle, rgba(74,144,226,0.05) 0%, transparent 60%);
+    animation: pulse 4s ease-in-out infinite;
+}
+@keyframes pulse { 0%,100%{opacity:0.5} 50%{opacity:1} }
+.stat-card {
+    background: rgba(10,10,42,0.8);
+    border: 1px solid #1a3a7a;
+    border-radius: 12px;
+    padding: 20px;
+    text-align: center;
+    transition: all 0.3s;
+}
+.stat-card:hover { border-color: #4a90e2; box-shadow: 0 0 20px rgba(74,144,226,0.2); }
+.stat-val { font-size: 1.8rem; font-weight: 700; color: #4a90e2; }
+.stat-lbl { font-size: 0.75rem; color: #8080b0; letter-spacing: 1px; text-transform: uppercase; }
+.company-card {
+    background: rgba(10,10,42,0.9);
+    border: 1px solid #1a3a7a;
+    border-radius: 14px;
+    padding: 20px;
+    transition: all 0.3s;
+    cursor: pointer;
+    text-decoration: none;
+    color: inherit;
+    display: block;
+}
+.company-card:hover {
+    border-color: #4a90e2;
+    transform: translateY(-3px);
+    box-shadow: 0 8px 32px rgba(74,144,226,0.25);
+    color: inherit;
+    text-decoration: none;
+}
+.symbol-badge {
+    background: linear-gradient(135deg, #1a3a7a, #0d2a5a);
+    border: 1px solid #4a90e2;
+    border-radius: 8px;
+    padding: 6px 14px;
+    font-size: 1.1rem;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: #4a90e2;
+    display: inline-block;
+}
+.price-up { color: #00d4aa; }
+.price-down { color: #ff4d6d; }
+.sparkline-canvas { display: block; }
+.progress-owner {
+    height: 6px;
+    border-radius: 3px;
+    background: #1a3a7a;
+}
+.empty-market {
+    text-align: center;
+    padding: 80px 20px;
+    color: #8080b0;
+}
+.ticker-tape {
+    background: rgba(10,10,42,0.95);
+    border-top: 1px solid #1a3a7a;
+    border-bottom: 1px solid #1a3a7a;
+    padding: 8px 0;
+    overflow: hidden;
+    margin-bottom: 24px;
+}
+.ticker-inner {
+    display: flex;
+    gap: 40px;
+    animation: tickerScroll 20s linear infinite;
+    white-space: nowrap;
+}
+@keyframes tickerScroll {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
+}
+.ticker-item { font-size: 0.85rem; color: #a0a0d0; }
+.ticker-item .sym { color: #4a90e2; font-weight: 700; margin-right: 6px; }
+</style>
+
+<!-- Market Header -->
+<div class="market-header">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+        <div>
+            <div style="color:#4a90e2; font-size:0.75rem; letter-spacing:3px; text-transform:uppercase; margin-bottom:6px;">
+                ◈ CHADDI FUN BANK
+            </div>
+            <h1 style="font-size:2rem; font-weight:700; color:#fff; margin:0;">Stock Exchange</h1>
+            <p style="color:#8080b0; margin:6px 0 0; font-size:0.9rem; font-family:sans-serif;">
+                Shares backed by real account balances · Price = Owner Balance ÷ Total Shares
+            </p>
+        </div>
+        {% if current_user.is_authenticated %}
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{{ url_for('stocks.portfolio') }}" class="space-button" style="font-size:0.85rem; padding:8px 18px;">
+                <i class="bi bi-wallet2"></i> Portfolio
+            </a>
+            <a href="{{ url_for('stocks.my_company') }}" class="space-button" style="font-size:0.85rem; padding:8px 18px; background:linear-gradient(45deg,#1a6a4a,#0d4a3a);">
+                <i class="bi bi-building"></i> My Company
+            </a>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Ticker tape -->
+{% if company_data %}
+<div class="ticker-tape">
+    <div class="ticker-inner">
+        {% for cd in company_data %}
+        <span class="ticker-item">
+            <span class="sym">{{ cd.company.symbol }}</span>
+            {{ "%.4f"|format(cd.price) }} BRAD
+            <span class="{{ 'price-up' if cd.change_pct >= 0 else 'price-down' }}">
+                {{ "%+.2f"|format(cd.change_pct) }}%
+            </span>
+        </span>
+        {% endfor %}
+        {% for cd in company_data %}
+        <span class="ticker-item">
+            <span class="sym">{{ cd.company.symbol }}</span>
+            {{ "%.4f"|format(cd.price) }} BRAD
+            <span class="{{ 'price-up' if cd.change_pct >= 0 else 'price-down' }}">
+                {{ "%+.2f"|format(cd.change_pct) }}%
+            </span>
+        </span>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<!-- Stats row -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="stat-card">
+            <div class="stat-val">{{ company_data|length }}</div>
+            <div class="stat-lbl">Listed Companies</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="stat-card">
+            <div class="stat-val">{{ "%.0f"|format(company_data|sum(attribute='price') * 1) }}</div>
+            <div class="stat-lbl">Total Price Sum</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="stat-card">
+            <div class="stat-val {% if portfolio_value > 0 %}price-up{% endif %}">
+                {{ "%.2f"|format(portfolio_value) }}
+            </div>
+            <div class="stat-lbl">My Portfolio Value</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="stat-card">
+            {% if current_user.is_authenticated %}
+            <a href="{{ url_for('stocks.create_company') }}" style="text-decoration:none;">
+                <div class="stat-val" style="font-size:1.2rem; color:#00d4aa;">+ List</div>
+                <div class="stat-lbl">Launch Your Company</div>
+            </a>
+            {% else %}
+            <div class="stat-val" style="font-size:1.2rem;">🏢</div>
+            <div class="stat-lbl">Login to List</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Flash messages -->
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% if messages %}
+{% for cat, msg in messages %}
+<div class="alert alert-{{ 'success' if cat == 'success' else ('warning' if cat == 'warning' else 'danger') }} alert-dismissible fade show mb-3" role="alert" style="border-radius:10px; background:rgba(10,10,42,0.9); border-color:{% if cat=='success' %}#00d4aa{% elif cat=='warning' %}#ffc107{% else %}#ff4d6d{% endif %}; color:#e0e0ff;">
+    {{ msg }}
+    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+</div>
+{% endfor %}
+{% endif %}
+{% endwith %}
+
+<!-- Companies grid -->
+{% if company_data %}
+<div class="row g-4">
+    {% for cd in company_data %}
+    <div class="col-12 col-md-6 col-lg-4">
+        <a href="{{ url_for('stocks.company_detail', company_id=cd.company.id) }}" class="company-card">
+            <div class="d-flex justify-content-between align-items-start mb-3">
+                <span class="symbol-badge">{{ cd.company.symbol }}</span>
+                <span class="{{ 'price-up' if cd.change_pct >= 0 else 'price-down' }}" style="font-size:0.9rem; font-family:sans-serif;">
+                    <i class="bi bi-arrow-{{ 'up' if cd.change_pct >= 0 else 'down' }}-right"></i>
+                    {{ "%+.2f"|format(cd.change_pct) }}%
+                </span>
+            </div>
+
+            <div style="font-size:1.05rem; font-weight:600; color:#e0e0ff; margin-bottom:2px;">{{ cd.company.name }}</div>
+            <div style="font-size:0.78rem; color:#6060a0; font-family:sans-serif; margin-bottom:14px;">
+                by {{ cd.owner.username if cd.owner else 'Unknown' }}
+            </div>
+
+            <div class="d-flex justify-content-between align-items-end mb-3">
+                <div>
+                    <div style="font-size:1.5rem; font-weight:700; color:#fff; font-family:monospace;">
+                        {{ "%.4f"|format(cd.price) }}
+                    </div>
+                    <div style="font-size:0.72rem; color:#6060a0; text-transform:uppercase; letter-spacing:1px;">BRAD / share</div>
+                </div>
+                <canvas class="sparkline-canvas" id="spark_{{ cd.company.id }}" width="80" height="40"></canvas>
+            </div>
+
+            <div class="row g-2" style="font-size:0.78rem; font-family:sans-serif;">
+                <div class="col-6">
+                    <span style="color:#6060a0;">Total Shares</span><br>
+                    <span style="color:#c0c0e0;">{{ "{:,}".format(cd.company.total_shares) }}</span>
+                </div>
+                <div class="col-6">
+                    <span style="color:#6060a0;">Public Float</span><br>
+                    <span style="color:#c0c0e0;">{{ "{:,}".format(cd.public_float) }}</span>
+                </div>
+            </div>
+
+            <!-- Owner share bar -->
+            <div class="mt-3">
+             <div class="d-flex justify-content-between" style="font-size:0.72rem; color:#6060a0; margin-bottom:4px;">
+                    <span>Owner holds {{ "%.1f"|format(cd.owner_shares / cd.company.total_shares * 100 if cd.company.total_shares else 0) }}%</span>
+                    <span>{{ "{:,}".format(cd.owner_shares) }} shares</span>
+                </div>
+                <div class="progress-owner">
+                    <div style="height:6px; border-radius:3px; width:{{ (cd.owner_shares / cd.company.total_shares * 100) if cd.company.total_shares else 0 }}%; background:linear-gradient(90deg,#4a90e2,#00d4aa); transition:width 0.5s;"></div>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endfor %}
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+const sparkData = {
+    {% for cd in company_data %}
+    "{{ cd.company.id }}": {{ cd.sparkline | tojson }},
+    {% endfor %}
+};
+
+Object.entries(sparkData).forEach(([id, prices]) => {
+    const canvas = document.getElementById('spark_' + id);
+    if (!canvas || prices.length < 2) return;
+    const isUp = prices[prices.length-1] >= prices[0];
+    const color = isUp ? '#00d4aa' : '#ff4d6d';
+    new Chart(canvas, {
+        type: 'line',
+        data: {
+            labels: prices.map((_,i) => i),
+            datasets: [{
+                data: prices,
+                borderColor: color,
+                borderWidth: 1.5,
+                pointRadius: 0,
+                tension: 0.4,
+                fill: false,
+            }]
+        },
+        options: {
+            responsive: false,
+            animation: false,
+            plugins: { legend: { display: false }, tooltip: { enabled: false } },
+            scales: { x: { display: false }, y: { display: false } }
+        }
+    });
+});
+</script>
+
+{% else %}
+<div class="empty-market space-card">
+    <div style="font-size:4rem; margin-bottom:16px;">📈</div>
+    <h3 style="color:#e0e0ff;">No companies listed yet</h3>
+    <p style="font-family:sans-serif; margin-bottom:24px;">Be the first to list your company on the Chaddi Fun Bank Stock Exchange!</p>
+    {% if current_user.is_authenticated %}
+    <a href="{{ url_for('stocks.create_company') }}" class="space-button">
+        <i class="bi bi-plus-circle"></i> Launch Your Company
+    </a>
+    {% else %}
+    <a href="{{ url_for('auth.login') }}" class="space-button">Login to Get Started</a>
+    {% endif %}
+</div>
+{% endif %}
+
+{% endblock %}

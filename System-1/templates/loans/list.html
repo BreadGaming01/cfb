@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+
+{% block title %}Loans - Chaddi Fun Bank{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <h2>💰 Loan Center</h2>
+    
+    <!-- Available Loan Types -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <h4>Available Loan Types</h4>
+            {% if loan_types %}
+                <div class="row">
+                    {% for loan_type in loan_types %}
+                    <div class="col-md-4 mb-3">
+                        <div class="card">
+                            <div class="card-body">
+                                <h5 class="card-title">{{ loan_type.name }}</h5>
+                                <p class="card-text">{{ loan_type.description }}</p>
+                                <div class="loan-details">
+                                    <small class="text-muted">
+                                        <strong>Amount:</strong> ₹{{ "{:,.0f}".format(loan_type.min_amount) }} - ₹{{ "{:,.0f}".format(loan_type.max_amount) }}<br>
+                                        <strong>Term:</strong> {{ loan_type.min_term_months }} - {{ loan_type.max_term_months }} months<br>
+                                        <strong>Interest Rate:</strong> {{ loan_type.interest_rate }}% per annum
+                                    </small>
+                                </div>
+                                <a href="{{ url_for('loans.apply_loan', loan_type_id=loan_type.id) }}" 
+                                   class="btn btn-primary btn-sm mt-2">Apply Now</a>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle"></i> No loan types available at the moment.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Your Loan Applications -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <h4>Your Loan Applications</h4>
+            {% if applications %}
+                <div class="table-responsive">
+                    <table class="table table-striped">
+                        <thead class="table-dark">
+                            <tr>
+                                <th>Application ID</th>
+                                <th>Loan Type</th>
+                                <th>Amount</th>
+                                <th>Term</th>
+                                <th>Status</th>
+                                <th>Credit Score</th>
+                                <th>Applied Date</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for app in applications %}
+                            <tr>
+                                <td>#{{ app.id }}</td>
+                                <td>{{ app.get_loan_type().name }}</td>
+                                <td>₹{{ "{:,.2f}".format(app.amount) }}</td>
+                                <td>{{ app.term_months }} months</td>
+                                <td>
+                                    {% if app.status == 'pending' %}
+                                        <span class="badge bg-warning">Pending</span>
+                                    {% elif app.status == 'approved' %}
+                                        <span class="badge bg-success">Approved</span>
+                                    {% else %}
+                                        <span class="badge bg-danger">Rejected</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <span class="badge bg-info">{{ app.credit_score }}</span>
+                                </td>
+                                <td>{{ app.get_creation_time_ist() }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle"></i> You haven't applied for any loans yet.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Active Loans -->
+    <div class="row">
+        <div class="col-12">
+            <h4>Your Active Loans</h4>
+            {% if loans %}
+                <div class="table-responsive">
+                    <table class="table table-striped">
+                        <thead class="table-dark">
+                            <tr>
+                                <th>Loan ID</th>
+                                <th>Type</th>
+                                <th>Principal</th>
+                                <th>Outstanding</th>
+                                <th>Interest Rate</th>
+                                <th>Monthly EMI</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for loan in loans %}
+                            <tr>
+                                <td>#{{ loan.id }}</td>
+                                <td>{{ loan.get_loan_type().name }}</td>
+                                <td>₹{{ "{:,.2f}".format(loan.amount) }}</td>
+                                <td>₹{{ "{:,.2f}".format(loan.outstanding_balance) }}</td>
+                                <td>{{ loan.interest_rate }}%</td>
+                                <td>₹{{ "{:,.2f}".format(loan.monthly_emi) }}</td>
+                                <td>
+                                    {% if loan.status == 'active' %}
+                                        <span class="badge bg-success">Active</span>
+                                    {% elif loan.status == 'completed' %}
+                                        <span class="badge bg-primary">Completed</span>
+                                    {% else %}
+                                        <span class="badge bg-danger">{{ loan.status|title }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <a href="{{ url_for('loans.loan_details', loan_id=loan.id) }}" 
+                                       class="btn btn-sm btn-outline-primary">View Details</a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle"></i> You don't have any active loans.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<style>
+.loan-details {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid #eee;
+}
+
+.card {
+    height: 100%;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    transition: transform 0.2s;
+}
+
+.card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+}
+</style>
+{% endblock %}

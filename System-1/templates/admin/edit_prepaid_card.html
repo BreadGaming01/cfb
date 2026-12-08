@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+
+{% block title %}Edit Prepaid Card{% endblock %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 style="color: var(--space-accent);"><i class="bi bi-credit-card-2-front"></i> Edit Prepaid Card</h2>
+        <a href="{{ url_for('cards.admin_cards') }}" class="btn btn-secondary">
+            <i class="bi bi-arrow-left"></i> Back to Cards
+        </a>
+    </div>
+
+    <div class="row">
+        <div class="col-md-8">
+            <form method="POST" class="space-form">
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label for="card_number" class="form-label">Card Number</label>
+                            <input type="text" class="form-control" id="card_number" value="{{ card.card_number }}" readonly>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label for="current_balance" class="form-label">Current Balance</label>
+                            <input type="text" class="form-control" id="current_balance" value="{{ '%.2f'|format(card.balance) }} BRAD" readonly>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label for="card_holder_name" class="form-label">Card Holder Name</label>
+                            <input type="text" class="form-control" id="card_holder_name" name="card_holder_name" 
+                                   value="{{ card.card_holder_name or '' }}" required>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label for="pin" class="form-label">PIN</label>
+                            <input type="password" class="form-control" id="pin" name="pin" 
+                                   value="{{ card.pin or '' }}" maxlength="4" required>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="balance_change" class="form-label">Balance Adjustment</label>
+                    <div class="input-group">
+                        <input type="number" class="form-control" id="balance_change" name="balance_change" 
+                               step="0.01" placeholder="0.00">
+                        <span class="input-group-text">BRAD</span>
+                    </div>
+                    <div class="form-text">
+                        Enter positive amount to add balance, negative to deduct balance.
+                        <br>New balance will be: <span id="new_balance">{{ '%.2f'|format(card.balance) }}</span> BRAD
+                    </div>
+                </div>
+
+                <div class="d-grid gap-2">
+                    <button type="submit" class="space-button">
+                        <i class="bi bi-check-circle"></i> Update Card
+                    </button>
+                    <a href="{{ url_for('cards.admin_cards') }}" class="space-button bg-secondary">
+                        <i class="bi bi-arrow-left"></i> Cancel
+                    </a>
+                </div>
+            </form>
+        </div>
+        
+        <div class="col-md-4">
+            <div class="card bg-dark border-info">
+                <div class="card-header bg-info text-dark">
+                    <h6 class="mb-0"><i class="bi bi-info-circle"></i> Card Information</h6>
+                </div>
+                <div class="card-body">
+                    <p><strong>User:</strong> 
+                        {% set user = card.get_user() %}
+                        {{ user.username if user else "Unknown" }}
+                    </p>
+                    <p><strong>Status:</strong> 
+                        <span class="badge {% if card.is_active %}bg-success{% else %}bg-danger{% endif %}">
+                            {{ "Active" if card.is_active else "Inactive" }}
+                        </span>
+                    </p>
+                    <p><strong>Created:</strong> {{ card.created_at[:10] }}</p>
+                    <p><strong>Balance:</strong> {{ "%.2f"|format(card.balance) }} BRAD</p>
+                </div>
+            </div>
+
+            <div class="card bg-dark border-warning mt-3">
+                <div class="card-header bg-warning text-dark">
+                    <h6 class="mb-0"><i class="bi bi-exclamation-triangle"></i> Warning</h6>
+                </div>
+                <div class="card-body">
+                    <small>
+                        Be careful when adjusting card balance. This action will be recorded in the transaction history.
+                        Negative adjustments will deduct money from the card, not from the user's bank account.
+                    </small>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const balanceChangeInput = document.getElementById('balance_change');
+    const newBalanceSpan = document.getElementById('new_balance');
+    const currentBalance = {{ card.balance }};
+    
+    balanceChangeInput.addEventListener('input', function() {
+        const change = parseFloat(this.value) || 0;
+        const newBalance = currentBalance + change;
+        newBalanceSpan.textContent = newBalance.toFixed(2);
+        
+        if (newBalance < 0) {
+            newBalanceSpan.style.color = 'red';
+        } else {
+            newBalanceSpan.style.color = 'white';
+        }
+    });
+});
+</script>
+{% endblock %}

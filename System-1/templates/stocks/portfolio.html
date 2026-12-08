@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+
+{% block content %}
+<style>
+.port-header {
+    background: linear-gradient(135deg, #08081e 0%, #0d1f4a 100%);
+    border: 1px solid #1a3a7a;
+    border-radius: 16px;
+    padding: 28px 32px;
+    margin-bottom: 20px;
+}
+.stat-card {
+    background: rgba(10,10,42,0.9);
+    border: 1px solid #1a3a7a;
+    border-radius: 12px;
+    padding: 18px;
+    text-align: center;
+}
+.stat-val { font-size: 1.6rem; font-weight: 700; font-family: monospace; }
+.stat-lbl { font-size: 0.72rem; color: #6060a0; letter-spacing: 1px; text-transform: uppercase; margin-top: 4px; }
+.price-up { color: #00d4aa; }
+.price-down { color: #ff4d6d; }
+.panel {
+    background: rgba(10,10,42,0.9);
+    border: 1px solid #1a3a7a;
+    border-radius: 14px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+.panel-title { font-size: 0.72rem; letter-spacing: 2px; text-transform: uppercase; color: #4a90e2; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 1px solid #1a3a7a; }
+.holding-row {
+    background: rgba(26,58,122,0.15);
+    border: 1px solid #1a3a7a;
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 10px;
+    transition: border-color 0.2s;
+    text-decoration: none;
+    display: block;
+    color: inherit;
+}
+.holding-row:hover { border-color: #4a90e2; color: inherit; }
+.symbol-badge {
+    background: linear-gradient(135deg, #1a3a7a, #0d2a5a);
+    border: 1px solid #4a90e2;
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 0.9rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: #4a90e2;
+}
+.order-row {
+    background: rgba(26,58,122,0.15);
+    border: 1px solid #1a3a7a;
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 8px;
+    font-family: sans-serif;
+    font-size: 0.85rem;
+}
+</style>
+
+<div class="port-header">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+        <div>
+            <div style="color:#4a90e2; font-size:0.72rem; letter-spacing:3px; text-transform:uppercase; margin-bottom:6px;">◈ MY INVESTMENTS</div>
+            <h2 style="color:#fff; margin:0; font-size:1.5rem;">Portfolio</h2>
+        </div>
+        <a href="{{ url_for('stocks.market') }}" class="space-button" style="font-size:0.85rem; padding:8px 18px;">
+            <i class="bi bi-graph-up"></i> Market
+        </a>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="stat-card">
+            <div class="stat-val" style="color:#4a90e2;">{{ "%.2f"|format(total_value) }}</div>
+            <div class="stat-lbl">Portfolio Value</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="stat-card">
+            <div class="stat-val" style="color:#8080b0;">{{ "%.2f"|format(total_invested) }}</div>
+            <div class="stat-lbl">Total Invested</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="stat-card">
+            <div class="stat-val {{ 'price-up' if total_pnl >= 0 else 'price-down' }}">
+                {{ "%+.2f"|format(total_pnl) }}
+            </div>
+            <div class="stat-lbl">Total P&amp;L</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="stat-card">
+            <div class="stat-val" style="color:#ffc107;">{{ portfolio_data|length }}</div>
+            <div class="stat-lbl">Holdings</div>
+        </div>
+    </div>
+</div>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% if messages %}
+{% for cat, msg in messages %}
+<div class="alert alert-{{ 'success' if cat == 'success' else 'danger' }} alert-dismissible fade show mb-3" role="alert" style="border-radius:10px; background:rgba(10,10,42,0.9); color:#e0e0ff;">
+    {{ msg }}
+    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert"></button>
+</div>
+{% endfor %}
+{% endif %}
+{% endwith %}
+
+<div class="panel">
+    <div class="panel-title">◈ Current Holdings</div>
+    {% if portfolio_data %}
+    {% for pd in portfolio_data %}
+    <a href="{{ url_for('stocks.company_detail', company_id=pd.company.id) }}" class="holding-row">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-3">
+                <span class="symbol-badge">{{ pd.company.symbol }}</span>
+                <div>
+                    <div style="color:#e0e0ff; font-weight:600;">{{ pd.company.name }}</div>
+                    <div style="color:#6060a0; font-size:0.78rem; font-family:sans-serif;">
+                        {{ "{:,}".format(pd.holding.shares) }} shares
+                        {% if pd.is_owner %}<span style="color:#4a90e2; margin-left:6px;">OWNER</span>{% endif %}
+                    </div>
+                </div>
+            </div>
+            <div class="text-end">
+                <div style="color:#fff; font-family:monospace; font-size:1.1rem; font-weight:700;">
+                    {{ "%.2f"|format(pd.current_value) }} BRAD
+                </div>
+                <div class="{{ 'price-up' if pd.pnl >= 0 else 'price-down' }}" style="font-size:0.82rem; font-family:sans-serif;">
+                    {{ "%+.2f"|format(pd.pnl) }} ({{ "%+.1f"|format(pd.pnl_pct) }}%)
+                </div>
+            </div>
+        </div>
+        <div class="row g-3 mt-1" style="font-family:sans-serif; font-size:0.78rem;">
+            <div class="col-4">
+                <span style="color:#6060a0;">Avg Buy</span><br>
+                <span style="color:#c0c0e0;">{{ "%.4f"|format(pd.holding.avg_buy_price) }}</span>
+            </div>
+            <div class="col-4">
+                <span style="color:#6060a0;">Current</span><br>
+                <span style="color:#c0c0e0;">{{ "%.4f"|format(pd.current_price) }}</span>
+            </div>
+            <div class="col-4">
+                <span style="color:#6060a0;">Invested</span><br>
+                <span style="color:#c0c0e0;">{{ "%.2f"|format(pd.invested) }}</span>
+            </div>
+        </div>
+    </a>
+    {% endfor %}
+    {% else %}
+    <div style="text-align:center; padding:40px; color:#6060a0; font-family:sans-serif;">
+        <div style="font-size:2.5rem; margin-bottom:12px;">📉</div>
+        No holdings yet. Head to the market to buy shares!<br>
+        <a href="{{ url_for('stocks.market') }}" class="space-button d-inline-block mt-3" style="font-size:0.85rem;">Browse Market</a>
+    </div>
+    {% endif %}
+</div>
+
+{% if my_orders %}
+<div class="panel">
+    <div class="panel-title">◈ My Open Sell Orders</div>
+    {% for od in my_orders %}
+    <div class="order-row d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <span style="color:#ffc107; font-weight:600;">{{ od.company.symbol if od.company else '?' }}</span>
+            <span style="color:#e0e0ff; margin-left:8px;">{{ "{:,}".format(od.order.shares) }} shares</span>
+            <span style="color:#6060a0; margin-left:8px;">@ {{ "%.4f"|format(od.order.price_per_share) }} BRAD</span>
+        </div>
+        <form method="POST" action="{{ url_for('stocks.cancel_order', order_id=od.order.id) }}">
+            <button type="submit" class="btn btn-sm" style="background:transparent; border:1px solid #ff4d6d; color:#ff4d6d; border-radius:6px;">
+                Cancel
+            </button>
+        </form>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+{% endblock %}

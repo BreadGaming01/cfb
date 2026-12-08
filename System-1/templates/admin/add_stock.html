@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="space-card p-4">
+            <h2 class="text-center mb-4" style="color: var(--space-accent);">Add New Stock</h2>
+            <form method="POST" class="space-form">
+                <div class="mb-3">
+                    <label for="symbol" class="form-label">Stock Symbol</label>
+                    <input type="text" class="form-control bg-dark text-light border-0" id="symbol" name="symbol" required>
+                </div>
+                <div class="mb-3">
+                    <label for="name" class="form-label">Company Name</label>
+                    <input type="text" class="form-control bg-dark text-light border-0" id="name" name="name" required>
+                </div>
+                <div class="mb-3">
+                    <label for="price" class="form-label">Initial Price (BRAD)</label>
+                    <input type="number" step="0.01" min="0.01" class="form-control bg-dark text-light border-0" id="price" name="price" required>
+                </div>
+                <div class="mb-3">
+                    <label for="total_shares" class="form-label">Total Shares</label>
+                    <input type="number" min="1" class="form-control bg-dark text-light border-0" id="total_shares" name="total_shares" required>
+                </div>
+                <div class="d-grid gap-2">
+                    <button type="submit" class="space-button">Add Stock</button>
+                    <a href="{{ url_for('stocks.admin_stocks') }}" class="space-button bg-secondary">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

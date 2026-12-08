@@ -1,0 +1,238 @@
+
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-card p-4">
+    <div class="text-center mb-4">
+        <h2 style="color: var(--space-accent);">⌨️ Fast Typer Challenge</h2>
+        <p class="lead">Type fast and accurately to earn more BRAD!</p>
+    </div>
+
+    <div class="row justify-content-center">
+        <div class="col-md-10">
+            <!-- Start Screen -->
+            <div id="startScreen" class="text-center">
+                <div class="card bg-dark border-warning">
+                    <div class="card-body">
+                        <i class="bi bi-keyboard text-warning" style="font-size: 4rem;"></i>
+                        <h3 class="mt-3">Ready to Type?</h3>
+                        <p class="text-muted">Type 5 sentences as fast and accurately as you can!</p>
+                        <button class="btn btn-warning btn-lg" onclick="startGame()">
+                            <i class="bi bi-play-circle"></i> Start Typing
+                        </button>
+                        <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary mt-2">
+                            <i class="bi bi-arrow-left"></i> Back
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Game Screen -->
+            <div id="gameScreen" style="display: none;">
+                <div class="card bg-dark border-primary">
+                    <div class="card-header bg-primary text-dark d-flex justify-content-between">
+                        <span>Sentence <span id="sentenceNum">1</span>/5</span>
+                        <span>WPM: <span id="wpm">0</span></span>
+                        <span>Accuracy: <span id="accuracy">100</span>%</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-4 p-3 bg-secondary rounded">
+                            <h5 id="targetText" class="text-light" style="letter-spacing: 1px;"></h5>
+                        </div>
+                        <textarea id="userInput" class="form-control form-control-lg bg-dark text-light" rows="3" placeholder="Start typing here..."></textarea>
+                        <div id="stats" class="mt-3 text-center">
+                            <span class="badge bg-info me-2">Time: <span id="time">0</span>s</span>
+                            <span class="badge bg-success">Correct: <span id="correct">0</span></span>
+                            <span class="badge bg-danger">Errors: <span id="errors">0</span></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Results Screen -->
+            <div id="resultsScreen" style="display: none;">
+                <div class="card bg-dark border-success">
+                    <div class="card-header bg-success text-dark">
+                        <h5 class="mb-0">Typing Complete!</h5>
+                    </div>
+                    <div class="card-body text-center">
+                        <i class="bi bi-trophy-fill text-warning" style="font-size: 4rem;"></i>
+                        <h3 class="mt-3">Your Performance</h3>
+                        <div class="row mt-4">
+                            <div class="col-4">
+                                <h4 class="text-warning" id="finalWpm">0</h4>
+                                <p>Words Per Minute</p>
+                            </div>
+                            <div class="col-4">
+                                <h4 class="text-success" id="finalAccuracy">0</h4>
+                                <p>Accuracy</p>
+                            </div>
+                            <div class="col-4">
+                                <h4 class="text-info" id="finalEarned">0</h4>
+                                <p>BRAD Earned</p>
+                            </div>
+                        </div>
+                        <div class="mt-4">
+                            <button class="btn btn-primary" onclick="startGame()">Play Again</button>
+                            <a href="{{ url_for('gamification.games_dashboard') }}" class="btn btn-secondary">Back to Games</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const sentences = [
+    "The quick brown fox jumps over the lazy dog near the riverbank.",
+    "Financial literacy is the key to building long-term wealth and security.",
+    "Successful investing requires patience, discipline, and a long-term perspective.",
+    "Compound interest is often called the eighth wonder of the world.",
+    "Diversification helps reduce risk while maximizing potential returns.",
+    "Emergency funds should cover three to six months of living expenses.",
+    "Budgeting is the foundation of personal financial management success.",
+    "Credit scores significantly impact your ability to borrow money affordably.",
+    "Retirement planning should begin as early as possible in your career.",
+    "Understanding taxes can help you make smarter financial decisions daily.",
+    "Index funds offer low-cost diversification for long-term investors everywhere.",
+    "Inflation erodes purchasing power over time if not properly managed.",
+    "Asset allocation is crucial for balancing risk and reward effectively.",
+    "Debt management strategies can help you become financially independent faster.",
+    "Financial goals should be specific, measurable, achievable, relevant, and timely.",
+    "Investing in yourself through education often yields the highest returns possible.",
+    "Market volatility is normal and should not derail long-term investment plans.",
+    "Passive income streams can provide financial security and freedom over time.",
+    "Understanding compound interest helps you grow wealth exponentially over years.",
+    "Financial independence requires consistent savings and smart investment choices daily."
+];
+
+let currentSentence = 0;
+let selectedSentences = [];
+let startTime = 0;
+let totalErrors = 0;
+let totalChars = 0;
+let totalTime = 0;
+let timerInterval;
+
+function startGame() {
+    currentSentence = 0;
+    totalErrors = 0;
+    totalChars = 0;
+    totalTime = 0;
+    
+    // Randomly select 5 sentences
+    selectedSentences = [];
+    const shuffled = sentences.sort(() => Math.random() - 0.5);
+    selectedSentences = shuffled.slice(0, 5);
+    
+    document.getElementById('startScreen').style.display = 'none';
+    document.getElementById('resultsScreen').style.display = 'none';
+    document.getElementById('gameScreen').style.display = 'block';
+    
+    nextSentence();
+}
+
+function nextSentence() {
+    if (currentSentence >= selectedSentences.length) {
+        endGame();
+        return;
+    }
+    
+    document.getElementById('sentenceNum').textContent = currentSentence + 1;
+    document.getElementById('targetText').textContent = selectedSentences[currentSentence];
+    document.getElementById('userInput').value = '';
+    document.getElementById('userInput').disabled = false;
+    document.getElementById('userInput').focus();
+    
+    document.getElementById('correct').textContent = 0;
+    document.getElementById('errors').textContent = 0;
+    document.getElementById('time').textContent = 0;
+    
+    startTime = Date.now();
+    startTimer();
+}
+
+function startTimer() {
+    clearInterval(timerInterval);
+    timerInterval = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - startTime) / 1000);
+        document.getElementById('time').textContent = elapsed;
+    }, 100);
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    const input = document.getElementById('userInput');
+    if (input) {
+        input.addEventListener('input', function() {
+            const target = selectedSentences[currentSentence];
+            const typed = this.value;
+            
+            let correct = 0;
+            let errors = 0;
+            
+            for (let i = 0; i < typed.length; i++) {
+                if (i < target.length && typed[i] === target[i]) {
+                    correct++;
+                } else {
+                    errors++;
+                }
+            }
+            
+            document.getElementById('correct').textContent = correct;
+            document.getElementById('errors').textContent = errors;
+            
+            const elapsedMinutes = (Date.now() - startTime) / 60000;
+            const words = typed.trim().split(/\s+/).length;
+            const wpm = Math.round(words / Math.max(elapsedMinutes, 0.01));
+            document.getElementById('wpm').textContent = wpm;
+            
+            const accuracy = typed.length > 0 ? Math.round((correct / typed.length) * 100) : 100;
+            document.getElementById('accuracy').textContent = accuracy;
+            
+            // Check if completed
+            if (typed === target) {
+                clearInterval(timerInterval);
+                this.disabled = true;
+                
+                const elapsed = (Date.now() - startTime) / 1000;
+                totalTime += elapsed;
+                totalChars += target.length;
+                totalErrors += errors;
+                
+                setTimeout(() => {
+                    currentSentence++;
+                    nextSentence();
+                }, 1000);
+            }
+        });
+    }
+});
+
+function endGame() {
+    clearInterval(timerInterval);
+    document.getElementById('gameScreen').style.display = 'none';
+    document.getElementById('resultsScreen').style.display = 'block';
+    
+    const avgWpm = Math.round((totalChars / 5) / (totalTime / 60));
+    const accuracy = Math.round(((totalChars - totalErrors) / totalChars) * 100);
+    const earned = Math.round((avgWpm * accuracy) / 10);
+    
+    document.getElementById('finalWpm').textContent = avgWpm;
+    document.getElementById('finalAccuracy').textContent = accuracy + '%';
+    document.getElementById('finalEarned').textContent = earned + ' BRAD';
+    
+    // Award BRAD
+    if (earned > 0) {
+        const formData = new FormData();
+        formData.append('wpm', avgWpm);
+        formData.append('accuracy', accuracy);
+        
+        fetch('/games/fast-typer/complete', {
+            method: 'POST',
+            body: formData
+        });
+    }
+}
+</script>
+{% endblock %}

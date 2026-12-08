@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-6">
+        <div class="space-card p-4">
+            <h3 class="mb-3" style="color: var(--space-accent);">Account Balance</h3>
+            <div class="d-flex align-items-center">
+                <i class="bi bi-currency-exchange me-2" style="font-size: 2rem; color: var(--space-accent);"></i>
+                <h2 class="mb-0">{{ "%.2f"|format(current_user.balance) }} BRAD</h2>
+            </div>
+            <div class="progress mt-3" style="height: 10px;">
+                <div class="progress-bar bg-info" role="progressbar" style="width: 100%" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100"></div>
+            </div>
+            <div class="d-grid gap-2 mt-3">
+                <a href="{{ url_for('banking.transfer') }}" class="space-button">
+                    <i class="bi bi-arrow-left-right"></i> Transfer BRAD
+                </a>
+                <!-- Direct link with correct URL format -->
+                <a href="/banking/transfer" class="space-button mt-2">
+                    <i class="bi bi-arrow-left-right"></i> Transfer BRAD (Direct)
+                </a>
+                <a href="{{ url_for('banking.passbook') }}" class="space-button">
+                    <i class="bi bi-journal-text"></i> View Passbook
+                </a>
+                <!-- Direct link with correct URL format -->
+                <a href="/banking/passbook" class="space-button mt-2">
+                    <i class="bi bi-journal-text"></i> View Passbook (Direct)
+                </a>
+                <a href="{{ url_for('auth.logout') }}" class="space-button mt-2" style="background: linear-gradient(45deg, #d9534f, #c9302c);">
+                    <i class="bi bi-box-arrow-right"></i> Logout
+                </a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="space-card p-4">
+            <h3 class="mb-3" style="color: var(--space-accent);">Account Details</h3>
+            <div class="d-flex align-items-center mb-3">
+                <i class="bi bi-person-badge me-2" style="font-size: 2rem; color: var(--space-accent);"></i>
+                <div>
+                    <h4 class="mb-0">{{ current_user.username }}</h4>
+                    <small class="text-muted">{{ current_user.email }}</small>
+                    <p class="mb-0 mt-2">Account Number: {{ current_user.account_number }}</p>
+                    <a href="{{ url_for('auth.profile') }}" class="btn btn-sm btn-outline-light mt-2">
+                        <i class="bi bi-pencil-square"></i> Edit Profile
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="space-card p-4">
+            <h3 class="mb-3" style="color: var(--space-accent);"><i class="bi bi-bell"></i> Recent Notices</h3>
+            {% set recent_notices = current_user.get_recent_notices() %}
+            {% if recent_notices %}
+                <div class="row">
+                    {% for notice in recent_notices[:3] %}
+                    <div class="col-md-4 mb-3">
+                        <div class="card bg-dark border-{% if notice.is_read %}secondary{% else %}warning{% endif %}">
+                            <div class="card-body">
+                                {% if not notice.is_read %}
+                                    <span class="badge bg-warning text-dark mb-2">NEW</span>
+                                {% endif %}
+                                <h6 class="card-title">{{ notice.title }}</h6>
+                                <p class="card-text small">{{ notice.content[:100] }}{% if notice.content|length > 100 %}...{% endif %}</p>
+                                <small class="text-muted">{{ notice.get_creation_time_ist() }}</small>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                <div class="text-center mt-3">
+                    <a href="{{ url_for('notices.user_notices') }}" class="space-button">
+                        <i class="bi bi-bell"></i> View All Notices
+                    </a>
+                </div>
+            {% else %}
+                <div class="text-center py-3">
+                    <i class="bi bi-bell-slash" style="font-size: 2rem; color: var(--space-accent);"></i>
+                    <p class="mb-0 mt-2">No notices from administration</p>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Loan Section -->
+    <div class="col-md-6">
+        <div class="space-card p-4">
+            <h5 style="color: var(--space-accent);">
+                <i class="bi bi-currency-dollar"></i> Loans & Credit
+            </h5>
+            <div class="row g-3">
+                <div class="col-6">
+                    <a href="{{ url_for('loans.loans_list') }}" class="btn btn-outline-primary w-100">
+                        <i class="bi bi-bank"></i><br>
+                        <small>View Loans</small>
+                    </a>
+                </div>
+                <div class="col-6">
+                    <a href="{{ url_for('loans.loans_list') }}" class="btn btn-outline-success w-100">
+                        <i class="bi bi-plus-circle"></i><br>
+                        <small>Apply for Loan</small>
+                    </a>
+                </div>
+                <div class="col-12">
+                    <a href="{{ url_for('loans.loans_list') }}" class="btn btn-outline-info w-100">
+                        <i class="bi bi-graph-up-arrow"></i> Loan Center
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Voucher Section -->
+    <div class="col-md-6">
+        <div class="space-card p-4">
+            <h5 style="color: var(--space-accent);">
+                <i class="bi bi-gift"></i> Gift Vouchers
+            </h5>
+            <div class="row g-3">
+                <div class="col-6">
+                    <a href="{{ url_for('vouchers.user_create_voucher') }}" class="btn btn-outline-warning w-100">
+                        <i class="bi bi-plus-circle"></i><br>
+                        <small>Create Voucher</small>
+                    </a>
+                </div>
+                <div class="col-6">
+                    <a href="{{ url_for('vouchers.my_vouchers') }}" class="btn btn-outline-info w-100">
+                        <i class="bi bi-wallet2"></i><br>
+                        <small>My Vouchers</small>
+                    </a>
+                </div>
+                <div class="col-12">
+                    <a href="{{ url_for('vouchers.redeem_voucher') }}" class="btn btn-outline-success w-100">
+                        <i class="bi bi-ticket-perforated"></i> Redeem Voucher Code
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

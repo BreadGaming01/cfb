@@ -1,0 +1,305 @@
+{% extends 'base.html' %}
+
+{% block title %}Transfer Funds{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="row">
+        <!-- Transfer by Account Number -->
+        <div class="col-md-6 mb-4">
+            <div class="card space-card">
+                <div class="card-header">
+                    <h3>Transfer by Account Number</h3>
+                </div>
+                <div class="card-body">
+                    <form method="POST" action="{{ url_for('banking.transfer_by_account') }}">
+                        <div class="mb-3">
+                            <label for="recipient_account" class="form-label">Recipient Account Number</label>
+                            <input type="text" class="form-control" id="recipient_account" name="recipient_account" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="amount1" class="form-label">Amount (BRAD)</label>
+                            <input type="number" step="0.01" class="form-control" id="amount1" name="amount" required>
+                        </div>
+                        <button type="submit" class="btn btn-primary space-button">Transfer</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Transfer by Username -->
+        <div class="col-md-6 mb-4">
+            <div class="card space-card">
+                <div class="card-header">
+                    <h3>Transfer by Username</h3>
+                </div>
+                <div class="card-body">
+                    <form method="POST" action="{{ url_for('banking.transfer_by_username') }}">
+                        <div class="mb-3">
+                            <label for="recipient_username" class="form-label">Recipient Username</label>
+                            <input type="text" class="form-control" id="recipient_username" name="recipient_username" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="amount2" class="form-label">Amount (BRAD)</label>
+                            <input type="number" step="0.01" class="form-control" id="amount2" name="amount" required>
+                        </div>
+                        <button type="submit" class="btn btn-primary space-button">Transfer</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Transfer by QR Code -->
+        <div class="col-md-6 mb-4">
+            <div class="card space-card">
+                <div class="card-header">
+                    <h3>Transfer by QR Code</h3>
+                </div>
+                <div class="card-body">
+                    <form method="POST" action="{{ url_for('banking.transfer_by_qr') }}" id="qrTransferForm">
+                        <div class="mb-4">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <label for="qr_data" class="form-label">Scan QR Code or Enter QR Data</label>
+                                <button type="button" class="btn btn-sm space-button" id="toggleCamera">
+                                    <i class="bi bi-camera"></i> Open Scanner
+                                </button>
+                            </div>
+                            <div class="input-group mb-2">
+                                <input type="text" class="form-control" id="qr_data" name="qr_data" placeholder="CFB-PAY:..." required>
+                                <button class="btn btn-outline-secondary" type="button" id="pasteQRCode">
+                                    <i class="bi bi-clipboard"></i>
+                                </button>
+                            </div>
+                            <small class="text-muted">Click the camera button to scan a QR code with your device's camera</small>
+                        </div>
+                        
+                        <!-- QR Scanner Container -->
+                        <div class="mb-3 d-none" id="qrScannerContainer">
+                            <div class="alert alert-info">
+                                <small>Position the QR code within the camera view</small>
+                            </div>
+                            <div class="position-relative mb-3" style="height: 300px;">
+                                <video id="qrVideo" style="width: 100%; height: 100%; object-fit: cover; border-radius: 10px;" muted playsinline></video>
+                                <canvas id="qrCanvas" class="position-absolute top-0 start-0" style="width: 100%; height: 100%; display: none;"></canvas>
+                                <div class="position-absolute top-50 start-50 translate-middle" style="border: 2px solid #4a90e2; width: 200px; height: 200px; border-radius: 10px;"></div>
+                            </div>
+                            <div class="text-center">
+                                <button type="button" class="btn btn-danger" id="closeScanner">
+                                    <i class="bi bi-x-circle"></i> Close Scanner
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- QR Scan Result Container -->
+                        <div class="mb-3 d-none" id="scanResultContainer">
+                            <div class="alert alert-success">
+                                <p class="mb-0"><strong>QR Code Detected!</strong></p>
+                                <p class="mb-0" id="scannedContent"></p>
+                            </div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="amount3" class="form-label">Amount (BRAD)</label>
+                            <input type="number" step="0.01" class="form-control" id="amount3" name="amount" required>
+                        </div>
+                        <button type="submit" class="btn btn-primary space-button">Transfer</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Your QR Code for Receiving Payments -->
+        <div class="col-md-6 mb-4">
+            <div class="card space-card">
+                <div class="card-header">
+                    <h3>Your Payment QR Code</h3>
+                </div>
+                <div class="card-body text-center">
+                    <p>Other users can scan this QR code to send you money</p>
+                    <img src="{{ qr_code }}" alt="Payment QR Code" class="img-fluid" style="max-width: 200px;">
+                    <p class="mt-2">Account: {{ current_user.account_number }}</p>
+                    <p>Username: {{ current_user.username }}</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // Elements
+    const toggleCameraBtn = document.getElementById('toggleCamera');
+    const closeScannerBtn = document.getElementById('closeScanner');
+    const pasteQRCodeBtn = document.getElementById('pasteQRCode');
+    const qrScannerContainer = document.getElementById('qrScannerContainer');
+    const scanResultContainer = document.getElementById('scanResultContainer');
+    const scannedContent = document.getElementById('scannedContent');
+    const qrDataInput = document.getElementById('qr_data');
+    const video = document.getElementById('qrVideo');
+    const canvas = document.getElementById('qrCanvas');
+    
+    let canvasContext = canvas.getContext('2d');
+    let scanning = false;
+    let stream = null;
+    
+    // Video constraints
+    const constraints = {
+        video: {
+            facingMode: 'environment',
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+        }
+    };
+    
+    // Toggle camera
+    toggleCameraBtn.addEventListener('click', function() {
+        if (scanning) {
+            stopScanner();
+        } else {
+            startScanner();
+        }
+    });
+    
+    // Close scanner
+    closeScannerBtn.addEventListener('click', function() {
+        stopScanner();
+    });
+    
+    // Paste QR Code from clipboard
+    pasteQRCodeBtn.addEventListener('click', function() {
+        navigator.clipboard.readText()
+            .then(text => {
+                if (text && text.startsWith('CFB-PAY:')) {
+                    qrDataInput.value = text;
+                    processQRData(text);
+                } else {
+                    alert('The clipboard does not contain a valid Chaddi Fun Bank payment QR code. Valid codes start with CFB-PAY:');
+                }
+            })
+            .catch(err => {
+                console.error('Failed to read clipboard contents: ', err);
+                alert('Could not access clipboard. Please check your browser permissions.');
+            });
+    });
+    
+    // Start scanner
+    function startScanner() {
+        qrScannerContainer.classList.remove('d-none');
+        toggleCameraBtn.innerHTML = '<i class="bi bi-camera"></i> Close Scanner';
+        scanning = true;
+        
+        // Check if browser supports getUserMedia
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+            navigator.mediaDevices.getUserMedia(constraints)
+                .then(function(mediaStream) {
+                    stream = mediaStream;
+                    video.srcObject = mediaStream;
+                    video.setAttribute("playsinline", true);
+                    video.play();
+                    requestAnimationFrame(tick);
+                })
+                .catch(function(error) {
+                    console.error('Error accessing camera:', error);
+                    alert('Could not access the camera. Please make sure you have granted camera permissions or try using a different browser.');
+                    stopScanner();
+                });
+        } else {
+            alert('Sorry, your browser does not support accessing the camera. Please try using a different browser.');
+            stopScanner();
+        }
+    }
+    
+    // Stop scanner
+    function stopScanner() {
+        qrScannerContainer.classList.add('d-none');
+        toggleCameraBtn.innerHTML = '<i class="bi bi-camera"></i> Open Scanner';
+        scanning = false;
+        
+        if (stream) {
+            stream.getTracks().forEach(function(track) {
+                track.stop();
+            });
+            stream = null;
+        }
+    }
+    
+    // Process each video frame
+    function tick() {
+        if (!scanning) return;
+        
+        if (video.readyState === video.HAVE_ENOUGH_DATA) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            canvasContext.drawImage(video, 0, 0, canvas.width, canvas.height);
+            
+            // Get image data for QR code scanning
+            const imageData = canvasContext.getImageData(0, 0, canvas.width, canvas.height);
+            const code = jsQR(imageData.data, imageData.width, imageData.height, {
+                inversionAttempts: "dontInvert",
+            });
+            
+            // If QR code found
+            if (code && code.data.startsWith('CFB-PAY:')) {
+                // Stop scanner and process the QR data
+                stopScanner();
+                processQRData(code.data);
+                return;
+            }
+        }
+        
+        // Continue scanning
+        requestAnimationFrame(tick);
+    }
+    
+    // Process QR code data (used for both scanned and pasted QR codes)
+    function processQRData(qrData) {
+        if (!qrData || !qrData.startsWith('CFB-PAY:')) return;
+        
+        // Fill input with QR code data
+        qrDataInput.value = qrData;
+        
+        // Show result container
+        scanResultContainer.classList.remove('d-none');
+        
+        // Parse QR data for helpful information
+        try {
+            const parts = qrData.split(':');
+            if (parts.length >= 4) {
+                const recipientId = parts[1];
+                const suggestedAmount = parseFloat(parts[2]);
+                const description = parts[3] || "";
+                
+                // Create user-friendly display message
+                let displayMessage = `Recipient ID: ${recipientId}`;
+                
+                if (description) {
+                    displayMessage += `, Description: ${description}`;
+                }
+                
+                // Update the scanned content display
+                scannedContent.textContent = displayMessage;
+                
+                // If there's a valid amount in the QR code, use it
+                if (suggestedAmount > 0) {
+                    document.getElementById('amount3').value = suggestedAmount;
+                    displayMessage += `, Amount: ${suggestedAmount} BRAD`;
+                }
+                
+                // Show success notification with confetti
+                if (suggestedAmount > 0) {
+                    // Add a small animation to the form
+                    const form = document.getElementById('qrTransferForm');
+                    form.classList.add('animate__animated', 'animate__pulse');
+                    setTimeout(() => {
+                        form.classList.remove('animate__animated', 'animate__pulse');
+                    }, 1000);
+                }
+            }
+        } catch (e) {
+            console.error('Error parsing QR data:', e);
+            scannedContent.textContent = 'Valid QR code detected, but could not parse all details.';
+        }
+    }
+});
+</script>
+{% endblock %}
