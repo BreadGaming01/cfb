@@ -91,6 +91,19 @@ The transfer page supports two camera paths:
 If you need live video scanning from another device, serve the app over HTTPS with a
 reverse proxy (or a self-signed certificate) and open the HTTPS URL on that device.
 
+## Passbook
+
+The passbook page is a print-friendly statement of account with the customer photo,
+account details, opening/closing balances, total credits and debits, and separate
+debit/credit columns. It supports:
+
+- Optional `From` and `To` date filters.
+- A generated A4 PDF via **Download PDF**.
+- Browser printing via **Print Passbook**.
+
+The PDF uses a clean passbook layout rather than the old dark "quantum" design. Long
+statements continue across pages with the table header and page footer repeated.
+
 ## First login
 
 On first start the application creates an administrator. If `ADMIN_PASSWORD` is not

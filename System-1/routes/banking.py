@@ -5,6 +5,9 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+from datetime import datetime
+
+import pytz
 
 from flask import (Blueprint, after_this_request, flash, jsonify, redirect,
                    render_template, request, send_file, url_for)
@@ -12,6 +15,7 @@ from flask_login import current_user, login_required
 
 from models import User, _append_transaction
 from utils.db import db
+from utils.passbook import filter_transactions, parse_date, period_label, summarize
 from utils.pdf_generator import generate_passbook_pdf
 from utils.qr_generator import generate_payment_qr
 from utils.security import admin_required, audit, rate_limit
@@ -204,7 +208,26 @@ def transfer_by_qr():
 @banking_bp.route("/passbook")
 @login_required
 def passbook():
-    return render_template("banking/passbook.html", transactions=current_user.get_passbook())
+    start_raw = (request.args.get("start") or "").strip()
+    end_raw = (request.args.get("end") or "").strip()
+    start = parse_date(start_raw)
+    end = parse_date(end_raw)
+    if start and end and start > end:
+        flash("Start date must be on or before the end date.", "error")
+        start = end = None
+        start_raw = end_raw = ""
+
+    transactions = filter_transactions(current_user.get_passbook(), start, end)
+    summary = summarize(transactions, current_user.balance)
+    return render_template(
+        "banking/passbook.html",
+        transactions=summary["transactions"],
+        summary=summary,
+        period=period_label(summary["transactions"], start, end),
+        start=start_raw,
+        end=end_raw,
+        generated_at=datetime.now(pytz.timezone("Asia/Kolkata")),
+    )
 
 
 @banking_bp.route("/download_passbook")
@@ -212,11 +235,22 @@ def passbook():
 def download_passbook():
     tmp_path = None
     try:
-        transactions = current_user.get_passbook()
+        start = parse_date((request.args.get("start") or "").strip())
+        end = parse_date((request.args.get("end") or "").strip())
+        if start and end and start > end:
+            start = end = None
+        transactions = filter_transactions(current_user.get_passbook(), start, end)
+        summary = summarize(transactions, current_user.balance)
+        ordered = summary["transactions"]
         handle = tempfile.NamedTemporaryFile(prefix="passbook_", suffix=".pdf", delete=False)
         tmp_path = handle.name
         handle.close()
-        generate_passbook_pdf(current_user, transactions, tmp_path)
+        generate_passbook_pdf(
+            current_user,
+            ordered,
+            tmp_path,
+            statement_period=period_label(ordered, start, end),
+        )
         if not os.path.exists(tmp_path) or os.path.getsize(tmp_path) < 10:
             raise ValueError("Generated PDF is empty")
 

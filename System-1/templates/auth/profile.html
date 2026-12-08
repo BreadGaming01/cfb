@@ -11,7 +11,7 @@
                     <div class="col-md-4 text-center mb-4">
                         <div class="mb-3">
                             {% if current_user.profile_photo %}
-                            <img src="{{ current_user.profile_photo }}" class="img-fluid rounded-circle mb-3" style="max-width: 200px; max-height: 200px; object-fit: cover;">
+                            <img src="{{ url_for('static', filename=current_user.profile_photo) }}" class="img-fluid rounded-circle mb-3" style="max-width: 200px; max-height: 200px; object-fit: cover;" alt="Profile photo">
                             {% else %}
                             <div class="bg-dark text-white rounded-circle d-flex align-items-center justify-content-center mx-auto mb-3" style="width: 200px; height: 200px; font-size: 6rem;">
                                 <i class="bi bi-person"></i>

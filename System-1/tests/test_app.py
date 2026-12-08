@@ -574,3 +574,43 @@ def test_qr_transfer_moves_money_atomically(client, make_user):
     assert response.status_code == 302
     assert User.get_by_id(sender.id).balance == pytest.approx(74.50)
     assert User.get_by_id(recipient.id).balance == pytest.approx(25.50)
+
+
+def test_passbook_page_renders_realistic_statement(client, make_user):
+    user = make_user("passbookuser", balance=100)
+    user.update_balance(-25, "Coffee at Central Cafe")
+    login(client, "passbookuser@example.com")
+
+    response = client.get("/banking/passbook")
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert "CHADDI FUN BANK" in body
+    assert "PASSBOOK" in body
+    assert "Opening Balance" in body
+    assert "Coffee at Central Cafe" in body
+    assert "Print Passbook" in body
+    assert "Quantum" not in body
+
+
+def test_passbook_date_filter_and_pdf_download(client, make_user):
+    user = make_user("passbookdates", balance=100)
+    user.update_balance(50, "Recent credit")
+    login(client, "passbookdates@example.com")
+
+    empty = client.get("/banking/passbook?start=2099-01-01&end=2099-12-31")
+    assert empty.status_code == 200
+    assert "No transactions recorded for this period." in empty.get_data(as_text=True)
+
+    invalid = client.get("/banking/passbook?start=2099-12-31&end=2099-01-01")
+    assert invalid.status_code == 200
+    assert "Start date must be on or before the end date." in invalid.get_data(as_text=True)
+
+    pdf = client.get("/banking/download_passbook")
+    assert pdf.status_code == 200
+    assert pdf.mimetype == "application/pdf"
+    assert pdf.data.startswith(b"%PDF-")
+    assert len(pdf.data) > 1000
+
+    filtered_pdf = client.get("/banking/download_passbook?start=2099-01-01&end=2099-12-31")
+    assert filtered_pdf.status_code == 200
+    assert filtered_pdf.data.startswith(b"%PDF-")

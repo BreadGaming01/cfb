@@ -7,7 +7,7 @@ import os
 import secrets
 import sys
 import threading
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 from flask_login import LoginManager, current_user, login_required
@@ -138,6 +138,20 @@ def create_app(config: dict | None = None) -> Flask:
 
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
     app.config["GET_BASE_URL"] = get_base_url
+
+    @app.template_filter("money")
+    def _money_filter(value):
+        try:
+            return f"{float(value or 0):,.2f}"
+        except (TypeError, ValueError):
+            return "0.00"
+
+    @app.template_filter("date_display")
+    def _date_display_filter(value):
+        try:
+            return datetime.strptime(str(value)[:10], "%Y-%m-%d").strftime("%d %b %Y")
+        except (TypeError, ValueError):
+            return str(value or "")
 
     login_manager = LoginManager()
     login_manager.init_app(app)
