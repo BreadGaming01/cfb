@@ -5,7 +5,7 @@ Usage:
     python run.py
 
 Environment variables:
-    HOST (default 0.0.0.0), PORT (default 12000), FLASK_DEBUG (0/1),
+    HOST (default 0.0.0.0), PORT (default 5000), FLASK_DEBUG (0/1),
     DEV_SERVER (1 to use Flask's development server instead of waitress).
 """
 
@@ -50,7 +50,7 @@ def main() -> int:
 
     host = os.environ.get("HOST", "0.0.0.0")
     try:
-        port = int(os.environ.get("PORT", "12000"))
+        port = int(os.environ.get("PORT", "5000"))
     except ValueError:
         print("PORT must be an integer", file=sys.stderr)
         return 1
