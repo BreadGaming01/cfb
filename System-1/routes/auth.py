@@ -49,7 +49,7 @@ def login():
                 flash("This account is frozen. Contact an administrator.", "error")
                 return render_template("auth/login.html", next=next_url)
             session.clear()
-            login_user(user, remember=False)
+            login_user(user, remember=True)
             session.permanent = True
             audit("login_success", target=user.id)
             flash("Successfully logged in!", "success")
@@ -192,7 +192,18 @@ def logout():
     logout_user()
     session.clear()
     flash("Successfully logged out!", "success")
-    return redirect(url_for("auth.login"))
+    response = redirect(url_for("auth.login"))
+    # session.clear() removes Flask-Login's pending "clear remember" marker,
+    # so expire the remember cookie explicitly.
+    response.delete_cookie(
+        current_app.config.get("REMEMBER_COOKIE_NAME", "cfb_remember"),
+        path=current_app.config.get("REMEMBER_COOKIE_PATH", "/"),
+        domain=current_app.config.get("REMEMBER_COOKIE_DOMAIN"),
+        secure=current_app.config.get("REMEMBER_COOKIE_SECURE", False),
+        httponly=current_app.config.get("REMEMBER_COOKIE_HTTPONLY", True),
+        samesite=current_app.config.get("REMEMBER_COOKIE_SAMESITE"),
+    )
+    return response
 
 
 @auth_bp.route("/forgot-password", methods=["GET", "POST"])

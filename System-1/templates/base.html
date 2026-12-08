@@ -10,8 +10,8 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css">
     <!-- Add canvas-confetti library -->
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.5.1/dist/confetti.browser.min.js"></script>
-    <!-- Add jsQR library for QR scanning -->
-    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+    <!-- jsQR is served locally so QR scanning works on a LAN without internet access -->
+    <script src="{{ url_for('static', filename='vendor/jsQR.min.js') }}"></script>
     <style>
         :root {
             --space-bg: #0a0a2a;

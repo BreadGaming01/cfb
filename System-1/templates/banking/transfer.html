@@ -66,11 +66,20 @@
                             </div>
                             <div class="input-group mb-2">
                                 <input type="text" class="form-control" id="qr_data" name="qr_data" placeholder="CFB-PAY:..." required>
-                                <button class="btn btn-outline-secondary" type="button" id="pasteQRCode">
+                                <button class="btn btn-outline-secondary" type="button" id="pasteQRCode" title="Paste QR data">
                                     <i class="bi bi-clipboard"></i>
                                 </button>
                             </div>
-                            <small class="text-muted">Click the camera button to scan a QR code with your device's camera</small>
+                            <div class="d-flex flex-wrap gap-2 mt-2">
+                                <button class="btn btn-sm btn-outline-info" type="button" id="photoScanner">
+                                    <i class="bi bi-camera-fill"></i> Take Photo / Upload QR
+                                </button>
+                                <input type="file" id="qrImageInput" accept="image/*" capture="environment" class="d-none">
+                            </div>
+                            <small class="text-muted d-block mt-2">
+                                Live scanning works on HTTPS or localhost. On a plain HTTP LAN address,
+                                use <strong>Take Photo / Upload QR</strong> so your phone opens its camera.
+                            </small>
                         </div>
                         
                         <!-- QR Scanner Container -->
@@ -131,6 +140,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const toggleCameraBtn = document.getElementById('toggleCamera');
     const closeScannerBtn = document.getElementById('closeScanner');
     const pasteQRCodeBtn = document.getElementById('pasteQRCode');
+    const photoScannerBtn = document.getElementById('photoScanner');
+    const qrImageInput = document.getElementById('qrImageInput');
     const qrScannerContainer = document.getElementById('qrScannerContainer');
     const scanResultContainer = document.getElementById('scanResultContainer');
     const scannedContent = document.getElementById('scannedContent');
@@ -141,11 +152,16 @@ document.addEventListener('DOMContentLoaded', function() {
     let canvasContext = canvas.getContext('2d');
     let scanning = false;
     let stream = null;
+
+    if (!window.isSecureContext) {
+        toggleCameraBtn.innerHTML = '<i class="bi bi-camera"></i> Take Photo';
+        toggleCameraBtn.title = 'Live scanning needs HTTPS; this opens your camera/photo picker';
+    }
     
     // Video constraints
     const constraints = {
         video: {
-            facingMode: 'environment',
+            facingMode: { ideal: 'environment' },
             width: { ideal: 1280 },
             height: { ideal: 720 }
         }
@@ -182,33 +198,57 @@ document.addEventListener('DOMContentLoaded', function() {
             });
     });
     
+    // Take a photo or choose an image, then decode the QR code locally.
+    photoScannerBtn.addEventListener('click', function() {
+        qrImageInput.click();
+    });
+
+    qrImageInput.addEventListener('change', function(event) {
+        const file = event.target.files && event.target.files[0];
+        if (file) {
+            scanQRImage(file);
+        }
+    });
+
     // Start scanner
     function startScanner() {
+        if (!window.isSecureContext) {
+            // Keep the click inside the user gesture so mobile browsers open the camera.
+            qrImageInput.click();
+            return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            qrImageInput.click();
+            return;
+        }
+
         qrScannerContainer.classList.remove('d-none');
         toggleCameraBtn.innerHTML = '<i class="bi bi-camera"></i> Close Scanner';
         scanning = true;
-        
-        // Check if browser supports getUserMedia
-        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-            navigator.mediaDevices.getUserMedia(constraints)
-                .then(function(mediaStream) {
-                    stream = mediaStream;
-                    video.srcObject = mediaStream;
-                    video.setAttribute("playsinline", true);
-                    video.play();
-                    requestAnimationFrame(tick);
-                })
-                .catch(function(error) {
-                    console.error('Error accessing camera:', error);
-                    alert('Could not access the camera. Please make sure you have granted camera permissions or try using a different browser.');
-                    stopScanner();
-                });
-        } else {
-            alert('Sorry, your browser does not support accessing the camera. Please try using a different browser.');
-            stopScanner();
-        }
+
+        navigator.mediaDevices.getUserMedia(constraints)
+            .then(function(mediaStream) {
+                stream = mediaStream;
+                video.srcObject = mediaStream;
+                video.setAttribute("playsinline", true);
+                video.play();
+                requestAnimationFrame(tick);
+            })
+            .catch(function(error) {
+                console.error('Error accessing camera:', error);
+                let message = 'Could not access the camera.';
+                if (error && error.name === 'NotAllowedError') {
+                    message = 'Camera permission was denied. Allow camera access in the browser settings.';
+                } else if (error && error.name === 'NotFoundError') {
+                    message = 'No camera was found on this device.';
+                } else if (error && error.name === 'NotReadableError') {
+                    message = 'The camera is already in use by another app.';
+                }
+                stopScanner();
+                alert(message + ' Use Take Photo / Upload QR instead.');
+            });
     }
-    
+
     // Stop scanner
     function stopScanner() {
         qrScannerContainer.classList.add('d-none');
@@ -221,6 +261,54 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             stream = null;
         }
+        video.srcObject = null;
+    }
+
+    function decodeCanvas(context, width, height) {
+        if (typeof jsQR !== 'function') {
+            return null;
+        }
+        const imageData = context.getImageData(0, 0, width, height);
+        return jsQR(imageData.data, imageData.width, imageData.height, {
+            inversionAttempts: 'dontInvert',
+        });
+    }
+
+    function scanQRImage(file) {
+        if (!file.type || !file.type.startsWith('image/')) {
+            alert('Please choose an image file.');
+            return;
+        }
+        const imageUrl = URL.createObjectURL(file);
+        const image = new Image();
+        image.onload = function() {
+            try {
+                canvas.width = image.naturalWidth;
+                canvas.height = image.naturalHeight;
+                const context = canvas.getContext('2d');
+                context.drawImage(image, 0, 0, canvas.width, canvas.height);
+                const code = decodeCanvas(context, canvas.width, canvas.height);
+                if (code && code.data.startsWith('CFB-PAY:')) {
+                    processQRData(code.data);
+                } else if (code) {
+                    alert('A QR code was found, but it is not a Chaddi Fun Bank payment code.');
+                } else {
+                    alert('No QR code was found in that photo. Move closer, keep the code flat, and try again.');
+                }
+            } catch (error) {
+                console.error('Could not read the QR image:', error);
+                alert('Could not read that image. Please try another photo.');
+            } finally {
+                URL.revokeObjectURL(imageUrl);
+                qrImageInput.value = '';
+            }
+        };
+        image.onerror = function() {
+            URL.revokeObjectURL(imageUrl);
+            qrImageInput.value = '';
+            alert('Could not open that image. Please try another photo.');
+        };
+        image.src = imageUrl;
     }
     
     // Process each video frame
@@ -233,10 +321,7 @@ document.addEventListener('DOMContentLoaded', function() {
             canvasContext.drawImage(video, 0, 0, canvas.width, canvas.height);
             
             // Get image data for QR code scanning
-            const imageData = canvasContext.getImageData(0, 0, canvas.width, canvas.height);
-            const code = jsQR(imageData.data, imageData.width, imageData.height, {
-                inversionAttempts: "dontInvert",
-            });
+            const code = decodeCanvas(canvasContext, canvas.width, canvas.height);
             
             // If QR code found
             if (code && code.data.startsWith('CFB-PAY:')) {

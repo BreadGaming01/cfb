@@ -89,16 +89,26 @@ def main() -> int:
     debug = os.environ.get("FLASK_DEBUG", "0") == "1"
     use_dev_server = debug or os.environ.get("DEV_SERVER", "0") == "1"
 
-    if not use_dev_server:
-        try:
-            from waitress import serve
-            serve(app, host=host, port=port, threads=int(os.environ.get("WEB_THREADS", "8")))
-            return 0
-        except ImportError:
-            logger.warning("waitress is not installed; falling back to Flask's server")
+    try:
+        if not use_dev_server:
+            try:
+                from waitress import serve
+                serve(app, host=host, port=port, threads=int(os.environ.get("WEB_THREADS", "8")))
+                return 0
+            except ImportError:
+                logger.warning("waitress is not installed; falling back to Flask's server")
 
-    app.run(host=host, port=port, debug=debug, threaded=True, use_reloader=False)
-    return 0
+        app.run(host=host, port=port, debug=debug, threaded=True, use_reloader=False)
+        return 0
+    except OSError as exc:
+        if getattr(exc, "errno", None) in (48, 98):
+            print(
+                f"\nPort {port} is already in use. Stop the other process or run "
+                f"PORT={port + 1} python run.py\n",
+                file=sys.stderr,
+            )
+            return 1
+        raise
 
 
 if __name__ == "__main__":

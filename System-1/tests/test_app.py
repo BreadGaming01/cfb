@@ -357,8 +357,7 @@ def test_card_validation_is_owner_only(client, make_user):
     response = client.get(f"/api/cards/validate/{card.card_number}")
     assert response.status_code == 403
 
-    with client.session_transaction() as sess:
-        sess.clear()
+    client.get("/auth/logout")
     login(client, "cardowner@example.com")
     response = client.get(f"/api/cards/validate/{card.card_number}")
     assert response.status_code == 200
@@ -445,8 +444,7 @@ def test_loan_application_and_approval(client, make_user):
     applications = LoanApplication.get_by_user(borrower.id)
     assert len(applications) == 1
 
-    with client.session_transaction() as sess:
-        sess.clear()
+    client.get("/auth/logout")
     login(client, "admin@bank.com", "TestAdminPass123")
     response = client.post(f"/admin/loans/approve/{applications[0].id}", data={
         "approved_amount": str(amount), "approved_rate": "2.0", "admin_notes": "ok",
@@ -499,3 +497,80 @@ def test_trivia_rewards_require_server_attempt(client, make_user):
         "token": attempt["token"], "answers": json.dumps(answers),
     })
     assert replay.status_code == 400
+
+
+def test_login_uses_long_lived_named_session_and_remember_cookies(client, make_user):
+    from datetime import timedelta
+
+    make_user("sessionuser", balance=0)
+    response = login(client, "sessionuser@example.com")
+    cookies = response.headers.getlist("Set-Cookie")
+    assert any(cookie.startswith("cfb_session=") for cookie in cookies)
+    assert any(cookie.startswith("cfb_remember=") for cookie in cookies)
+    assert client.application.config["PERMANENT_SESSION_LIFETIME"] >= timedelta(days=3650)
+    assert client.application.config["REMEMBER_COOKIE_DURATION"] >= timedelta(days=3650)
+    assert client.get("/dashboard").status_code == 200
+
+
+def test_transfer_page_has_camera_and_local_qr_decoder(client, make_user):
+    make_user("camerauser", balance=0)
+    login(client, "camerauser@example.com")
+    response = client.get("/banking/transfer")
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert 'id="qrImageInput"' in body
+    assert "Take Photo / Upload QR" in body
+    assert "/static/vendor/jsQR.min.js" in body
+
+
+def test_logout_clears_persistent_login(client, make_user):
+    make_user("logoutuser", balance=0)
+    login(client, "logoutuser@example.com")
+    assert client.get("/dashboard").status_code == 200
+    response = client.get("/auth/logout")
+    assert response.status_code == 302
+    assert any(
+        cookie.startswith("cfb_remember=") and "Expires=Thu, 01 Jan 1970" in cookie
+        for cookie in response.headers.getlist("Set-Cookie")
+    )
+    assert client.get("/dashboard").status_code == 302
+
+
+def test_payment_link_returns_to_payment_after_login(client, make_user):
+    from models import PaymentRequest
+
+    merchant = make_user("merchantpay")
+    payer = make_user("payerpay", balance=100)
+    payment = PaymentRequest.create(merchant.id, 25, "https://example.com/done", "sess-pay", "Shop")
+
+    response = client.get(f"/pay?q={payment.txn_code}")
+    assert response.status_code == 302
+    assert "/auth/login" in response.headers["Location"]
+    from urllib.parse import parse_qs, urlparse
+
+    location = urlparse(response.headers["Location"])
+    assert parse_qs(location.query)["next"][0] == f"/pay?q={payment.txn_code}"
+
+    login(client, "payerpay@example.com")
+    response = client.get(f"/pay?q={payment.txn_code}")
+    assert response.status_code == 200
+    assert client.get("/dashboard").status_code == 200
+
+
+def test_camera_qr_decoder_asset_is_served(client):
+    response = client.get("/static/vendor/jsQR.min.js")
+    assert response.status_code == 200
+    assert b"jsQR" in response.data
+
+
+def test_qr_transfer_moves_money_atomically(client, make_user):
+    sender = make_user("qrsender", balance=100)
+    recipient = make_user("qrrecipient", balance=0)
+    login(client, "qrsender@example.com")
+    response = client.post("/banking/transfer_by_qr", data={
+        "qr_data": f"CFB-PAY:{recipient.id}:25.50:Test payment",
+        "amount": "25.50",
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    assert User.get_by_id(sender.id).balance == pytest.approx(74.50)
+    assert User.get_by_id(recipient.id).balance == pytest.approx(25.50)

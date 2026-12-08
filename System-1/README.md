@@ -52,6 +52,45 @@ If the page does not load:
 For access from outside the LAN, put the app behind a reverse proxy with HTTPS and
 set `PUBLIC_BASE_URL` to the public URL.
 
+## Sessions and port forwarding
+
+Logins are persistent by design:
+
+- Session and remember-me cookies last 10 years and refresh on every request.
+- The cookies use app-specific names (`cfb_session`, `cfb_remember`) so they do not
+  collide with another Flask app on the same host but a different port.
+- The signing secret is stored under `data/`, so sessions survive application restarts.
+- Logging out explicitly expires both cookies.
+
+Use one address consistently. Cookies are scoped to a hostname, so a session created
+at `http://localhost:5000` is not sent to `http://192.168.1.42:5000`, and vice versa.
+Opening the app through a port forwarder with a different hostname is effectively a
+different browser origin.
+
+If an HTTPS reverse proxy or port forwarder is used:
+
+```bash
+SESSION_COOKIE_SECURE=1
+# Only needed when the app is embedded cross-site in an iframe:
+# SESSION_COOKIE_SAMESITE=None
+```
+
+Do not set `SESSION_COOKIE_SECURE=1` when testing over plain HTTP, because the browser
+will then refuse to store the login cookie.
+
+## Camera and QR scanning
+
+The transfer page supports two camera paths:
+
+- **Live scanner** — uses `getUserMedia`. Browsers only allow this on HTTPS or
+  `localhost`.
+- **Take Photo / Upload QR** — opens the phone's native camera or file picker and
+  decodes the photo locally with the bundled `static/vendor/jsQR.min.js`. This works
+  over plain HTTP on a LAN.
+
+If you need live video scanning from another device, serve the app over HTTPS with a
+reverse proxy (or a self-signed certificate) and open the HTTPS URL on that device.
+
 ## First login
 
 On first start the application creates an administrator. If `ADMIN_PASSWORD` is not
