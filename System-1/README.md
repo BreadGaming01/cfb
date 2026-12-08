@@ -25,6 +25,33 @@ HOST=0.0.0.0 PORT=12001 python run.py
 
 `python main.py` is an equivalent entry point.
 
+## LAN access from another device on the same Wi-Fi
+
+`run.py` binds to `0.0.0.0` by default, so other devices on the same network can
+reach it. At startup it prints the LAN URL, for example:
+
+```text
+LAN access (same Wi-Fi/network):
+  http://192.168.1.42:12000
+```
+
+Open that URL on a phone or another computer connected to the same Wi-Fi.
+
+If the page does not load:
+
+1. Keep `HOST=0.0.0.0` (the default). Binding to `127.0.0.1` only allows this machine.
+2. Allow TCP port `12000` through the host firewall. On Windows, allow Python on
+   private networks, or create an inbound rule for TCP 12000. On Linux:
+   `sudo ufw allow 12000/tcp`.
+3. Keep `SESSION_COOKIE_SECURE=0` while testing over plain HTTP on the LAN.
+4. If port 12000 is already in use, choose another port:
+   `PORT=12001 python run.py`.
+5. Some Wi-Fi networks use client isolation. If devices cannot reach each other,
+   disable isolation on the router or use a hotspot.
+
+For access from outside the LAN, put the app behind a reverse proxy with HTTPS and
+set `PUBLIC_BASE_URL` to the public URL.
+
 ## First login
 
 On first start the application creates an administrator. If `ADMIN_PASSWORD` is not

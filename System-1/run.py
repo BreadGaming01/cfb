@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import socket
 import sys
 
 logging.basicConfig(
@@ -20,6 +21,26 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 logger = logging.getLogger("run")
+
+
+def _lan_addresses() -> list[str]:
+    """Return non-loopback IPv4 addresses other devices on the LAN can use."""
+    addresses: set[str] = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            addresses.add(info[4][0])
+    except OSError:
+        pass
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("8.8.8.8", 80))
+            addresses.add(probe.getsockname()[0])
+    except OSError:
+        pass
+    return sorted(
+        address for address in addresses
+        if not address.startswith("127.") and not address.startswith("169.254.")
+    )
 
 
 def main() -> int:
@@ -48,10 +69,20 @@ def main() -> int:
         return 1
 
     display_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
+    lan_urls = []
+    if host in {"0.0.0.0", "::"}:
+        lan_urls = [f"http://{address}:{port}" for address in _lan_addresses()]
     print("=" * 68)
     print("  Chaddi Fun Bank")
     print(f"  Listening on http://{display_host}:{port} (bound to {host})")
     print(f"  Health check: http://{display_host}:{port}/health")
+    if lan_urls:
+        print("  LAN access (same Wi-Fi/network):")
+        for url in lan_urls:
+            print(f"    {url}")
+    elif host not in {"0.0.0.0", "::"}:
+        print(f"  LAN access requires HOST=0.0.0.0 (currently bound to {host}).")
+    print(f"  If another device cannot connect, allow TCP port {port} through the firewall.")
     print("  Press Ctrl+C to stop")
     print("=" * 68, flush=True)
 
