@@ -1,9 +1,9 @@
 {
   "name": "Project 4",
   "templateId": "python_flask",
-  "devServerCommand": ". venv/bin/activate && venv/bin/python app.py",
+  "devServerCommand": "python run.py",
   "scripts": {
-    "dev": ". venv/bin/activate && venv/bin/python app.py"
+    "dev": "python run.py"
   },
   "agent": {
     "profile": "light",

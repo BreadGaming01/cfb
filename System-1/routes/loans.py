@@ -132,11 +132,11 @@ def apply_loan(loan_type_id):
                 send_loan_application_email(
                     user_email=current_user.email,
                     username=current_user.username,
-                    loan_type=loan_type.name,
-                    amount=amount,
-                    term_months=term_months,
-                    application_id=application.id,
-                    credit_score=application.credit_score
+                    loan_amount=amount,
+                    loan_term=f"{term_days} days" if term_days else f"{term_months} months",
+                    interest_rate=loan_type.interest_rate,
+                    monthly_payment=round(amount / max(term_months, 1), 2),
+                    application_date=application.created_at,
                 )
                 
                 flash(f'Loan application submitted successfully! Application ID: {application.id}. Credit Score: {application.credit_score}', 'success')
@@ -195,10 +195,9 @@ def make_payment(loan_id):
             send_loan_payment_email(
                 user_email=current_user.email,
                 username=current_user.username,
-                loan_id=loan.id,
                 payment_amount=amount,
                 remaining_balance=loan.outstanding_balance,
-                next_due_date=loan.next_due_date
+                payment_date=datetime.utcnow().isoformat(),
             )
             
             if loan.status == 'completed':
@@ -207,8 +206,8 @@ def make_payment(loan_id):
                 send_loan_completion_email(
                     user_email=current_user.email,
                     username=current_user.username,
-                    loan_id=loan.id,
-                    total_paid=loan.total_paid
+                    loan_amount=loan.amount,
+                    completion_date=datetime.utcnow().isoformat(),
                 )
                 flash(f'Payment successful! Loan fully repaid. Total paid: ₹{loan.total_paid:,.2f}', 'success')
             else:
@@ -285,15 +284,15 @@ def admin_approve_loan(application_id):
         if application.approve(current_user.id, approved_amount, approved_rate, admin_notes):
             # Send approval email
             from utils.email_sender import send_loan_approval_email
+            loan_type = application.get_loan_type()
             send_loan_approval_email(
                 user_email=application.get_user().email,
                 username=application.get_user().username,
-                loan_type=application.get_loan_type().name,
-                approved_amount=approved_amount,
-                interest_rate=approved_rate or application.get_loan_type().interest_rate,
-                term_months=application.term_months,
-                monthly_emi=0,  # Will be calculated in email function
-                admin_notes=admin_notes
+                loan_amount=approved_amount,
+                loan_term=f"{application.term_days} days" if application.term_days else f"{application.term_months} months",
+                interest_rate=approved_rate or (loan_type.interest_rate if loan_type else 0),
+                monthly_payment=round(approved_amount / max(application.term_months, 1), 2),
+                approval_date=datetime.utcnow().isoformat(),
             )
             
             flash(f'Loan application approved for ₹{approved_amount:,.2f}', 'success')
@@ -328,9 +327,9 @@ def admin_reject_loan(application_id):
         send_loan_rejection_email(
             user_email=application.get_user().email,
             username=application.get_user().username,
-            loan_type=application.get_loan_type().name,
-            amount=application.amount,
-            admin_notes=admin_notes
+            loan_amount=application.amount,
+            rejection_reason=admin_notes or "Application rejected",
+            rejection_date=datetime.utcnow().isoformat(),
         )
         
         flash('Loan application rejected', 'success')

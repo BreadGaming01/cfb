@@ -16,20 +16,14 @@
                 <a href="{{ url_for('banking.transfer') }}" class="space-button">
                     <i class="bi bi-arrow-left-right"></i> Transfer BRAD
                 </a>
-                <!-- Direct link with correct URL format -->
-                <a href="/banking/transfer" class="space-button mt-2">
-                    <i class="bi bi-arrow-left-right"></i> Transfer BRAD (Direct)
-                </a>
                 <a href="{{ url_for('banking.passbook') }}" class="space-button">
                     <i class="bi bi-journal-text"></i> View Passbook
                 </a>
-                <!-- Direct link with correct URL format -->
-                <a href="/banking/passbook" class="space-button mt-2">
-                    <i class="bi bi-journal-text"></i> View Passbook (Direct)
-                </a>
-                <a href="{{ url_for('auth.logout') }}" class="space-button mt-2" style="background: linear-gradient(45deg, #d9534f, #c9302c);">
-                    <i class="bi bi-box-arrow-right"></i> Logout
-                </a>
+                <form method="POST" action="{{ url_for('auth.logout') }}" class="mt-2">
+                    <button type="submit" class="space-button w-100" style="background: linear-gradient(45deg, #d9534f, #c9302c);">
+                        <i class="bi bi-box-arrow-right"></i> Logout
+                    </button>
+                </form>
             </div>
         </div>
     </div>

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_required, current_user
 from models import Ticket, UserTicket, User
@@ -30,34 +32,45 @@ def buy_ticket(ticket_id):
     attendee_name    = request.form.get('attendee_name', '').strip()
     attendee_details = request.form.get('attendee_details', '').strip()
 
-    # Process payment and create ticket
-    if current_user.update_balance(-ticket.price, f'Ticket purchase: {ticket.name} - {ticket.description} (₹{ticket.price:.2f})'):
-        # Distribute ticket revenue among admins
-        from models import User
-        all_users = User.get_all()
-        admin_users = [user for user in all_users if user.is_admin]
-        
-        if admin_users:
-            revenue_per_admin = ticket.price / len(admin_users)
-            for admin in admin_users:
-                admin.update_balance(revenue_per_admin, f'Ticket revenue share: {ticket.name} (₹{revenue_per_admin:.2f})')
-        
-        user_ticket = UserTicket.create(current_user.id, ticket_id,
-                                        attendee_name=attendee_name,
-                                        attendee_details=attendee_details)
+    from models import _append_transaction, _next_id
+    from utils.db import db
 
-        # Send email with ticket details
-        send_ticket_email(
-            user_email=current_user.email,
-            username=current_user.username,
-            ticket_name=ticket.name,
-            ticket_code=user_ticket.ticket_code,
-            purchase_date=user_ticket.purchase_date
-        )
+    with db.atomic() as data:
+        buyer = next((u for u in data.get('users', []) if u.get('id') == current_user.id), None)
+        if buyer is None or buyer.get('is_frozen') or float(buyer.get('balance', 0)) < float(ticket.price):
+            flash('Insufficient balance', 'error')
+            return redirect(url_for('tickets.tickets_list'))
 
-        flash('Ticket purchased successfully! Check your email for details.', 'success')
-    else:
-        flash('Error processing payment', 'error')
+        buyer['balance'] = round(float(buyer.get('balance', 0)) - float(ticket.price), 2)
+        _append_transaction(data, buyer['id'], 'debit', ticket.price, buyer['balance'],
+                            f'Ticket purchase: {ticket.name} - {ticket.description} (BRAD {ticket.price:.2f})')
+
+        admins = [u for u in data.get('users', []) if u.get('is_admin')]
+        if admins and ticket.price > 0:
+            share = round(float(ticket.price) / len(admins), 2)
+            for admin in admins:
+                admin['balance'] = round(float(admin.get('balance', 0)) + share, 2)
+                _append_transaction(data, admin['id'], 'credit', share, admin['balance'],
+                                    f'Ticket revenue share: {ticket.name}')
+
+        user_tickets = data.setdefault('user_tickets', [])
+        user_ticket = {
+            'id': _next_id(user_tickets), 'user_id': buyer['id'], 'ticket_id': ticket.id,
+            'ticket_code': UserTicket.generate_ticket_code(),
+            'purchase_date': datetime.utcnow().isoformat(), 'is_used': False,
+            'attendee_name': attendee_name, 'attendee_details': attendee_details,
+        }
+        user_tickets.append(user_ticket)
+        current_user.balance = buyer['balance']
+
+    send_ticket_email(
+        user_email=current_user.email,
+        username=current_user.username,
+        ticket_name=ticket.name,
+        ticket_code=user_ticket['ticket_code'],
+        purchase_date=user_ticket['purchase_date'],
+    )
+    flash('Ticket purchased successfully! Check your email for details.', 'success')
 
     return redirect(url_for('tickets.tickets_list'))
 

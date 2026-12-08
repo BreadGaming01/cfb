@@ -89,33 +89,21 @@ def user_create_voucher():
             if amount <= 0:
                 flash('Amount must be greater than 0', 'error')
             else:
-                # Reload user balance from database to check current balance
-                fresh_user = User.get_by_id(current_user.id)
-                if not fresh_user or amount > fresh_user.balance:
+                expires_at = (datetime.utcnow() + timedelta(days=expires_days)).isoformat()
+                voucher = Voucher.create_from_balance(current_user.id, amount, expires_at)
+                if not voucher:
                     flash('Insufficient balance to create voucher', 'error')
                 else:
-                    # Calculate expiry date
-                    expires_at = (datetime.utcnow() + timedelta(days=expires_days)).isoformat()
-                    
-                    # Deduct amount from user's balance
-                    if fresh_user.update_balance(-amount, f'Created voucher for {amount} BRAD'):
-                        # Create voucher
-                        voucher = Voucher.create(amount, fresh_user.id, expires_at)
-                        
-                        # Send email with voucher code
-                        from utils.email_sender import send_voucher_email
-                        send_voucher_email(
-                            user_email=fresh_user.email,
-                            username=fresh_user.username,
-                            voucher_code=voucher.code,
-                            voucher_amount=voucher.amount,
-                            created_date=voucher.created_at[:10] if voucher.created_at else 'Unknown'
-                        )
-                        
-                        flash(f'Voucher created successfully! Code: {voucher.code} - Email sent to {fresh_user.email}', 'success')
-                        return redirect(url_for('vouchers.my_vouchers'))
-                    else:
-                        flash('Error processing payment for voucher', 'error')
+                    from utils.email_sender import send_voucher_email
+                    send_voucher_email(
+                        user_email=current_user.email,
+                        username=current_user.username,
+                        voucher_code=voucher.code,
+                        voucher_amount=voucher.amount,
+                        created_date=voucher.created_at[:10] if voucher.created_at else 'Unknown'
+                    )
+                    flash(f'Voucher created successfully! Code: {voucher.code} - Email sent to {current_user.email}', 'success')
+                    return redirect(url_for('vouchers.my_vouchers'))
         except ValueError:
             flash('Please enter valid numbers', 'error')
     

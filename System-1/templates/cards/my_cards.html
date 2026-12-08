@@ -107,7 +107,7 @@
                                 {% endif %}
                                 
                                 <div class="d-flex gap-2 mt-3">
-                                    <button class="btn btn-sm btn-outline-light" onclick="showCardDetails('{{ card.card_number }}', '{{ card.pin }}')">
+                                    <button class="btn btn-sm btn-outline-light" onclick="showCardDetails('{{ card.card_number }}')">
                                         <i class="bi bi-eye"></i> Details
                                     </button>
                                 </div>
@@ -184,7 +184,7 @@
                                 {% endif %}
                                 
                                 <div class="d-flex gap-2 mt-3">
-                                    <button class="btn btn-sm btn-outline-light" onclick="showCardDetails('{{ card.card_number }}', '{{ card.pin }}')">
+                                    <button class="btn btn-sm btn-outline-light" onclick="showCardDetails('{{ card.card_number }}')">
                                         <i class="bi bi-eye"></i> Details
                                     </button>
                                 </div>
@@ -218,13 +218,12 @@
 </div>
 
 <script>
-function showCardDetails(cardNumber, pin) {
+function showCardDetails(cardNumber) {
     document.getElementById('cardDetailsContent').innerHTML = `
         <div class="text-center">
             <h4 style="font-family: monospace; letter-spacing: 3px;">${cardNumber}</h4>
             <p class="text-muted">Card Number</p>
-            <h5 style="font-family: monospace;">PIN: ${pin}</h5>
-            <p class="text-warning"><small><i class="bi bi-shield-exclamation"></i> Keep this information secure</small></p>
+            <p class="text-warning"><small><i class="bi bi-shield-exclamation"></i> Never share your PIN with anyone.</small></p>
         </div>
     `;
     

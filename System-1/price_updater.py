@@ -1,42 +1,66 @@
-import time
+"""Background recorder for company share-price history."""
+
+from __future__ import annotations
+
 import logging
+import os
+import threading
+import time
+
 from utils.db import db
 
-logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+_recorder_started = False
+_recorder_lock = threading.Lock()
 
-def record_price_snapshots():
-    """Record current price for all companies based on owner balance"""
-    while True:
+
+def record_price_snapshots(stop_event: threading.Event | None = None, interval: int = 60) -> None:
+    stop_event = stop_event or threading.Event()
+    while not stop_event.is_set():
         try:
             data = db._read_encrypted()
-            companies = [c for c in data.get('companies', []) if c.get('is_active', True)]
-
+            companies = [c for c in data.get("companies", []) if c.get("is_active", True)]
             if companies:
                 from models import Company, StockPriceHistory
-                for c_data in companies:
+
+                for company_data in companies:
                     try:
-                        company = Company(**c_data)
+                        company = Company(**company_data)
                         price = company.current_price
                         if price >= 0:
                             StockPriceHistory.create(company.id, price)
-                            logger.debug(f"Recorded price for {company.symbol}: {price:.4f} BRAD")
-                    except Exception as e:
-                        logger.error(f"Error recording price for company {c_data.get('id')}: {e}")
+                    except Exception as exc:
+                        logger.error("Error recording price for company %s: %s", company_data.get("id"), exc)
+        except Exception as exc:
+            logger.error("Error in price snapshot loop: %s", exc)
+        stop_event.wait(max(10, interval))
 
-            time.sleep(60)
 
-        except Exception as e:
-            logger.error(f"Error in price snapshot loop: {e}")
-            time.sleep(10)
+def start_price_recorder() -> bool:
+    """Start the recorder once per process. Returns True if started."""
+    global _recorder_started
+    with _recorder_lock:
+        if _recorder_started:
+            return False
+        interval = int(os.environ.get("PRICE_RECORD_INTERVAL", "60"))
+        thread = threading.Thread(
+            target=record_price_snapshots,
+            kwargs={"interval": interval},
+            name="price-recorder",
+            daemon=True,
+        )
+        thread.start()
+        _recorder_started = True
+        logger.info("Stock price recorder started (interval=%ss)", interval)
+        return True
 
 
 if __name__ == "__main__":
-    logger.info("Starting stock price history recorder...")
+    logging.basicConfig(level=logging.INFO)
+    start_price_recorder()
     try:
-        record_price_snapshots()
+        while True:
+            time.sleep(1)
     except KeyboardInterrupt:
         logger.info("Price recorder stopped")
-    except Exception as e:
-        logger.error(f"Fatal error: {e}")

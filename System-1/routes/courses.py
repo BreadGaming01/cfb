@@ -1,6 +1,7 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required, current_user
-from models import Course, CourseContent, CourseEnrollment, User
+from models import (Course, CourseContent, CourseEnrollment, User,
+                    _append_transaction, _next_id)
 from utils.db import db
 from utils.email_sender import send_email
 from datetime import datetime
@@ -228,30 +229,40 @@ def checkout_course(course_id):
     
     if request.method == 'POST':
         payment_method = request.form.get('payment_method')
-        
-        if payment_method == 'account_balance':
-            # Pay from account balance
-            if course.price > current_user.balance:
+        if payment_method != 'account_balance':
+            flash('Card payments are not available for courses yet. Pay from your account balance.', 'error')
+            return render_template('courses/checkout.html', course=course, user_cards=[])
+        if course.creator_id == current_user.id:
+            flash('You cannot purchase your own course.', 'error')
+            return redirect(url_for('courses.view_course', course_id=course_id))
+        if CourseEnrollment.check_enrollment(current_user.id, course_id):
+            flash('You are already enrolled in this course.', 'info')
+            return redirect(url_for('courses.view_course', course_id=course_id))
+
+        price = round(float(course.price or 0), 2)
+        with db.atomic() as data:
+            buyer = next((u for u in data.get('users', []) if u.get('id') == current_user.id), None)
+            creator = next((u for u in data.get('users', []) if u.get('id') == course.creator_id), None)
+            if buyer is None or creator is None or buyer.get('is_frozen'):
+                flash('Account unavailable.', 'error')
+                return render_template('courses/checkout.html', course=course, user_cards=[])
+            if price > 0 and float(buyer.get('balance', 0)) < price:
                 flash('Insufficient balance', 'error')
                 return render_template('courses/checkout.html', course=course, user_cards=[])
-            
-            current_user.update_balance(-course.price, f'Course purchase: {course.name}')
-            
-        elif payment_method and payment_method.startswith('card_'):
-            # Pay with card - would need card processing integration
-            # For now, deduct from account balance and record transaction
-            card_id = int(payment_method.split('_')[1])
-            # Card payment logic would go here
-            current_user.update_balance(-course.price, f'Course purchase via card: {course.name}')
-        
-        # Create enrollment
-        CourseEnrollment.create(current_user.id, course_id, paid=True)
-        
-        # Credit course creator
-        creator = course.get_creator()
-        if creator:
-            creator.update_balance(course.price, f'Course sale earnings: {course.name}')
-        
+            if price > 0:
+                buyer['balance'] = round(float(buyer.get('balance', 0)) - price, 2)
+                creator['balance'] = round(float(creator.get('balance', 0)) + price, 2)
+                _append_transaction(data, buyer['id'], 'debit', price, buyer['balance'],
+                                    f'Course purchase: {course.name}')
+                _append_transaction(data, creator['id'], 'credit', price, creator['balance'],
+                                    f'Course sale earnings: {course.name}')
+            enrollments = data.setdefault('course_enrollments', [])
+            enrollments.append({'id': _next_id(enrollments), 'user_id': buyer['id'],
+                                'course_id': course_id,
+                                'enrolled_at': datetime.utcnow().isoformat(),
+                                'paid': price > 0})
+            current_user.balance = buyer['balance']
+
         # Send confirmation emails
         try:
             html_content = f"""

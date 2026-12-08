@@ -97,6 +97,7 @@
 const questions = {{ questions | tojson }};
 let currentQuestionIndex = 0;
 let score = 0;
+let answers = [];
 let timeLeft = 30;
 let timer;
 let gameActive = false;
@@ -104,6 +105,7 @@ let gameActive = false;
 function startGame() {
     currentQuestionIndex = 0;
     score = 0;
+    answers = [];
     gameActive = true;
     
     document.getElementById('startScreen').style.display = 'none';
@@ -148,6 +150,7 @@ function selectAnswer(selectedIndex) {
     gameActive = false;
     
     const question = questions[currentQuestionIndex];
+    answers.push(selectedIndex);
     const correct = selectedIndex === question.correct;
     
     // Update button colors
@@ -228,8 +231,8 @@ function endGame() {
     // Award BRAD to user via API call
     if (earned > 0) {
         const formData = new FormData();
-        formData.append('score', score);
-        formData.append('total', questions.length);
+        formData.append('token', '{{ trivia_token }}');
+        formData.append('answers', JSON.stringify(answers));
         
         fetch('{{ url_for("gamification.award_trivia_brad") }}', {
             method: 'POST',

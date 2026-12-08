@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Loan Types{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2 style="color: var(--space-accent);"><i class="bi bi-bank"></i> Loan Types</h2>
+    <a href="{{ url_for('admin.admin_dashboard') }}" class="btn btn-secondary">Back to Admin</a>
+</div>
+
+<div class="row">
+    <div class="col-lg-5 mb-4">
+        <div class="space-card p-4">
+            <h4>Create Loan Type</h4>
+            <form method="POST" action="{{ url_for('loans.admin_loan_types') }}">
+                <div class="mb-2">
+                    <label class="form-label">Name</label>
+                    <input type="text" class="form-control" name="name" required>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Description</label>
+                    <textarea class="form-control" name="description" rows="2" required></textarea>
+                </div>
+                <div class="row">
+                    <div class="col-6 mb-2">
+                        <label class="form-label">Min Amount</label>
+                        <input type="number" step="0.01" min="0.01" class="form-control" name="min_amount" required>
+                    </div>
+                    <div class="col-6 mb-2">
+                        <label class="form-label">Max Amount</label>
+                        <input type="number" step="0.01" min="0.01" class="form-control" name="max_amount" required>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-6 mb-2">
+                        <label class="form-label">Min Term (months)</label>
+                        <input type="number" min="1" class="form-control" name="min_term_months" required>
+                    </div>
+                    <div class="col-6 mb-2">
+                        <label class="form-label">Max Term (months)</label>
+                        <input type="number" min="2" class="form-control" name="max_term_months" required>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Interest Rate (%)</label>
+                    <input type="number" step="0.01" min="0.01" max="50" class="form-control" name="interest_rate" required>
+                </div>
+                <button type="submit" class="space-button">Create Loan Type</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <div class="space-card p-4">
+            <h4>Existing Loan Types</h4>
+            {% if loan_types %}
+            <div class="table-responsive">
+                <table class="table table-dark table-hover align-middle">
+                    <thead>
+                        <tr><th>Name</th><th>Amount Range</th><th>Term</th><th>Rate</th><th>Status</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for loan_type in loan_types %}
+                        <tr>
+                            <td>
+                                <strong>{{ loan_type.name }}</strong>
+                                <div class="small text-muted">{{ loan_type.description }}</div>
+                            </td>
+                            <td>{{ "%.2f"|format(loan_type.min_amount) }} - {{ "%.2f"|format(loan_type.max_amount) }} BRAD</td>
+                            <td>{{ loan_type.min_term_months }} - {{ loan_type.max_term_months }} months</td>
+                            <td>{{ loan_type.interest_rate }}%</td>
+                            <td>
+                                {% if loan_type.is_active %}
+                                <span class="badge bg-success">Active</span>
+                                {% else %}
+                                <span class="badge bg-secondary">Inactive</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted mb-0">No loan types configured yet.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

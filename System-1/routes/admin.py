@@ -1,585 +1,580 @@
-import os
-from functools import wraps
-from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify
-from flask_login import current_user, login_required
-from models import User, Notice, Product, LoanApplication, Report, Order, UserTicket, CardRequest
-from utils.db import db
-from utils.ai_support import openai_available
+"""Administrative dashboard, user management, hidden money and database reset."""
+
+from __future__ import annotations
+
 import json
-from werkzeug.security import generate_password_hash
-from reportlab.pdfgen import canvas
-from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.utils import ImageReader
-from reportlab.lib.units import cm
-from io import BytesIO
-import qrcode
-from PIL import Image
-from flask import make_response
+import logging
+import re
 from datetime import datetime
 
-admin_bp = Blueprint('admin', __name__)
+from flask import Blueprint, flash, jsonify, make_response, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
+from werkzeug.security import generate_password_hash
+
+from models import CardRequest, LoanApplication, Notice, Product, Report, User, _append_transaction
+from utils.ai_support import openai_available
+from utils.db import db
+from utils.security import admin_required, audit
+
+logger = logging.getLogger(__name__)
+admin_bp = Blueprint("admin", __name__)
+
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+GAME_TYPES = {"business_empire", "bank_tycoon"}
+
 
 def get_recent_notifications():
-    """Get recent notifications for admin dashboard"""
+    """Aggregate recent events for the admin dashboard."""
     notifications = []
-    
-    # Get pending card requests
     try:
-        pending_cards = CardRequest.get_pending()
-        for card_req in pending_cards[:5]:  # Latest 5 pending card requests
+        for card_req in CardRequest.get_pending()[:5]:
             user = User.get_by_id(card_req.user_id)
             notifications.append({
-                'type': 'card_request',
-                'title': f'New Card Request - {user.username if user else "Unknown"}',
-                'message': f'{card_req.card_type.title()} Card Request with {card_req.initial_balance:.2f} BRAD initial balance',
-                'time': card_req.created_at,
-                'priority': 'high',
-                'icon': 'bi-credit-card',
-                'link': f'/cards/admin'
+                "type": "card_request",
+                "title": f"New Card Request - {user.username if user else 'Unknown'}",
+                "message": f"{card_req.card_type.title()} card request ({card_req.initial_balance:.2f} BRAD)",
+                "time": card_req.created_at,
+                "priority": "high",
+                "icon": "bi-credit-card",
+                "link": "/admin/cards",
             })
-    except Exception as e:
-        print(f"Error getting card requests: {e}")
-    
-    # Get pending loan applications
+    except Exception:
+        logger.exception("Could not load card requests for notifications")
+
     try:
-        pending_loans = LoanApplication.get_pending()
-        for loan in pending_loans[:5]:  # Latest 5 pending loans
+        for loan in LoanApplication.get_pending()[:5]:
             user = loan.get_user()
             notifications.append({
-                'type': 'loan_application',
-                'title': f'New Loan Application - {user.username if user else "Unknown"}',
-                'message': f'Amount: {loan.amount:.2f} BRAD for {loan.purpose}',
-                'time': loan.get_creation_time_ist(),
-                'priority': 'high',
-                'icon': 'bi-bank',
-                'link': f'/loans/admin/applications/{loan.id}'
+                "type": "loan_application",
+                "title": f"New Loan Application - {user.username if user else 'Unknown'}",
+                "message": f"Amount: {loan.amount:.2f} BRAD",
+                "time": loan.get_creation_time_ist(),
+                "priority": "high",
+                "icon": "bi-bank",
+                "link": f"/loans/admin/applications/{loan.id}",
             })
-    except Exception as e:
-        print(f"Error getting loan applications: {e}")
-    
-    # Get pending user reports
+    except Exception:
+        logger.exception("Could not load loan applications for notifications")
+
     try:
-        pending_reports = Report.get_all()
-        for report in [r for r in pending_reports if r.status == 'pending'][:5]:  # Latest 5 pending reports
+        for report in [r for r in Report.get_all() if r.status == "pending"][:5]:
             user = User.get_by_id(report.user_id) if report.user_id else None
             notifications.append({
-                'type': 'user_report',
-                'title': f'User Report - {report.subject}',
-                'message': f'From: {user.username if user else "Unknown"} - {report.message[:50]}...',
-                'time': report.created_at,
-                'priority': 'medium',
-                'icon': 'bi-envelope-exclamation',
-                'link': f'/reports/admin/report/{report.id}'
+                "type": "user_report",
+                "title": f"User Report - {report.subject}",
+                "message": f"From: {user.username if user else 'Unknown'}",
+                "time": report.created_at,
+                "priority": "medium",
+                "icon": "bi-envelope-exclamation",
+                "link": f"/admin/reports/reply/{report.id}",
             })
-    except Exception as e:
-        print(f"Error getting user reports: {e}")
-    
-    # Get recent orders
-    try:
-        orders_data = db.find_all('orders')
-        for order_data in orders_data[-5:]:  # Latest 5 orders
-            buyer = User.get_by_id(order_data.get('buyer_id')) if order_data.get('buyer_id') else None
-            product = Product.get_by_id(order_data.get('product_id')) if order_data.get('product_id') else None
-            notifications.append({
-                'type': 'new_order',
-                'title': f'New Order - {product.name if product else "Product"}',
-                'message': f'Buyer: {buyer.username if buyer else "Unknown"} - Amount: {order_data.get("amount", 0):.2f} BRAD',
-                'time': order_data.get('order_date', ''),
-                'priority': 'low',
-                'icon': 'bi-cart-check',
-                'link': '/marketplace/orders'
-            })
-    except Exception as e:
-        print(f"Error getting recent orders: {e}")
-    
-    # Get recent ticket purchases
-    try:
-        recent_tickets = db.find_all('user_tickets')
-        if recent_tickets:
-            for ticket_data in recent_tickets[-5:]:  # Latest 5 ticket purchases
-                user_id = ticket_data.get('user_id')
-                if user_id and isinstance(user_id, (int, str)):
-                    try:
-                        user = User.get_by_id(int(user_id))
-                        notifications.append({
-                            'type': 'ticket_purchase',
-                            'title': 'New Ticket Purchase',
-                            'message': f'User: {user.username if user else "Unknown"} - Code: {ticket_data.get("ticket_code", "N/A")}',
-                            'time': ticket_data.get('purchase_date', ''),
-                            'priority': 'low',
-                            'icon': 'bi-ticket-perforated',
-                            'link': '/tickets/admin'
-                        })
-                    except (ValueError, TypeError):
-                        continue
-    except Exception as e:
-        print(f"Error getting ticket purchases: {e}")
-    
-    # Sort notifications by time (most recent first) - handle empty strings
-    def sort_key(x):
-        time_str = x.get('time', '')
-        return time_str if time_str else '1970-01-01'
-    
-    notifications.sort(key=sort_key, reverse=True)
-    
-    return notifications[:10]  # Return top 10 most recent
+    except Exception:
+        logger.exception("Could not load reports for notifications")
 
-def admin_required(f):
-    @wraps(f)
-    def decorated_function(*args, **kwargs):
-        if not current_user.is_authenticated or not current_user.is_admin:
-            flash('Access denied. Admin privileges required.', 'error')
-            return redirect(url_for('auth.login'))
-        return f(*args, **kwargs)
-    return decorated_function
+    notifications.sort(key=lambda item: item.get("time") or "1970-01-01", reverse=True)
+    return notifications[:10]
 
-@admin_bp.route('/admin')
+
+@admin_bp.route("/admin")
 @login_required
 @admin_required
 def admin_dashboard():
-    # Convert dictionary data to User objects
-    users_data = db.find_all('users')
-    users = [User(**user_data) for user_data in users_data]
-    
-    # Check if OpenAI API key is available
+    users = User.get_all()
     ai_status = {
-        'available': openai_available,
-        'key_value': os.environ.get('OPENAI_API_KEY', '')[:5] + '...' if os.environ.get('OPENAI_API_KEY') else None
+        "available": openai_available,
+        "key_set": bool(__import__("os").environ.get("OPENAI_API_KEY")),
     }
-    
-    # Get recent notifications data
-    recent_notifications = get_recent_notifications()
-    
-    return render_template('admin/dashboard.html', users=users, ai_status=ai_status, recent_notifications=recent_notifications)
+    return render_template(
+        "admin/dashboard.html",
+        users=users,
+        ai_status=ai_status,
+        recent_notifications=get_recent_notifications(),
+    )
 
-@admin_bp.route('/admin/ai_status')
+
+@admin_bp.route("/admin/ai_status")
 @login_required
 @admin_required
 def get_ai_status():
-    """Provide info about AI support system status for admins"""
-    openai_api_key = os.environ.get('OPENAI_API_KEY')
-    
-    status = {
-        'available': openai_available,
-        'key_set': bool(openai_api_key),
-        'instructions': """
-            To enable AI support with OpenAI:
-            
-            1. Obtain an API key from OpenAI (https://platform.openai.com)
-            2. Add it as an environment variable:
-               - Name: OPENAI_API_KEY
-               - Value: your_api_key_here
-            3. Restart the application
-            
-            The AI support feature will use keyword matching until an API key is provided.
-        """
-    }
-    
-    return jsonify(status)
+    return jsonify({
+        "available": openai_available,
+        "key_set": bool(__import__("os").environ.get("OPENAI_API_KEY")),
+    })
 
-@admin_bp.route('/admin/delete_user/<int:user_id>', methods=['POST'])
+
+@admin_bp.route("/admin/audit-log")
+@login_required
+@admin_required
+def audit_log():
+    entries = db.find_all("audit_log")
+    entries.sort(key=lambda item: item.get("timestamp", ""), reverse=True)
+    return render_template("admin/audit_log.html", entries=entries[:200])
+
+
+@admin_bp.route("/admin/delete_user/<int:user_id>", methods=["POST"])
 @login_required
 @admin_required
 def delete_user(user_id):
     if user_id == current_user.id:
-        flash('Cannot delete your own account!', 'error')
-        return redirect(url_for('admin.admin_dashboard'))
+        flash("You cannot delete your own account.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
 
-    # Get user details before deletion
-    user_to_delete = User.get_by_id(user_id)
-    if not user_to_delete:
-        flash('User not found', 'error')
-        return redirect(url_for('admin.admin_dashboard'))
+    user = User.get_by_id(user_id)
+    if not user:
+        flash("User not found.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
 
-    data = db._read_encrypted()
-    users = data.get('users', [])
-    data['users'] = [u for u in users if u['id'] != user_id]
-    db._write_encrypted(data)
-    
-    account_type = "admin" if user_to_delete.is_admin else "user"
-    flash(f'{account_type.title()} account "{user_to_delete.username}" deleted successfully', 'success')
-    return redirect(url_for('admin.admin_dashboard'))
+    admins = [u for u in User.get_all() if u.is_admin]
+    if user.is_admin and len(admins) <= 1:
+        flash("Cannot delete the last administrator account.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
 
-@admin_bp.route('/admin/toggle_freeze/<int:user_id>', methods=['POST'])
+    user_collections = {
+        "transactions": "user_id", "piggy_banks": "user_id", "budgets": "user_id",
+        "cart_items": "user_id", "notices": "recipient_id", "chat_messages": "sender_id",
+        "prepaid_cards": "user_id", "credit_cards": "user_id", "card_requests": "user_id",
+        "share_holdings": "user_id", "sell_orders": "seller_id", "loans": "user_id",
+        "loan_applications": "user_id", "course_enrollments": "user_id",
+        "user_tickets": "user_id", "vouchers": "created_by", "reports": "user_id",
+        "products": "seller_id", "payment_requests": "merchant_user_id",
+        "api_tokens": "user_id", "password_reset_tokens": "user_id",
+        "game_saves": "user_id", "game_resets": "user_id", "orders": "buyer_id",
+    }
+    with db.atomic() as data:
+        data["users"] = [u for u in data.get("users", []) if u.get("id") != user_id]
+        for collection, field in user_collections.items():
+            if collection in data:
+                data[collection] = [item for item in data[collection] if item.get(field) != user_id]
+        # Messages and orders can also reference the user from the other side.
+        if "chat_messages" in data:
+            data["chat_messages"] = [m for m in data["chat_messages"] if m.get("receiver_id") != user_id]
+        if "orders" in data:
+            data["orders"] = [o for o in data["orders"] if o.get("seller_id") != user_id]
+
+    audit("user_deleted", target=user_id, username=user.username)
+    flash(f'User "{user.username}" and their data were deleted.', "success")
+    return redirect(url_for("admin.admin_dashboard"))
+
+
+@admin_bp.route("/admin/toggle_freeze/<int:user_id>", methods=["POST"])
 @login_required
 @admin_required
 def toggle_freeze(user_id):
     if user_id == current_user.id:
-        flash('Cannot freeze your own admin account!', 'error')
-        return redirect(url_for('admin.admin_dashboard'))
+        flash("You cannot freeze your own account.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
 
-    data = db._read_encrypted()
-    users = data.get('users', [])
+    user = User.get_by_id(user_id)
+    if not user:
+        flash("User not found.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
 
-    for user in users:
-        if user['id'] == user_id:
-            # Toggle the frozen status
-            user['is_frozen'] = not user.get('is_frozen', False)
-            status = 'frozen' if user['is_frozen'] else 'unfrozen'
-            db._write_encrypted(data)
-            flash(f'Account has been {status}', 'success')
-            break
+    new_state = not user.is_frozen
+    db.update_one("users", {"id": user_id}, {"is_frozen": new_state})
+    audit("user_freeze_toggled", target=user_id, frozen=new_state)
+    flash(f'Account has been {"frozen" if new_state else "unfrozen"}.', "success")
+    return redirect(url_for("admin.admin_dashboard"))
 
-    return redirect(url_for('admin.admin_dashboard'))
 
-# Create initial admin user if it doesn't exist
-def create_admin_user():
-    admin = User.get_by_email('admin@bank.com')
-    if not admin:
-        User.create(
-            username='admin',
-            email='admin@bank.com',
-            password='asmin',
-            is_admin=True
-        )
-
-@admin_bp.route('/admin/make_rbl_admin', methods=['GET'])
-@login_required
-@admin_required
-def make_rbl_admin():
-    """Make Reserve Bank of Lania user an admin"""
-    data = db._read_encrypted()
-    users = data.get('users', [])
-    
-    for user in users:
-        # Find Reserve Bank of Lania by both ID and username
-        if user['id'] == 5 or user['username'] == 'Reserve Bank of Lania':
-            # Make admin if not already
-            if not user.get('is_admin', False):
-                user['is_admin'] = True
-                db._write_encrypted(data)
-                flash('Reserve Bank of Lania has been made an admin', 'success')
-            else:
-                flash('Reserve Bank of Lania is already an admin', 'info')
-            break
-    
-    return redirect(url_for('admin.admin_dashboard'))
-
-@admin_bp.route('/admin/remove_rbl_admin')
-@login_required
-@admin_required
-def remove_rbl_admin():
-    """Remove admin status from Reserve Bank of Lania"""
-    data = db._read_encrypted()
-    users = data.get('users', [])
-    
-    for user in users:
-        # Find Reserve Bank of Lania by both ID and username
-        if user['id'] == 5 or user['username'] == 'Reserve Bank of Lania':
-            # Remove admin status if currently an admin
-            if user.get('is_admin', False):
-                user['is_admin'] = False
-                db._write_encrypted(data)
-                flash('Admin status removed from Reserve Bank of Lania', 'success')
-            else:
-                flash('Reserve Bank of Lania is not an admin', 'info')
-            break
-    
-    return redirect(url_for('admin.admin_dashboard'))
-
-@admin_bp.route('/admin/view_password/<int:user_id>')
+@admin_bp.route("/admin/view_password/<int:user_id>")
 @login_required
 @admin_required
 def view_password(user_id):
-    """View and change user password"""
     user = User.get_by_id(user_id)
     if not user:
-        flash('User not found', 'error')
-        return redirect(url_for('admin.admin_dashboard'))
-    
-    return render_template('admin/password_management.html', user=user)
+        flash("User not found.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
+    return render_template("admin/password_management.html", user=user)
 
-@admin_bp.route('/admin/change_password/<int:user_id>', methods=['POST'])
+
+@admin_bp.route("/admin/change_password/<int:user_id>", methods=["POST"])
 @login_required
 @admin_required
 def change_password(user_id):
-    """Change user password"""
     user = User.get_by_id(user_id)
     if not user:
-        flash('User not found', 'error')
-        return redirect(url_for('admin.admin_dashboard'))
-    
-    new_password = request.form.get('new_password')
-    if not new_password:
-        flash('Password cannot be empty', 'error')
-        return redirect(url_for('admin.view_password', user_id=user_id))
-    
-    # Update password in database
-    data = db._read_encrypted()
-    users = data.get('users', [])
-    
-    for user_data in users:
-        if user_data['id'] == user_id:
-            user_data['password_hash'] = generate_password_hash(new_password)
-            break
-    
-    data['users'] = users
-    db._write_encrypted(data)
-    
-    flash(f'Password changed successfully for {user.username}', 'success')
-    return redirect(url_for('admin.admin_dashboard'))
+        flash("User not found.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
 
-@admin_bp.route('/admin/edit_user/<int:user_id>')
+    new_password = request.form.get("new_password") or ""
+    if len(new_password) < 8:
+        flash("Password must be at least 8 characters long.", "error")
+        return redirect(url_for("admin.view_password", user_id=user_id))
+
+    db.update_one("users", {"id": user_id}, {"password_hash": generate_password_hash(new_password)})
+    audit("admin_changed_password", target=user_id)
+    flash(f"Password changed successfully for {user.username}.", "success")
+    return redirect(url_for("admin.admin_dashboard"))
+
+
+@admin_bp.route("/admin/edit_user/<int:user_id>")
 @login_required
 @admin_required
 def edit_user(user_id):
-    """Edit user details"""
     user = User.get_by_id(user_id)
     if not user:
-        flash('User not found', 'error')
-        return redirect(url_for('admin.admin_dashboard'))
-    
-    return render_template('admin/edit_user.html', user=user)
+        flash("User not found.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
+    return render_template("admin/edit_user.html", user=user)
 
-@admin_bp.route('/admin/update_user/<int:user_id>', methods=['POST'])
+
+@admin_bp.route("/admin/update_user/<int:user_id>", methods=["POST"])
 @login_required
 @admin_required
 def update_user(user_id):
-    """Update user details"""
     user = User.get_by_id(user_id)
     if not user:
-        flash('User not found', 'error')
-        return redirect(url_for('admin.admin_dashboard'))
-    
-    # Get form data
-    username = request.form.get('username')
-    email = request.form.get('email')
-    balance = request.form.get('balance')
-    dob = request.form.get('dob')
-    is_admin = 'is_admin' in request.form
-    is_frozen = 'is_frozen' in request.form
-    
-    # Update user in database
-    data = db._read_encrypted()
-    users = data.get('users', [])
-    
-    for user_data in users:
-        if user_data['id'] == user_id:
-            if username:
-                user_data['username'] = username
-            if email:
-                user_data['email'] = email
-            if balance:
-                try:
-                    user_data['balance'] = float(balance)
-                except ValueError:
-                    flash('Invalid balance amount', 'error')
-                    return redirect(url_for('admin.edit_user', user_id=user_id))
-            if dob:
-                user_data['dob'] = dob
-            user_data['is_admin'] = is_admin
-            user_data['is_frozen'] = is_frozen
-            break
-    
-    data['users'] = users
-    db._write_encrypted(data)
-    
-    flash(f'User {username or user.username} updated successfully', 'success')
-    return redirect(url_for('admin.admin_dashboard'))
+        flash("User not found.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
 
-@admin_bp.route('/admin/send_notice/<int:user_id>')
+    username = (request.form.get("username") or "").strip()
+    email = (request.form.get("email") or "").strip().lower()
+    balance_raw = request.form.get("balance")
+    dob = (request.form.get("dob") or "").strip()
+    is_admin = "is_admin" in request.form
+    is_frozen = "is_frozen" in request.form
+
+    if user_id == current_user.id and not is_admin:
+        flash("You cannot remove your own administrator privileges.", "error")
+        return redirect(url_for("admin.edit_user", user_id=user_id))
+    if user_id == current_user.id and is_frozen:
+        flash("You cannot freeze your own account.", "error")
+        return redirect(url_for("admin.edit_user", user_id=user_id))
+    if email and not EMAIL_RE.match(email):
+        flash("Invalid email address.", "error")
+        return redirect(url_for("admin.edit_user", user_id=user_id))
+    if User.get_by_email(email) and User.get_by_email(email).id != user_id:
+        flash("Email is already used by another account.", "error")
+        return redirect(url_for("admin.edit_user", user_id=user_id))
+    if User.get_by_username(username) and User.get_by_username(username).id != user_id:
+        flash("Username is already used by another account.", "error")
+        return redirect(url_for("admin.edit_user", user_id=user_id))
+
+    db.update_one("users", {"id": user_id}, {
+        "username": username or user.username,
+        "email": email or user.email,
+        "dob": dob or user.dob,
+        "is_admin": is_admin,
+        "is_frozen": is_frozen,
+    })
+
+    if balance_raw not in (None, ""):
+        try:
+            target_balance = float(balance_raw)
+        except ValueError:
+            flash("Invalid balance amount.", "error")
+            return redirect(url_for("admin.edit_user", user_id=user_id))
+        if target_balance < 0:
+            flash("Balance cannot be negative.", "error")
+            return redirect(url_for("admin.edit_user", user_id=user_id))
+        fresh = User.get_by_id(user_id)
+        delta = round(target_balance - fresh.balance, 2)
+        if delta != 0 and not fresh.update_balance(delta, "Administrator balance adjustment"):
+            flash("Could not apply the balance adjustment.", "error")
+            return redirect(url_for("admin.edit_user", user_id=user_id))
+        audit("admin_balance_adjusted", target=user_id, old_balance=user.balance, new_balance=target_balance)
+
+    audit("admin_user_updated", target=user_id)
+    flash(f"User {username or user.username} updated successfully.", "success")
+    return redirect(url_for("admin.admin_dashboard"))
+
+
+@admin_bp.route("/admin/send_notice/<int:user_id>")
 @login_required
 @admin_required
 def send_notice_form(user_id):
-    """Show form to send notice to user"""
     user = User.get_by_id(user_id)
     if not user:
-        flash('User not found', 'error')
-        return redirect(url_for('admin.admin_dashboard'))
-    
-    return render_template('admin/send_notice.html', user=user)
+        flash("User not found.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
+    return render_template("admin/send_notice.html", user=user)
 
-@admin_bp.route('/admin/send_notice/<int:user_id>', methods=['POST'])
+
+@admin_bp.route("/admin/send_notice/<int:user_id>", methods=["POST"])
 @login_required
 @admin_required
 def send_notice(user_id):
-    """Send notice to user and email"""
     user = User.get_by_id(user_id)
     if not user:
-        flash('User not found', 'error')
-        return redirect(url_for('admin.admin_dashboard'))
-    
-    title = request.form.get('title')
-    content = request.form.get('content')
-    send_email = 'send_email' in request.form
-    
+        flash("User not found.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
+
+    title = (request.form.get("title") or "").strip()
+    content = (request.form.get("content") or "").strip()
+    send_email_flag = "send_email" in request.form
     if not title or not content:
-        flash('Title and content are required', 'error')
-        return redirect(url_for('admin.send_notice_form', user_id=user_id))
-    
-    # Create notice
-    notice = Notice.create(title, content, user_id, current_user.id)
-    
-    # Send email if requested
-    if send_email:
+        flash("Title and content are required.", "error")
+        return redirect(url_for("admin.send_notice_form", user_id=user_id))
+
+    Notice.create(title, content, user_id, current_user.id)
+    if send_email_flag:
         try:
             from utils.email_sender import send_notice_email
             send_notice_email(user.email, user.username, title, content)
-            flash(f'Notice sent to {user.username} and email delivered', 'success')
-        except Exception as e:
-            flash(f'Notice sent to {user.username} but email failed: {str(e)}', 'warning')
-    else:
-        flash(f'Notice sent to {user.username}', 'success')
-    
-    return redirect(url_for('admin.admin_dashboard'))
+        except Exception:
+            logger.exception("Notice email failed")
+    audit("notice_sent", target=user_id, title=title)
+    flash(f"Notice sent to {user.username}.", "success")
+    return redirect(url_for("admin.admin_dashboard"))
 
-@admin_bp.route('/admin/generate_id_card/<int:user_id>')
+
+@admin_bp.route("/admin/generate_id_card/<int:user_id>")
 @login_required
 @admin_required
 def generate_id_card(user_id):
-    """Generate comprehensive Republic of Lania ID card for user"""
     user = User.get_by_id(user_id)
     if not user:
-        flash('User not found', 'error')
-        return redirect(url_for('admin.admin_dashboard'))
-    
-    # Import and use enhanced ID card generator
+        flash("User not found.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
+
     from utils.id_card_generator import generate_republic_lania_id_card
-    
+
     buffer = generate_republic_lania_id_card(user)
-    
-    # Create response with timestamp to avoid caching
-    from datetime import datetime
-    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     response = make_response(buffer.getvalue())
-    response.headers['Content-Type'] = 'application/pdf'
-    response.headers['Content-Disposition'] = f'inline; filename=republic_lania_id_{user.username}_{timestamp}.pdf'
-    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
-    response.headers['Pragma'] = 'no-cache'
-    response.headers['Expires'] = '0'
-    
+    response.headers["Content-Type"] = "application/pdf"
+    response.headers["Content-Disposition"] = f'inline; filename=republic_lania_id_{user.username}_{timestamp}.pdf'
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     return response
 
-@admin_bp.route('/admin/reset_system', methods=['POST'])
+
+@admin_bp.route("/admin/reset_system", methods=["POST"])
 @login_required
 @admin_required
 def reset_system():
-    """Reset the entire system while preserving admin account"""
-    if not current_user.is_admin:
-        flash('Access denied. Admin privileges required.', 'error')
-        return redirect(url_for('admin.admin_dashboard'))
+    """Full reset: requires typed confirmation and the admin's password."""
+    confirmation = (request.form.get("confirmation") or "").strip().upper()
+    password = request.form.get("password") or ""
+    if confirmation != "RESET":
+        flash('Type "RESET" in the confirmation field to proceed.', "error")
+        return redirect(url_for("admin.admin_dashboard"))
+    if not current_user.check_password(password):
+        audit("reset_rejected_bad_password", target=current_user.id)
+        flash("Incorrect administrator password. Reset cancelled.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
 
-    data = db._read_encrypted()
+    backup_path = db.backup("pre-reset")
+    with db.atomic() as data:
+        admins = [user for user in data.get("users", []) if user.get("is_admin")]
+        for admin in admins:
+            admin["is_frozen"] = False
+            admin["auto_salary_enabled"] = False
+            admin["salary_amount"] = 0.0
+            admin["last_salary_time"] = None
+            admin["last_spin"] = None
+        data.clear()
+        data["users"] = admins
+        data["audit_log"] = [{
+            "id": 1,
+            "action": "system_reset",
+            "actor_id": current_user.id,
+            "actor_username": current_user.username,
+            "target": None,
+            "details": {"backup": backup_path or ""},
+            "ip": request.remote_addr,
+            "timestamp": datetime.utcnow().isoformat(),
+        }]
 
-    # Keep only admin users
-    users = data.get('users', [])
-    data['users'] = [user for user in users if user.get('is_admin', False)]
+    from routes.loans import initialize_loan_types
+    initialize_loan_types()
+    audit("system_reset", backup=backup_path)
+    flash("System reset complete. Administrators were preserved and default configuration restored.", "success")
+    if backup_path:
+        flash(f"Backup created at {backup_path}", "info")
+    return redirect(url_for("admin.admin_dashboard"))
 
-    # Clear all other collections
-    data['transactions'] = []
-    data['products'] = []
-    data['tickets'] = []
-    data['user_tickets'] = []
-    data['vouchers'] = []
-    data['reports'] = []
-    data['stocks'] = []
-    data['user_stocks'] = []
-    data['piggy_banks'] = []
-    data['budgets'] = []
-    data['orders'] = []
-    data['notices'] = []
 
-    # Save the cleaned data
-    db._write_encrypted(data)
-    flash('System has been reset successfully. All non-admin users and their data have been cleared.', 'success')
-    return redirect(url_for('admin.admin_dashboard'))
-
-@admin_bp.route('/admin/marketplace')
+@admin_bp.route("/admin/marketplace")
 @login_required
 @admin_required
 def admin_marketplace():
-    """Admin marketplace management page"""
-    products = Product.get_all()
-    # Include inactive products for admin view
-    data = db._read_encrypted()
-    all_products_data = data.get('products', [])
-    all_products = [Product(**product) for product in all_products_data]
-    
-    return render_template('admin/marketplace.html', products=all_products)
+    products = [Product(**product) for product in db.find_all("products")]
+    return render_template("admin/marketplace.html", products=products)
 
-@admin_bp.route('/admin/remove_product/<int:product_id>', methods=['POST'])
+
+@admin_bp.route("/admin/remove_product/<int:product_id>", methods=["POST"])
 @login_required
 @admin_required
 def admin_remove_product(product_id):
-    """Admin remove any product from marketplace"""
     product = Product.get_by_id(product_id)
-    
     if not product:
-        flash('Product not found', 'error')
-        return redirect(url_for('admin.admin_marketplace'))
-    
-    if product.remove():
-        flash(f'Product "{product.name}" has been removed from the marketplace', 'success')
+        flash("Product not found.", "error")
+    elif product.remove():
+        audit("admin_product_removed", target=product_id, name=product.name)
+        flash(f'Product "{product.name}" removed from the marketplace.', "success")
     else:
-        flash('Error removing product', 'error')
-    
-    return redirect(url_for('admin.admin_marketplace'))
+        flash("Error removing product.", "error")
+    return redirect(url_for("admin.admin_marketplace"))
 
-@admin_bp.route('/admin/restore_product/<int:product_id>', methods=['POST'])
+
+@admin_bp.route("/admin/restore_product/<int:product_id>", methods=["POST"])
 @login_required
 @admin_required
 def admin_restore_product(product_id):
-    """Admin restore a removed product"""
-    data = db._read_encrypted()
-    products = data.get('products', [])
-    
-    for product in products:
-        if product['id'] == product_id:
-            product['is_active'] = True
-            data['products'] = products
-            db._write_encrypted(data)
-            flash(f'Product has been restored to the marketplace', 'success')
-            return redirect(url_for('admin.admin_marketplace'))
-    
-    flash('Product not found', 'error')
-    return redirect(url_for('admin.admin_marketplace'))
+    if db.update_one("products", {"id": product_id}, {"is_active": True}):
+        audit("admin_product_restored", target=product_id)
+        flash("Product restored to the marketplace.", "success")
+    else:
+        flash("Product not found.", "error")
+    return redirect(url_for("admin.admin_marketplace"))
 
-@admin_bp.route('/admin/games')
+
+@admin_bp.route("/admin/games")
 @login_required
 @admin_required
 def admin_games_dashboard():
-    """Admin dashboard for managing all users' game data"""
-    users_data = db.find_all('users')
-    users = [User(**user_data) for user_data in users_data]
-    
-    # Get game saves from localStorage (we'll display instructions for users)
-    return render_template('admin/games_dashboard.html', users=users)
+    users = User.get_all()
+    saves = db.find_all("game_saves")
+    counts = {}
+    for save in saves:
+        counts[save.get("user_id")] = counts.get(save.get("user_id"), 0) + 1
+    return render_template("admin/games_dashboard.html", users=users, save_counts=counts)
 
-@admin_bp.route('/admin/games/user/<int:user_id>')
+
+@admin_bp.route("/admin/games/user/<int:user_id>")
 @login_required
 @admin_required
 def admin_user_games(user_id):
-    """View specific user's game data"""
     user = User.get_by_id(user_id)
     if not user:
-        flash('User not found', 'error')
-        return redirect(url_for('admin.admin_games_dashboard'))
-    
-    return render_template('admin/user_games.html', user=user)
+        flash("User not found.", "error")
+        return redirect(url_for("admin.admin_games_dashboard"))
+    states = {
+        save.get("game_type"): save.get("data")
+        for save in db.find_all("game_saves", {"user_id": user_id})
+    }
+    return render_template("admin/user_games.html", user=user, game_states=states, game_types=sorted(GAME_TYPES))
 
-@admin_bp.route('/admin/games/reset/<int:user_id>/<game_type>', methods=['POST'])
+
+@admin_bp.route("/admin/games/reset/<int:user_id>/<game_type>", methods=["POST"])
 @login_required
 @admin_required
 def admin_reset_game(user_id, game_type):
-    """Reset a user's game data (this will be done via localStorage on client side)"""
     user = User.get_by_id(user_id)
-    if not user:
-        return jsonify({'success': False, 'message': 'User not found'})
-    
-    # Return success - actual reset happens on client side via localStorage
-    return jsonify({'success': True, 'message': f'{game_type} reset for {user.username}'})
+    if not user or game_type not in GAME_TYPES:
+        return jsonify({"success": False, "message": "User or game not found"}), 404
+    db.delete_many("game_saves", {"user_id": user_id, "game_type": game_type})
+    db.insert("game_resets", {
+        "user_id": user_id,
+        "game_type": game_type,
+        "reset_by": current_user.id,
+        "reset_at": datetime.utcnow().isoformat(),
+    })
+    audit("admin_game_reset", target=user_id, game_type=game_type)
+    return jsonify({"success": True, "message": f"{game_type} reset for {user.username}"})
 
-@admin_bp.route('/admin/games/modify/<int:user_id>/<game_type>', methods=['POST'])
+
+@admin_bp.route("/admin/games/modify/<int:user_id>/<game_type>", methods=["POST"])
 @login_required
 @admin_required
 def admin_modify_game(user_id, game_type):
-    """Modify a user's game data"""
     user = User.get_by_id(user_id)
-    if not user:
-        return jsonify({'success': False, 'message': 'User not found'})
-    
-    # Get the modification data from request
-    game_data = request.get_json()
-    
-    # Return the data to be saved on client side
-    return jsonify({'success': True, 'data': game_data, 'message': 'Game data updated'})
+    if not user or game_type not in GAME_TYPES:
+        return jsonify({"success": False, "message": "User or game not found"}), 404
+    payload = request.get_json(silent=True) or {}
+    state = payload.get("state", payload)
+    if not isinstance(state, dict):
+        return jsonify({"success": False, "message": "Game state must be a JSON object"}), 400
+    if len(json.dumps(state)) > 200_000:
+        return jsonify({"success": False, "message": "Game state is too large"}), 400
+
+    existing = db.find_one("game_saves", {"user_id": user_id, "game_type": game_type})
+    if existing:
+        db.update_one("game_saves", {"id": existing["id"]}, {"data": state, "updated_at": datetime.utcnow().isoformat()})
+    else:
+        db.insert("game_saves", {
+            "user_id": user_id,
+            "game_type": game_type,
+            "data": state,
+            "updated_at": datetime.utcnow().isoformat(),
+        })
+    audit("admin_game_modified", target=user_id, game_type=game_type)
+    return jsonify({"success": True, "message": f"{game_type} updated for {user.username}"})
+
+
+@admin_bp.route("/admin/hidden-money", methods=["GET", "POST"])
+@login_required
+@admin_required
+def hidden_money():
+    """Administrator-only hidden money console with a full audit trail."""
+    users = [user for user in User.get_all() if not user.is_admin]
+    if request.method == "POST":
+        try:
+            target_id = int(request.form.get("user_id", 0))
+            amount = float(request.form.get("amount", 0))
+        except (TypeError, ValueError):
+            flash("Select a user and enter a valid amount.", "error")
+            return redirect(url_for("admin.hidden_money"))
+        reason = (request.form.get("reason") or "Administrative injection").strip()[:200]
+
+        if amount <= 0 or amount > 10_000_000:
+            flash("Amount must be between 0 and 10,000,000 BRAD.", "error")
+            return redirect(url_for("admin.hidden_money"))
+
+        target = User.get_by_id(target_id)
+        if not target:
+            flash("User not found.", "error")
+            return redirect(url_for("admin.hidden_money"))
+
+        with db.atomic() as data:
+            user = next((u for u in data.get("users", []) if u.get("id") == target.id), None)
+            if user is None or user.get("is_frozen"):
+                flash("Could not credit the account (it may be frozen).", "error")
+                return redirect(url_for("admin.hidden_money"))
+            user["balance"] = round(float(user.get("balance", 0)) + amount, 2)
+            target.balance = user["balance"]
+            _append_transaction(data, target.id, "credit", amount, user["balance"],
+                                f"Hidden money allocation: {reason}")
+            entries = data.setdefault("hidden_money_audit", [])
+            entries.append({
+                "id": max([e.get("id", 0) for e in entries] + [0]) + 1,
+                "admin_id": current_user.id,
+                "admin_username": current_user.username,
+                "target_user_id": target.id,
+                "target_username": target.username,
+                "amount": round(amount, 2),
+                "reason": reason,
+                "timestamp": datetime.utcnow().isoformat(),
+            })
+        audit("hidden_money_credited", target=target.id, amount=amount, reason=reason)
+        flash(f"Credited {amount:.2f} BRAD to {target.username}.", "success")
+        return redirect(url_for("admin.hidden_money"))
+
+    audits = db.find_all("hidden_money_audit")
+    audits.sort(key=lambda item: item.get("timestamp", ""), reverse=True)
+    total_injected = round(sum(float(item.get("amount", 0)) for item in audits), 2)
+    return render_template("admin/hidden_money.html", users=users, audits=audits[:100], total_injected=total_injected)
+
+
+@admin_bp.route("/admin/make_rbl_admin", methods=["POST"])
+@login_required
+@admin_required
+def make_rbl_admin():
+    """Legacy maintenance action kept for compatibility."""
+    data = db.find_all("users")
+    for user in data:
+        if user.get("id") == 5 or user.get("username") == "Reserve Bank of Lania":
+            db.update_one("users", {"id": user["id"]}, {"is_admin": True})
+            audit("admin_granted", target=user["id"], username=user.get("username"))
+            flash("Reserve Bank of Lania has been made an admin.", "success")
+            return redirect(url_for("admin.admin_dashboard"))
+    flash("Reserve Bank of Lania account not found.", "info")
+    return redirect(url_for("admin.admin_dashboard"))
+
+
+@admin_bp.route("/admin/remove_rbl_admin", methods=["POST"])
+@login_required
+@admin_required
+def remove_rbl_admin():
+    data = db.find_all("users")
+    for user in data:
+        if user.get("id") == 5 or user.get("username") == "Reserve Bank of Lania":
+            if user.get("id") == current_user.id:
+                flash("You cannot remove your own admin status.", "error")
+                return redirect(url_for("admin.admin_dashboard"))
+            db.update_one("users", {"id": user["id"]}, {"is_admin": False})
+            audit("admin_revoked", target=user["id"], username=user.get("username"))
+            flash("Admin status removed from Reserve Bank of Lania.", "success")
+            return redirect(url_for("admin.admin_dashboard"))
+    flash("Reserve Bank of Lania account not found.", "info")
+    return redirect(url_for("admin.admin_dashboard"))

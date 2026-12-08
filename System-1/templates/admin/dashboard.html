@@ -245,12 +245,16 @@
                 <h5 class="card-title">Reserve Bank of Lania Admin Management</h5>
                 <p class="card-text">You can change the admin status of the Reserve Bank of Lania account here.</p>
                 <div class="d-flex gap-2">
-                    <a href="{{ url_for('admin.make_rbl_admin') }}" class="btn btn-primary">
-                        <i class="bi bi-person-check"></i> Make RBL Admin
-                    </a>
-                    <a href="{{ url_for('admin.remove_rbl_admin') }}" class="btn btn-warning">
-                        <i class="bi bi-person-x"></i> Remove RBL Admin
-                    </a>
+                    <form method="POST" action="{{ url_for('admin.make_rbl_admin') }}" class="d-inline">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-person-check"></i> Make RBL Admin
+                        </button>
+                    </form>
+                    <form method="POST" action="{{ url_for('admin.remove_rbl_admin') }}" class="d-inline">
+                        <button type="submit" class="btn btn-warning">
+                            <i class="bi bi-person-x"></i> Remove RBL Admin
+                        </button>
+                    </form>
                 </div>
             </div>
         </div>
@@ -263,9 +267,18 @@
             <div class="card-body">
                 <h5 class="card-title text-danger">Reset System</h5>
                 <p class="card-text">This action will remove all non-admin users, transactions, products, tickets, and other data. This cannot be undone!</p>
-                <form action="{{ url_for('admin.reset_system') }}" method="POST">
-                    <button type="submit" class="btn btn-danger" 
-                            onclick="return confirm('WARNING: This will delete all users (except admins) and all system data. This action cannot be undone. Are you absolutely sure?')">
+                <form action="{{ url_for('admin.reset_system') }}" method="POST"
+                      onsubmit="return confirm('WARNING: This will delete all users (except admins) and all system data. This action cannot be undone. Are you absolutely sure?')">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="mb-3">
+                        <label class="form-label">Type RESET to confirm</label>
+                        <input type="text" class="form-control" name="confirmation" placeholder="RESET" required autocomplete="off">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Your administrator password</label>
+                        <input type="password" class="form-control" name="password" required autocomplete="current-password">
+                    </div>
+                    <button type="submit" class="btn btn-danger">
                         <i class="bi bi-exclamation-triangle"></i> Reset System
                     </button>
                 </form>

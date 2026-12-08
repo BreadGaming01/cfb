@@ -1,80 +1,170 @@
-import os
-import logging
-from flask import Flask, redirect, url_for, render_template, request
-from flask_login import LoginManager, current_user
-from werkzeug.middleware.proxy_fix import ProxyFix
-from models import User
-from routes.savings import savings_bp
+"""Flask application factory for Chaddi Fun Bank."""
 
-# Configure logging
-logging.basicConfig(level=logging.DEBUG)
+from __future__ import annotations
+
+import logging
+import os
+import secrets
+import sys
+import threading
+from datetime import timedelta
+
+from flask import Flask, jsonify, redirect, render_template, request, url_for
+from flask_login import LoginManager, current_user, login_required
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+from models import User
+from utils.db import DatabaseError, db
+from utils.security import init_csrf
+
 logger = logging.getLogger(__name__)
 
-def get_base_url():
-    """Get the base URL for the application, works on Replit, local, and Pydroid 3"""
-    # Check for environment variable override first (useful for Pydroid 3 or custom setups)
-    public_url = os.environ.get('PUBLIC_BASE_URL')
-    if public_url:
-        return public_url.rstrip('/')
 
-    # Check for Replit environment
-    replit_dev_domain = os.environ.get('REPLIT_DEV_DOMAIN')
-    if replit_dev_domain:
-        return f'https://{replit_dev_domain}'
+def _load_or_create_session_secret() -> str:
+    configured = os.environ.get("SESSION_SECRET")
+    if configured:
+        return configured
 
-    # Fallback to request-based URL (works locally)
+    secret_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", ".session_secret")
+    os.makedirs(os.path.dirname(secret_path), exist_ok=True)
+    if os.path.exists(secret_path):
+        with open(secret_path, "rb") as handle:
+            value = handle.read().strip()
+        if value:
+            return value.decode()
+
+    value = secrets.token_urlsafe(48)
+    with open(secret_path, "w", encoding="utf-8") as handle:
+        handle.write(value)
     try:
-        return request.url_root.rstrip('/')
-    except RuntimeError:
-        # Outside request context, return localhost default
-        return 'http://127.0.0.1:5000'
+        os.chmod(secret_path, 0o600)
+    except OSError:
+        pass
+    return value
 
-def create_app():
+
+def get_base_url() -> str:
+    """Absolute base URL used for QR codes, payment callbacks and reset links."""
+    configured = os.environ.get("PUBLIC_BASE_URL")
+    if configured:
+        return configured.rstrip("/")
+    return request.url_root.rstrip("/")
+
+
+def _ensure_directories() -> None:
+    root = os.path.dirname(os.path.abspath(__file__))
+    for relative in ("data", "data/backups", "static/profile_photos", "static/product_images",
+                     "static/course_uploads", "receipts"):
+        os.makedirs(os.path.join(root, relative), exist_ok=True)
+
+
+def _ensure_admin() -> None:
+    email = os.environ.get("ADMIN_EMAIL", "admin@bank.com").strip().lower()
+    existing = User.get_by_email(email)
+    if existing:
+        if not existing.is_admin:
+            db.update_one("users", {"id": existing.id}, {"is_admin": True})
+            logger.warning("Promoted existing account %s to administrator", email)
+        return
+
+    username = os.environ.get("ADMIN_USERNAME", "admin").strip() or "admin"
+    password = os.environ.get("ADMIN_PASSWORD")
+    generated = False
+    if not password:
+        password = secrets.token_urlsafe(12)
+        generated = True
+
+    User.create(username=username, email=email, password=password, is_admin=True)
+    if generated:
+        credentials_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                        "data", "ADMIN_CREDENTIALS.txt")
+        try:
+            with open(credentials_path, "w", encoding="utf-8") as handle:
+                handle.write(f"email={email}\npassword={password}\n")
+            os.chmod(credentials_path, 0o600)
+        except OSError:
+            logger.error("Could not write the initial administrator credentials file")
+        logger.warning("Created administrator account %s. Temporary password written to %s "
+                       "(delete this file after changing the password).", email, credentials_path)
+
+
+def _start_background_tasks(app: Flask) -> None:
+    if app.config.get("TESTING") or os.environ.get("START_BACKGROUND_TASKS", "1") == "0":
+        return
+    try:
+        from salary_processor import start_salary_processor
+        start_salary_processor()
+    except Exception as exc:  # pragma: no cover - optional worker
+        logger.error("Failed to start salary processor: %s", exc)
+
+    try:
+        from price_updater import start_price_recorder
+        start_price_recorder()
+    except Exception as exc:  # pragma: no cover - optional worker
+        logger.error("Failed to start stock price recorder: %s", exc)
+
+
+def create_app(config: dict | None = None) -> Flask:
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+
     app = Flask(__name__)
-    # Use environment variable for secret key if available, otherwise use a default
-    app.secret_key = os.environ.get("SESSION_SECRET", "default_secret_key_for_development_only")
+    app.config.update(
+        SECRET_KEY=_load_or_create_session_secret(),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "0") == "1",
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
+        MAX_CONTENT_LENGTH=16 * 1024 * 1024,
+        CSRF_ENABLED=os.environ.get("CSRF_ENABLED", "1") != "0",
+        TESTING=False,
+    )
+    if config:
+        app.config.update(config)
 
-    # Add ProxyFix middleware to handle reverse proxy headers (Replit, nginx, etc.)
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1, x_prefix=1)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+    app.config["GET_BASE_URL"] = get_base_url
 
-    # Make get_base_url available in templates and to other modules
-    app.config['GET_BASE_URL'] = get_base_url
-
-    # Initialize login manager
     login_manager = LoginManager()
     login_manager.init_app(app)
-    login_manager.login_view = 'auth.login'
+    login_manager.login_view = "auth.login"
+    login_manager.login_message = "Please log in to continue."
+    login_manager.login_message_category = "warning"
 
     @login_manager.user_loader
     def load_user(user_id):
-        logger.debug(f"Loading user with ID: {user_id}")
-        user = User.get_by_id(int(user_id))
-        logger.debug(f"User loaded: {user}")
-        return user
+        try:
+            return User.get_by_id(int(user_id))
+        except (TypeError, ValueError):
+            return None
 
-    # Register blueprints
+    # Blueprints
+    from routes.admin import admin_bp
     from routes.auth import auth_bp
-    from routes.admin import admin_bp, create_admin_user
     from routes.banking import banking_bp
-    from routes.tickets import tickets_bp
-    from routes.reports import reports_bp
-    from routes.vouchers import vouchers_bp
-    from routes.products import products_bp
-    from routes.stocks import stocks_bp
-    from routes.chat import chat_bp
-    from routes.support import support_bp
-    from routes.notices import notices_bp
-    from routes.loans import loans_bp
-    from routes.salary import salary_bp
     from routes.cards import cards_bp
-    from routes.gamification import gamification_bp
-    from routes.mini_games import mini_games_bp
+    from routes.chat import chat_bp
     from routes.courses import courses_bp
+    from routes.email_test import email_test_bp
+    from routes.gamification import gamification_bp
+    from routes.loans import loans_bp
+    from routes.mini_games import mini_games_bp
+    from routes.notices import notices_bp
     from routes.payment_api import payment_api_bp
+    from routes.products import products_bp
+    from routes.reports import reports_bp
+    from routes.salary import salary_bp
+    from routes.savings import savings_bp
+    from routes.stocks import stocks_bp
+    from routes.support import support_bp
+    from routes.tickets import tickets_bp
+    from routes.vouchers import vouchers_bp
 
-    app.register_blueprint(auth_bp, url_prefix='/auth')
+    app.register_blueprint(auth_bp, url_prefix="/auth")
     app.register_blueprint(admin_bp)
-    app.register_blueprint(banking_bp, url_prefix='/banking')
+    app.register_blueprint(banking_bp, url_prefix="/banking")
     app.register_blueprint(tickets_bp)
     app.register_blueprint(reports_bp)
     app.register_blueprint(vouchers_bp)
@@ -91,33 +181,89 @@ def create_app():
     app.register_blueprint(mini_games_bp)
     app.register_blueprint(courses_bp)
     app.register_blueprint(payment_api_bp)
+    app.register_blueprint(email_test_bp)
 
-    # Create initial admin user
-    create_admin_user()
+    init_csrf(app)
 
-    # Start automatic salary processor
-    try:
-        from salary_processor import start_salary_processor
-        start_salary_processor()
-        logger.info("Automatic salary processor started")
-    except Exception as e:
-        logger.error(f"Failed to start salary processor: {e}")
+    @app.after_request
+    def _security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; "
+            "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; "
+            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net; "
+            "img-src 'self' data: https:; "
+            "connect-src 'self'; "
+            "frame-src 'self' https://www.youtube.com https://youtube.com; "
+            "object-src 'self'; base-uri 'self'; form-action 'self'",
+        )
+        return response
 
-    @app.route('/')
+    @app.route("/")
     def index():
         if current_user.is_authenticated:
             if current_user.is_admin:
-                return redirect(url_for('admin.admin_dashboard'))
-            return redirect(url_for('dashboard'))
-        return redirect(url_for('auth.login'))
+                return redirect(url_for("admin.admin_dashboard"))
+            return redirect(url_for("dashboard"))
+        return redirect(url_for("auth.login"))
 
-    @app.route('/login')
+    @app.route("/login")
     def login_redirect():
-        """Convenience redirect from /login to /auth/login"""
-        return redirect(url_for('auth.login'))
+        return redirect(url_for("auth.login"))
 
-    @app.route('/dashboard')
+    @app.route("/dashboard")
+    @login_required
     def dashboard():
-        return render_template('dashboard.html')
+        return render_template("dashboard.html")
 
+    @app.route("/health")
+    def health():
+        try:
+            users = db.count("users")
+            return jsonify({"status": "ok", "database": "ok", "users": users})
+        except Exception as exc:
+            logger.exception("Health check failed")
+            return jsonify({"status": "error", "database": str(exc)}), 500
+
+    @app.errorhandler(403)
+    def forbidden(_error):
+        if request.is_json:
+            return jsonify({"error": "Forbidden"}), 403
+        return render_template("errors/403.html"), 403
+
+    @app.errorhandler(404)
+    def not_found(_error):
+        if request.is_json:
+            return jsonify({"error": "Not found"}), 404
+        return render_template("errors/404.html"), 404
+
+    @app.errorhandler(413)
+    def too_large(_error):
+        if request.is_json:
+            return jsonify({"error": "Upload too large"}), 413
+        return render_template("errors/413.html"), 413
+
+    @app.errorhandler(500)
+    def server_error(error):
+        logger.exception("Unhandled server error: %s", error)
+        if request.is_json:
+            return jsonify({"error": "Internal server error"}), 500
+        return render_template("errors/500.html"), 500
+
+    _ensure_directories()
+
+    try:
+        _ensure_admin()
+        from routes.loans import initialize_loan_types
+        initialize_loan_types()
+    except DatabaseError:
+        raise
+    except Exception:
+        logger.exception("Application initialisation failed")
+
+    _start_background_tasks(app)
     return app

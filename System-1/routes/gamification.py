@@ -1,10 +1,14 @@
 
-from flask import Blueprint, render_template, request, jsonify, flash, redirect, url_for
+from flask import Blueprint, render_template, request, jsonify, flash, redirect, url_for, session
 from flask_login import login_required, current_user
 from models import User
 from utils.db import db
+import json
 import random
+import secrets
 from datetime import datetime, timedelta
+
+from utils.security import rate_limit
 
 gamification_bp = Blueprint('gamification', __name__)
 
@@ -384,36 +388,40 @@ def financial_trivia():
         }
     ]
     
-    # Randomly select 10 questions
+    # Randomly select 10 questions and keep the authoritative set server-side
     selected_questions = random.sample(all_questions, min(10, len(all_questions)))
-    
-    return render_template('games/trivia.html', questions=selected_questions)
+    token = secrets.token_urlsafe(18)
+    session['trivia_attempt'] = {'token': token, 'questions': selected_questions}
+    return render_template('games/trivia.html', questions=selected_questions, trivia_token=token)
 
 @gamification_bp.route('/games/trivia/award', methods=['POST'])
 @login_required
+@rate_limit("trivia_award", limit=5, window_seconds=300)
 def award_trivia_brad():
-    """Award BRAD for trivia completion"""
+    """Award BRAD using the server-held question set, never a client score."""
+    attempt = session.pop('trivia_attempt', None)
+    if not attempt or not isinstance(attempt.get('questions'), list):
+        return jsonify({'success': False, 'message': 'No active trivia attempt'}), 400
+    if (request.form.get('token') or '') != attempt.get('token'):
+        return jsonify({'success': False, 'message': 'Invalid trivia token'}), 400
     try:
-        score = int(request.form.get('score', 0))
-        total = int(request.form.get('total', 0))
-        
-        if score < 0 or score > total:
-            return jsonify({'success': False, 'message': 'Invalid score'})
-        
-        # Award 50 BRAD per correct answer
-        earned = score * 50
-        
-        if earned > 0:
-            current_user.update_balance(earned, f'Money Trivia reward - {score}/{total} correct')
-            return jsonify({
-                'success': True,
-                'earned': earned,
-                'new_balance': current_user.balance
-            })
-        
-        return jsonify({'success': True, 'earned': 0})
-    except Exception as e:
-        return jsonify({'success': False, 'message': str(e)})
+        answers = json.loads(request.form.get('answers') or '[]')
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'message': 'Invalid answers'}), 400
+    questions = attempt['questions']
+    if not isinstance(answers, list) or len(answers) != len(questions):
+        return jsonify({'success': False, 'message': 'Incomplete answers'}), 400
+    score = sum(
+        1 for answer, question in zip(answers, questions)
+        if isinstance(answer, int) and answer == question.get('correct')
+    )
+    earned = score * 50
+    if earned > 0:
+        if not current_user.update_balance(earned, f'Money Trivia reward - {score}/{len(questions)} correct'):
+            return jsonify({'success': False, 'message': 'Unable to credit reward'}), 400
+    return jsonify({'success': True, 'earned': earned, 'score': score,
+                    'total': len(questions), 'new_balance': current_user.balance})
+
 
 @gamification_bp.route('/social/leaderboard')
 @login_required

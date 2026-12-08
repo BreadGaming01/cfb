@@ -1,137 +1,346 @@
+"""Encrypted, thread-safe JSON document store.
+
+The database is a single Fernet-encrypted JSON file. Reads and writes are
+serialized with a process-wide re-entrant lock plus an advisory file lock so
+that multiple worker processes cannot interleave read-modify-write cycles.
+``db.atomic()`` groups several model operations into a single durable write.
+"""
+
+from __future__ import annotations
+
+import base64
+import copy
 import json
-import os
 import logging
-from typing import Dict, List, Optional, Any
-from cryptography.fernet import Fernet
+import os
+import shutil
+import threading
+from contextlib import contextmanager
+from datetime import datetime
+from typing import Any, Dict, Iterator, List, Optional
+
+from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
-import base64
+
+try:  # POSIX only; the app still works on platforms without fcntl.
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None
 
 logger = logging.getLogger(__name__)
 
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class DatabaseError(RuntimeError):
+    """Raised when the database cannot be read or written safely."""
+
+
 class SecureJSONDB:
-    def __init__(self, db_path: str = 'data/db.json'):
-        self.db_path = db_path
+    def __init__(self, db_path: Optional[str] = None):
+        self.db_path = os.path.abspath(
+            db_path or os.environ.get("DB_PATH") or os.path.join(PROJECT_ROOT, "data", "db.json")
+        )
+        self.data_dir = os.path.dirname(self.db_path)
+        self.key_file = os.path.abspath(
+            os.environ.get("DB_KEY_FILE") or os.path.join(self.data_dir, ".key")
+        )
+        self.lock_path = self.db_path + ".lock"
+        self.backup_dir = os.path.join(self.data_dir, "backups")
+
+        self._lock = threading.RLock()
+        self._tx: Optional[Dict[str, Any]] = None
+        self._tx_depth = 0
+
         self._ensure_data_dir()
-
-        # Generate or load encryption key
         self.key = self._get_or_create_key()
-        self.fernet = Fernet(self.key)
-
-        # Initialize database if it doesn't exist
-        if not os.path.exists(self.db_path):
-            logger.info("Initializing new database")
-            self._write_encrypted({})
-
-    def _ensure_data_dir(self):
         try:
-            os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
-            logger.info(f"Ensured data directory exists at {os.path.dirname(self.db_path)}")
-        except Exception as e:
-            logger.error(f"Failed to create data directory: {e}")
-            raise
+            self.fernet = Fernet(self.key)
+        except (ValueError, TypeError) as exc:
+            raise DatabaseError(
+                "DB_ENCRYPTION_KEY is not a valid Fernet key. Generate one with "
+                "`python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\"`."
+            ) from exc
+
+        if not os.path.exists(self.db_path):
+            logger.info("Initialising new encrypted database at %s", self.db_path)
+            self._write_to_disk({})
+        else:
+            # Fail fast on a key mismatch instead of silently discarding data.
+            self._load_from_disk()
+
+    # ── storage setup ──────────────────────────────────────────────────────
+    def _ensure_data_dir(self) -> None:
+        os.makedirs(self.data_dir, exist_ok=True)
+        os.makedirs(self.backup_dir, exist_ok=True)
 
     def _get_or_create_key(self) -> bytes:
-        key_file = 'data/.key'
-        try:
-            if os.path.exists(key_file):
-                with open(key_file, 'rb') as f:
-                    logger.info("Loading existing encryption key")
-                    return f.read()
-
-            # Generate a new key
-            logger.info("Generating new encryption key")
-            salt = os.urandom(16)
-            kdf = PBKDF2HMAC(
-                algorithm=hashes.SHA256(),
-                length=32,
-                salt=salt,
-                iterations=100000,
-            )
-            key = base64.urlsafe_b64encode(kdf.derive(os.urandom(32)))
-
-            # Save the key
-            with open(key_file, 'wb') as f:
-                f.write(key)
+        env_key = os.environ.get("DB_ENCRYPTION_KEY")
+        if env_key:
+            key = env_key.encode()
+            try:
+                Fernet(key)
+            except (ValueError, TypeError) as exc:
+                raise DatabaseError("DB_ENCRYPTION_KEY is not a valid Fernet key") from exc
             return key
-        except Exception as e:
-            logger.error(f"Error handling encryption key: {e}")
+
+        if os.path.exists(self.key_file):
+            with open(self.key_file, "rb") as handle:
+                key = handle.read().strip()
+            try:
+                Fernet(key)
+            except (ValueError, TypeError) as exc:
+                raise DatabaseError(
+                    f"The database key file {self.key_file} is corrupt or invalid"
+                ) from exc
+            return key
+
+        # A database without its key cannot be decrypted. Never replace it.
+        if os.path.exists(self.db_path) and os.path.getsize(self.db_path) > 0:
+            raise DatabaseError(
+                f"Found existing database {self.db_path} but no key file {self.key_file}. "
+                "Restore the matching key or move the database aside before starting."
+            )
+
+        salt = os.urandom(16)
+        kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=200_000)
+        key = base64.urlsafe_b64encode(kdf.derive(os.urandom(32)))
+        with open(self.key_file, "wb") as handle:
+            handle.write(key)
+        try:
+            os.chmod(self.key_file, 0o600)
+        except OSError:
+            pass
+        logger.info("Generated a new database encryption key at %s", self.key_file)
+        return key
+
+    # ── locking ────────────────────────────────────────────────────────────
+    @contextmanager
+    def _file_lock(self, exclusive: bool) -> Iterator[None]:
+        if fcntl is None:
+            yield
+            return
+        fd = os.open(self.lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+            yield
+        finally:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                os.close(fd)
+
+    # ── disk I/O ───────────────────────────────────────────────────────────
+    def _load_from_disk(self) -> Dict[str, Any]:
+        if not os.path.exists(self.db_path):
+            return {}
+        with open(self.db_path, "rb") as handle:
+            raw = handle.read()
+        if not raw:
+            return {}
+
+        # One-time migration from the old plaintext format.
+        if raw.lstrip().startswith(b"{"):
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError) as exc:
+                raise DatabaseError("Database file contains invalid plaintext JSON") from exc
+            logger.warning("Migrating plaintext database to encrypted storage")
+            self._write_to_disk(data)
+            return data
+
+        try:
+            decrypted = self.fernet.decrypt(raw)
+        except InvalidToken as exc:
+            raise DatabaseError(
+                "The database exists but cannot be decrypted with the configured key. "
+                "Restore the original key file or set DB_ENCRYPTION_KEY to the matching key."
+            ) from exc
+        try:
+            data = json.loads(decrypted.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise DatabaseError("Decrypted database is not valid JSON") from exc
+        if not isinstance(data, dict):
+            raise DatabaseError("Database root must be a JSON object")
+        return data
+
+    def _write_to_disk(self, data: Dict[str, Any]) -> None:
+        payload = self.fernet.encrypt(json.dumps(data, separators=(",", ":")).encode("utf-8"))
+        tmp_path = f"{self.db_path}.tmp.{os.getpid()}.{threading.get_ident()}"
+        try:
+            with open(tmp_path, "wb") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                os.chmod(tmp_path, 0o600)
+            except OSError:
+                pass
+            os.replace(tmp_path, self.db_path)
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
             raise
 
-    def _read_encrypted(self) -> Dict:
-        try:
-            if not os.path.exists(self.db_path):
-                logger.info("Database file doesn't exist, returning empty dict")
-                return {}
+    # ── public transaction API ─────────────────────────────────────────────
+    @contextmanager
+    def atomic(self) -> Iterator[Dict[str, Any]]:
+        """Run a group of read/modify/write operations as one durable commit."""
+        with self._lock:
+            if self._tx is not None:
+                self._tx_depth += 1
+                try:
+                    yield self._tx
+                finally:
+                    self._tx_depth -= 1
+                return
 
-            with open(self.db_path, 'rb') as f:
-                encrypted_data = f.read()
-                if not encrypted_data:
-                    logger.info("Empty database file, returning empty dict")
-                    return {}
-                decrypted_data = self.fernet.decrypt(encrypted_data)
-                return json.loads(decrypted_data)
-        except Exception as e:
-            logger.error(f"Error reading database: {e}")
-            raise
+            with self._file_lock(exclusive=True):
+                self._tx = self._load_from_disk()
+                try:
+                    yield self._tx
+                except Exception:
+                    self._tx = None
+                    raise
+                else:
+                    data = self._tx
+                    self._tx = None
+                    self._write_to_disk(data)
 
-    def _write_encrypted(self, data: Dict) -> None:
-        try:
-            encrypted_data = self.fernet.encrypt(json.dumps(data).encode())
-            with open(self.db_path, 'wb') as f:
-                f.write(encrypted_data)
-            logger.info("Successfully wrote to database")
-        except Exception as e:
-            logger.error(f"Error writing to database: {e}")
-            raise
+    def _current(self) -> Dict[str, Any]:
+        with self._lock:
+            if self._tx is not None:
+                return copy.deepcopy(self._tx)
+            with self._file_lock(exclusive=False):
+                return self._load_from_disk()
 
-    def find_one(self, collection: str, query: Dict) -> Optional[Dict]:
-        try:
-            data = self._read_encrypted()
-            collection_data = data.get(collection, [])
+    # ── compatibility read/write helpers used by the models ────────────────
+    def _read_encrypted(self) -> Dict[str, Any]:
+        return self._current()
 
-            for item in collection_data:
-                if all(item.get(k) == v for k, v in query.items()):
-                    return item
-            return None
-        except Exception as e:
-            logger.error(f"Error in find_one operation: {e}")
-            raise
+    def _write_encrypted(self, data: Dict[str, Any]) -> None:
+        with self._lock:
+            if self._tx is not None:
+                self._tx = copy.deepcopy(data)
+                return
+            with self._file_lock(exclusive=True):
+                self._write_to_disk(data)
 
-    def find_all(self, collection: str, query: Optional[Dict] = None) -> List[Dict]:
-        try:
-            data = self._read_encrypted()
-            collection_data = data.get(collection, [])
+    # ── CRUD ───────────────────────────────────────────────────────────────
+    def find_one(self, collection: str, query: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        data = self._current()
+        for item in data.get(collection, []):
+            if all(item.get(key) == value for key, value in query.items()):
+                return copy.deepcopy(item)
+        return None
 
-            if not query:
-                return collection_data
-
-            return [
-                item for item in collection_data
-                if all(item.get(k) == v for k, v in query.items())
+    def find_all(self, collection: str, query: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+        data = self._current()
+        items = data.get(collection, [])
+        if query:
+            items = [
+                item for item in items
+                if all(item.get(key) == value for key, value in query.items())
             ]
-        except Exception as e:
-            logger.error(f"Error in find_all operation: {e}")
-            raise
+        return copy.deepcopy(items)
 
-    def insert(self, collection: str, document: Dict) -> Dict:
-        try:
-            data = self._read_encrypted()
+    def count(self, collection: str, query: Optional[Dict[str, Any]] = None) -> int:
+        return len(self.find_all(collection, query))
 
-            if collection not in data:
-                data[collection] = []
+    def next_id(self, collection: str) -> int:
+        data = self._current()
+        ids = [item.get("id", 0) for item in data.get(collection, []) if isinstance(item.get("id", 0), int)]
+        return max(ids + [0]) + 1
 
-            # Auto-increment ID
-            existing_ids = [doc.get('id', 0) for doc in data[collection]]
-            next_id = max(existing_ids + [0]) + 1
-            document['id'] = next_id
+    def insert(self, collection: str, document: Dict[str, Any]) -> Dict[str, Any]:
+        with self.atomic() as data:
+            items = data.setdefault(collection, [])
+            if not isinstance(items, list):
+                raise DatabaseError(f"Collection {collection} is not a list")
+            document = dict(document)
+            document["id"] = max(
+                [item.get("id", 0) for item in items if isinstance(item.get("id", 0), int)] + [0]
+            ) + 1
+            items.append(document)
+        return copy.deepcopy(document)
 
-            data[collection].append(document)
-            self._write_encrypted(data)
-            logger.info(f"Successfully inserted document into {collection}")
-            return document
-        except Exception as e:
-            logger.error(f"Error in insert operation: {e}")
-            raise
+    def update_one(self, collection: str, query: Dict[str, Any], updates: Dict[str, Any]) -> bool:
+        with self.atomic() as data:
+            for item in data.get(collection, []):
+                if all(item.get(key) == value for key, value in query.items()):
+                    item.update(updates)
+                    return True
+        return False
+
+    def update_many(self, collection: str, query: Dict[str, Any], updates: Dict[str, Any]) -> int:
+        changed = 0
+        with self.atomic() as data:
+            for item in data.get(collection, []):
+                if all(item.get(key) == value for key, value in query.items()):
+                    item.update(updates)
+                    changed += 1
+        return changed
+
+    def delete_one(self, collection: str, query: Dict[str, Any]) -> bool:
+        with self.atomic() as data:
+            items = data.get(collection, [])
+            for index, item in enumerate(items):
+                if all(item.get(key) == value for key, value in query.items()):
+                    del items[index]
+                    return True
+        return False
+
+    def delete_many(self, collection: str, query: Dict[str, Any]) -> int:
+        removed = 0
+        with self.atomic() as data:
+            kept = []
+            for item in data.get(collection, []):
+                if all(item.get(key) == value for key, value in query.items()):
+                    removed += 1
+                else:
+                    kept.append(item)
+            data[collection] = kept
+        return removed
+
+    def get_collection(self, collection: str) -> List[Dict[str, Any]]:
+        return self.find_all(collection)
+
+    # ── maintenance ────────────────────────────────────────────────────────
+    def backup(self, prefix: str = "db-backup") -> Optional[str]:
+        """Copy the encrypted database to data/backups and return the path."""
+        with self._lock:
+            if not os.path.exists(self.db_path):
+                return None
+            os.makedirs(self.backup_dir, exist_ok=True)
+            stamp = datetime.utcnow().strftime("%Y%m%d-%H%M%S-%f")
+            destination = os.path.join(self.backup_dir, f"{prefix}-{stamp}.json")
+            with self._file_lock(exclusive=False):
+                shutil.copy2(self.db_path, destination)
+            try:
+                os.chmod(destination, 0o600)
+            except OSError:
+                pass
+            logger.info("Database backup written to %s", destination)
+            return destination
+
+    def reset(self, keep_collections: Optional[List[str]] = None, seed: Optional[Dict[str, Any]] = None) -> str:
+        """Back up, then replace all data except the kept collections."""
+        keep_collections = keep_collections or []
+        backup_path = self.backup("pre-reset")
+        with self.atomic() as data:
+            kept = {name: copy.deepcopy(data.get(name, [])) for name in keep_collections}
+            data.clear()
+            data.update(kept)
+            if seed:
+                data.update(copy.deepcopy(seed))
+        return backup_path
+
+    def ensure_collection(self, collection: str) -> None:
+        with self.atomic() as data:
+            data.setdefault(collection, [])
+
 
 db = SecureJSONDB()

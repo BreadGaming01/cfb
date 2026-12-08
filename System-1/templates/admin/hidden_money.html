@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Hidden Money Console{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2 style="color: var(--space-accent);"><i class="bi bi-safe"></i> Hidden Money Console</h2>
+    <a href="{{ url_for('admin.admin_dashboard') }}" class="btn btn-secondary">Back to Admin</a>
+</div>
+
+<div class="alert alert-warning">
+    <i class="bi bi-exclamation-triangle"></i>
+    This console creates BRAD directly and records every action in the audit log. Total injected: <strong>{{ "%.2f"|format(total_injected) }} BRAD</strong>.
+</div>
+
+<div class="row">
+    <div class="col-lg-5 mb-4">
+        <div class="space-card p-4">
+            <h4>Credit a User</h4>
+            <form method="POST" action="{{ url_for('admin.hidden_money') }}">
+                <div class="mb-3">
+                    <label class="form-label">User</label>
+                    <select class="form-select" name="user_id" required>
+                        <option value="">Select a user</option>
+                        {% for user in users %}
+                        <option value="{{ user.id }}">{{ user.username }} ({{ user.account_number }}) - {{ "%.2f"|format(user.balance) }} BRAD</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Amount (BRAD)</label>
+                    <input type="number" class="form-control" name="amount" min="0.01" max="10000000" step="0.01" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Reason</label>
+                    <input type="text" class="form-control" name="reason" maxlength="200" placeholder="e.g. Event prize" required>
+                </div>
+                <button type="submit" class="space-button">Credit Account</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <div class="space-card p-4">
+            <h4>Recent Injections</h4>
+            {% if audits %}
+            <div class="table-responsive">
+                <table class="table table-dark table-sm align-middle">
+                    <thead><tr><th>Time</th><th>Admin</th><th>User</th><th>Amount</th><th>Reason</th></tr></thead>
+                    <tbody>
+                        {% for audit in audits %}
+                        <tr>
+                            <td class="text-nowrap small">{{ audit.timestamp }}</td>
+                            <td>{{ audit.admin_username }}</td>
+                            <td>{{ audit.target_username }}</td>
+                            <td>{{ "%.2f"|format(audit.amount) }} BRAD</td>
+                            <td class="small">{{ audit.reason }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted mb-0">No hidden money has been created yet.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

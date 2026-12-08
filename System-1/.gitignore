@@ -1,0 +1,40 @@
+# Runtime data (encrypted database, key, session secret, backups, admin credentials)
+data/
+!data/.gitkeep
+receipts/
+.migration_backup/
+
+# Generated / uploaded media
+static/profile_photos/*
+static/product_images/*
+static/course_uploads/*
+!static/profile_photos/.gitkeep
+!static/product_images/.gitkeep
+!static/course_uploads/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Generated documents
+test_id_card.pdf
+updated_id_card.pdf

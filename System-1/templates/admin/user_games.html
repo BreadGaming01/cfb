@@ -1,334 +1,86 @@
-
 {% extends "base.html" %}
-
+{% block title %}Game Management - {{ user.username }}{% endblock %}
 {% block content %}
-<div class="space-card p-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2 style="color: var(--space-accent);">🎮 Game Management - {{ user.username }}</h2>
-        <a href="{{ url_for('admin.admin_games_dashboard') }}" class="btn btn-secondary">
-            <i class="bi bi-arrow-left"></i> Back
-        </a>
-    </div>
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2 style="color: var(--space-accent);"><i class="bi bi-controller"></i> Game Management - {{ user.username }}</h2>
+    <a href="{{ url_for('admin.admin_games_dashboard') }}" class="btn btn-secondary">Back</a>
+</div>
 
-    <div class="alert alert-warning">
-        <i class="bi bi-exclamation-triangle"></i> <strong>Warning:</strong> You are viewing and can modify {{ user.username }}'s game data. Changes are immediate and cannot be undone.
-    </div>
+<div class="alert alert-info">
+    Game saves are stored on the server. Editing here changes the data the user loads on their next visit.
+</div>
 
-    <!-- Business Empire -->
-    <div class="card bg-dark border-primary mb-4">
-        <div class="card-header bg-primary text-white">
-            <h5 class="mb-0">🏢 Business Empire</h5>
-        </div>
-        <div class="card-body">
-            <div id="businessEmpireData">
-                <p class="text-muted">Loading game data...</p>
-            </div>
-            
-            <div class="mt-3">
-                <button class="btn btn-success me-2" onclick="openBusinessEmpireAsUser()">
-                    <i class="bi bi-play-circle"></i> Play as {{ user.username }}
-                </button>
-                <button class="btn btn-warning me-2" onclick="modifyBusinessEmpire()">
-                    <i class="bi bi-pencil"></i> Modify Data
-                </button>
-                <button class="btn btn-danger" onclick="resetBusinessEmpire()">
-                    <i class="bi bi-arrow-clockwise"></i> Reset Game
-                </button>
-            </div>
+{% for game_type in game_types %}
+{% set state = game_states.get(game_type) %}
+<div class="space-card p-4 mb-4" data-game="{{ game_type }}">
+    <div class="d-flex justify-content-between align-items-center">
+        <h4 class="mb-0">
+            {% if game_type == 'business_empire' %}<i class="bi bi-building"></i> Business Empire{% else %}<i class="bi bi-bank"></i> Bank Tycoon{% endif %}
+        </h4>
+        <div>
+            <button class="btn btn-warning btn-sm" onclick="openEditor('{{ game_type }}')">Modify Data</button>
+            <button class="btn btn-danger btn-sm" onclick="resetGame('{{ game_type }}')">Reset Game</button>
         </div>
     </div>
-
-    <!-- Bank Tycoon -->
-    <div class="card bg-dark border-success mb-4">
-        <div class="card-header bg-success text-white">
-            <h5 class="mb-0">🏦 Bank Tycoon</h5>
-        </div>
-        <div class="card-body">
-            <div id="bankTycoonData">
-                <p class="text-muted">Loading game data...</p>
-            </div>
-            
-            <div class="mt-3">
-                <button class="btn btn-success me-2" onclick="openBankTycoonAsUser()">
-                    <i class="bi bi-play-circle"></i> Play as {{ user.username }}
-                </button>
-                <button class="btn btn-warning me-2" onclick="modifyBankTycoon()">
-                    <i class="bi bi-pencil"></i> Modify Data
-                </button>
-                <button class="btn btn-danger" onclick="resetBankTycoon()">
-                    <i class="bi bi-arrow-clockwise"></i> Reset Game
-                </button>
-            </div>
+    <div class="mt-3">
+        {% if state %}
+        <pre class="bg-dark p-3 rounded" style="max-height:300px; overflow:auto;">{{ state|tojson(indent=2) }}</pre>
+        {% else %}
+        <p class="text-warning mb-0">No saved game data found for this user.</p>
+        {% endif %}
+    </div>
+    <div class="editor mt-3" id="editor-{{ game_type }}" style="display:none;">
+        <label class="form-label">Game State (JSON object)</label>
+        <textarea class="form-control font-monospace" rows="12" id="state-{{ game_type }}">{{ state|tojson(indent=2) if state else '{}' }}</textarea>
+        <div class="mt-2">
+            <button class="btn btn-primary" onclick="saveGame('{{ game_type }}')">Save Changes</button>
+            <button class="btn btn-secondary" onclick="closeEditor('{{ game_type }}')">Cancel</button>
         </div>
     </div>
 </div>
+{% endfor %}
+{% endblock %}
 
-<!-- Modify Business Empire Modal -->
-<div class="modal fade" id="modifyBusinessModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content bg-dark text-light">
-            <div class="modal-header">
-                <h5 class="modal-title">Modify Business Empire Data</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <div class="mb-3">
-                    <label class="form-label">Empire Cash</label>
-                    <input type="number" class="form-control" id="modifyCash" step="0.01">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Total Earned</label>
-                    <input type="number" class="form-control" id="modifyEarned" step="0.01">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Businesses (JSON format)</label>
-                    <textarea class="form-control" id="modifyBusinesses" rows="10"></textarea>
-                    <small class="text-muted">Edit the JSON data carefully</small>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                <button type="button" class="btn btn-primary" onclick="saveBusinessEmpireChanges()">Save Changes</button>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Modify Bank Tycoon Modal -->
-<div class="modal fade" id="modifyBankModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content bg-dark text-light">
-            <div class="modal-header">
-                <h5 class="modal-title">Modify Bank Tycoon Data</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <div class="mb-3">
-                    <label class="form-label">Bank Funds</label>
-                    <input type="number" class="form-control" id="modifyFunds" step="0.01">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Total Profit</label>
-                    <input type="number" class="form-control" id="modifyProfit" step="0.01">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Game Data (JSON format)</label>
-                    <textarea class="form-control" id="modifyBankData" rows="10"></textarea>
-                    <small class="text-muted">Edit the JSON data carefully</small>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                <button type="button" class="btn btn-primary" onclick="saveBankTycoonChanges()">Save Changes</button>
-            </div>
-        </div>
-    </div>
-</div>
-
+{% block extra_scripts %}
 <script>
 const userId = {{ user.id }};
-const username = "{{ user.username }}";
 
-// Load game data on page load
-document.addEventListener('DOMContentLoaded', function() {
-    loadBusinessEmpireData();
-    loadBankTycoonData();
-});
-
-function loadBusinessEmpireData() {
-    const saveKey = `businessEmpireSave_user_${userId}`;
-    const saved = localStorage.getItem(saveKey);
-    
-    if (saved) {
-        const data = JSON.parse(saved);
-        document.getElementById('businessEmpireData').innerHTML = `
-            <div class="row">
-                <div class="col-md-4">
-                    <p><strong>Empire Cash:</strong> ${data.cash?.toFixed(0) || 0} 💰</p>
-                </div>
-                <div class="col-md-4">
-                    <p><strong>Total Earned:</strong> ${data.earned?.toFixed(0) || 0} 💎</p>
-                </div>
-                <div class="col-md-4">
-                    <p><strong>Businesses:</strong> ${data.businesses?.length || 0}</p>
-                </div>
-            </div>
-            <details class="mt-2">
-                <summary class="text-info" style="cursor: pointer;">View Raw Data</summary>
-                <pre class="bg-darker p-3 mt-2" style="max-height: 300px; overflow-y: auto;">${JSON.stringify(data, null, 2)}</pre>
-            </details>
-        `;
-    } else {
-        document.getElementById('businessEmpireData').innerHTML = `
-            <p class="text-warning"><i class="bi bi-exclamation-circle"></i> No saved game data found for this user.</p>
-        `;
-    }
+function openEditor(gameType) {
+    document.getElementById('editor-' + gameType).style.display = 'block';
 }
 
-function loadBankTycoonData() {
-    const saveKey = `bankTycoonSave_user_${userId}`;
-    const saved = localStorage.getItem(saveKey);
-    
-    if (saved) {
-        const data = JSON.parse(saved);
-        document.getElementById('bankTycoonData').innerHTML = `
-            <div class="row">
-                <div class="col-md-3">
-                    <p><strong>Bank Funds:</strong> ${data.funds?.toFixed(0) || 0} 💵</p>
-                </div>
-                <div class="col-md-3">
-                    <p><strong>Customers:</strong> ${data.customers || 0} 👥</p>
-                </div>
-                <div class="col-md-3">
-                    <p><strong>Total Profit:</strong> ${data.profit?.toFixed(0) || 0} 💰</p>
-                </div>
-                <div class="col-md-3">
-                    <p><strong>Days Active:</strong> ${data.days || 0}</p>
-                </div>
-            </div>
-            <details class="mt-2">
-                <summary class="text-info" style="cursor: pointer;">View Raw Data</summary>
-                <pre class="bg-darker p-3 mt-2" style="max-height: 300px; overflow-y: auto;">${JSON.stringify(data, null, 2)}</pre>
-            </details>
-        `;
-    } else {
-        document.getElementById('bankTycoonData').innerHTML = `
-            <p class="text-warning"><i class="bi bi-exclamation-circle"></i> No saved game data found for this user.</p>
-        `;
-    }
+function closeEditor(gameType) {
+    document.getElementById('editor-' + gameType).style.display = 'none';
 }
 
-function openBusinessEmpireAsUser() {
-    // Store current user's save temporarily
-    const currentUserSave = localStorage.getItem('businessEmpireSave');
-    if (currentUserSave) {
-        sessionStorage.setItem('admin_businessEmpire_backup', currentUserSave);
-    }
-    
-    // Load target user's save
-    const targetSave = localStorage.getItem(`businessEmpireSave_user_${userId}`);
-    if (targetSave) {
-        localStorage.setItem('businessEmpireSave', targetSave);
-    }
-    
-    // Mark as admin mode
-    sessionStorage.setItem('admin_game_mode', 'true');
-    sessionStorage.setItem('admin_viewing_user', username);
-    
-    // Open game
-    window.open('/games/business-empire', '_blank');
-}
-
-function openBankTycoonAsUser() {
-    const currentUserSave = localStorage.getItem('bankTycoonSave');
-    if (currentUserSave) {
-        sessionStorage.setItem('admin_bankTycoon_backup', currentUserSave);
-    }
-    
-    const targetSave = localStorage.getItem(`bankTycoonSave_user_${userId}`);
-    if (targetSave) {
-        localStorage.setItem('bankTycoonSave', targetSave);
-    }
-    
-    sessionStorage.setItem('admin_game_mode', 'true');
-    sessionStorage.setItem('admin_viewing_user', username);
-    
-    window.open('/games/bank-tycoon', '_blank');
-}
-
-function modifyBusinessEmpire() {
-    const saveKey = `businessEmpireSave_user_${userId}`;
-    const saved = localStorage.getItem(saveKey);
-    
-    if (!saved) {
-        alert('No saved game data found!');
+async function saveGame(gameType) {
+    let state;
+    try {
+        state = JSON.parse(document.getElementById('state-' + gameType).value);
+    } catch (error) {
+        alert('Invalid JSON. Please fix the syntax before saving.');
         return;
     }
-    
-    const data = JSON.parse(saved);
-    document.getElementById('modifyCash').value = data.cash || 0;
-    document.getElementById('modifyEarned').value = data.earned || 0;
-    document.getElementById('modifyBusinesses').value = JSON.stringify(data.businesses || [], null, 2);
-    
-    new bootstrap.Modal(document.getElementById('modifyBusinessModal')).show();
-}
-
-function saveBusinessEmpireChanges() {
-    const saveKey = `businessEmpireSave_user_${userId}`;
-    const saved = localStorage.getItem(saveKey);
-    
-    if (!saved) return;
-    
-    const data = JSON.parse(saved);
-    data.cash = parseFloat(document.getElementById('modifyCash').value) || 0;
-    data.earned = parseFloat(document.getElementById('modifyEarned').value) || 0;
-    
-    try {
-        data.businesses = JSON.parse(document.getElementById('modifyBusinesses').value);
-        localStorage.setItem(saveKey, JSON.stringify(data));
-        
-        bootstrap.Modal.getInstance(document.getElementById('modifyBusinessModal')).hide();
-        loadBusinessEmpireData();
-        alert('✅ Business Empire data updated!');
-    } catch (e) {
-        alert('❌ Invalid JSON format in businesses data!');
-    }
-}
-
-function modifyBankTycoon() {
-    const saveKey = `bankTycoonSave_user_${userId}`;
-    const saved = localStorage.getItem(saveKey);
-    
-    if (!saved) {
-        alert('No saved game data found!');
+    if (typeof state !== 'object' || state === null || Array.isArray(state)) {
+        alert('Game state must be a JSON object.');
         return;
     }
-    
-    const data = JSON.parse(saved);
-    document.getElementById('modifyFunds').value = data.funds || 0;
-    document.getElementById('modifyProfit').value = data.profit || 0;
-    document.getElementById('modifyBankData').value = JSON.stringify(data, null, 2);
-    
-    new bootstrap.Modal(document.getElementById('modifyBankModal')).show();
+    const response = await fetch(`/admin/games/modify/${userId}/${gameType}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state: state })
+    });
+    const data = await response.json();
+    alert(data.message || (data.success ? 'Saved' : 'Could not save'));
+    if (data.success) window.location.reload();
 }
 
-function saveBankTycoonChanges() {
-    try {
-        const data = JSON.parse(document.getElementById('modifyBankData').value);
-        const saveKey = `bankTycoonSave_user_${userId}`;
-        
-        localStorage.setItem(saveKey, JSON.stringify(data));
-        
-        bootstrap.Modal.getInstance(document.getElementById('modifyBankModal')).hide();
-        loadBankTycoonData();
-        alert('✅ Bank Tycoon data updated!');
-    } catch (e) {
-        alert('❌ Invalid JSON format!');
-    }
-}
-
-function resetBusinessEmpire() {
-    if (!confirm(`Reset ${username}'s Business Empire? This cannot be undone!`)) return;
-    
-    const saveKey = `businessEmpireSave_user_${userId}`;
-    localStorage.removeItem(saveKey);
-    loadBusinessEmpireData();
-    alert('✅ Business Empire reset!');
-}
-
-function resetBankTycoon() {
-    if (!confirm(`Reset ${username}'s Bank Tycoon? This cannot be undone!`)) return;
-    
-    const saveKey = `bankTycoonSave_user_${userId}`;
-    localStorage.removeItem(saveKey);
-    loadBankTycoonData();
-    alert('✅ Bank Tycoon reset!');
+async function resetGame(gameType) {
+    if (!confirm(`Reset ${gameType.replace('_', ' ')} for this user? This cannot be undone.`)) return;
+    const response = await fetch(`/admin/games/reset/${userId}/${gameType}`, { method: 'POST' });
+    const data = await response.json();
+    alert(data.message || (data.success ? 'Reset' : 'Could not reset'));
+    if (data.success) window.location.reload();
 }
 </script>
-
-<style>
-.bg-darker {
-    background-color: #0d1117;
-}
-</style>
 {% endblock %}

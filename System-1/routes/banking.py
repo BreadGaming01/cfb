@@ -1,407 +1,310 @@
-from flask import Blueprint, render_template, redirect, url_for, flash, request, send_file, jsonify
-from flask_login import login_required, current_user
-from routes.admin import admin_required
-from models import User
+"""Core banking: deposits, withdrawals, transfers, passbook."""
+
+from __future__ import annotations
+
+import logging
+import os
+import tempfile
+
+from flask import (Blueprint, after_this_request, flash, jsonify, redirect,
+                   render_template, request, send_file, url_for)
+from flask_login import current_user, login_required
+
+from models import User, _append_transaction
 from utils.db import db
-from datetime import datetime
 from utils.pdf_generator import generate_passbook_pdf
 from utils.qr_generator import generate_payment_qr
-import os
-import logging
+from utils.security import admin_required, audit, rate_limit
 
 logger = logging.getLogger(__name__)
+banking_bp = Blueprint("banking", __name__)
 
-banking_bp = Blueprint('banking', __name__)
 
-@banking_bp.route('/deposit', methods=['GET', 'POST'])
+def _parse_amount(raw, label="amount"):
+    try:
+        amount = float(raw)
+    except (TypeError, ValueError):
+        raise ValueError(f"Please enter a valid {label}")
+    if amount <= 0:
+        raise ValueError(f"{label.title()} must be greater than 0")
+    if amount > 1_000_000_000:
+        raise ValueError(f"{label.title()} is too large")
+    return round(amount, 2)
+
+
+def _transfer(sender_id: int, recipient_id: int, amount: float,
+              sender_description: str, recipient_description: str) -> tuple[bool, str]:
+    """Atomically move money between two users."""
+    with db.atomic() as data:
+        users = data.get("users", [])
+        sender = next((u for u in users if u.get("id") == sender_id), None)
+        recipient = next((u for u in users if u.get("id") == recipient_id), None)
+        if sender is None or recipient is None:
+            return False, "Account not found"
+        if sender.get("is_frozen"):
+            return False, "Your account is frozen"
+        if recipient.get("is_frozen"):
+            return False, "Recipient account is frozen"
+        if sender_id == recipient_id:
+            return False, "Cannot transfer to your own account"
+        sender_balance = float(sender.get("balance", 0))
+        if sender_balance < amount:
+            return False, "Insufficient balance for transfer"
+
+        sender["balance"] = round(sender_balance - amount, 2)
+        recipient["balance"] = round(float(recipient.get("balance", 0)) + amount, 2)
+        _append_transaction(data, sender_id, "debit", amount, sender["balance"], sender_description)
+        _append_transaction(data, recipient_id, "credit", amount, recipient["balance"], recipient_description)
+        current_user.balance = sender["balance"]
+    return True, "Transfer successful"
+
+
+@banking_bp.route("/deposit", methods=["GET", "POST"])
 @login_required
+@rate_limit("bank_deposit", limit=5, window_seconds=60)
 def deposit():
-    if request.method == 'POST':
+    if request.method == "POST":
+        if not current_user.is_admin:
+            flash("Self-service deposits are disabled. Contact bank staff to add funds.", "error")
+            return redirect(url_for("dashboard"))
         try:
-            amount = float(request.form.get('amount', 0))
-            if amount <= 0:
-                flash('Please enter a valid amount', 'error')
-            else:
-                if current_user.update_balance(amount, f'Deposited {amount} BRAD to account'):
-                    flash(f'Successfully deposited {amount} BRAD', 'success')
-                    # Add URL parameters for the payment animation
-                    return redirect(url_for('dashboard') + f'?deposit_success=true&amount={amount}')
-                else:
-                    flash('Error processing deposit', 'error')
-        except ValueError:
-            flash('Please enter a valid number', 'error')
-        return redirect(url_for('dashboard'))
-    return render_template('banking/deposit.html')
+            amount = _parse_amount(request.form.get("amount"))
+            if current_user.update_balance(amount, f"Deposited {amount} BRAD to account"):
+                audit("deposit", amount=amount)
+                flash(f"Successfully deposited {amount:.2f} BRAD", "success")
+                return redirect(url_for("dashboard") + f"?deposit_success=true&amount={amount}")
+            flash("Error processing deposit", "error")
+        except ValueError as exc:
+            flash(str(exc), "error")
+        return redirect(url_for("dashboard"))
+    return render_template("banking/deposit.html")
 
-@banking_bp.route('/withdraw', methods=['GET', 'POST'])
+
+@banking_bp.route("/withdraw", methods=["GET", "POST"])
 @login_required
+@rate_limit("bank_withdraw", limit=10, window_seconds=60)
 def withdraw():
-    if request.method == 'POST':
+    if request.method == "POST":
         try:
-            amount = float(request.form.get('amount', 0))
-            if amount <= 0:
-                flash('Please enter a valid amount', 'error')
-            else:
-                if current_user.update_balance(-amount, f'Withdrew {amount} BRAD from account'):
-                    flash(f'Successfully withdrew {amount} BRAD', 'success')
-                    # Add URL parameters for the payment animation
-                    return redirect(url_for('dashboard') + f'?payment_success=true&details=You have successfully withdrawn {amount} BRAD')
-                else:
-                    flash('Insufficient balance or error processing withdrawal', 'error')
-        except ValueError:
-            flash('Please enter a valid number', 'error')
-        return redirect(url_for('dashboard'))
-    return render_template('banking/withdraw.html')
+            amount = _parse_amount(request.form.get("amount"))
+            if current_user.update_balance(-amount, f"Withdrew {amount} BRAD from account"):
+                audit("withdraw", amount=amount)
+                flash(f"Successfully withdrew {amount:.2f} BRAD", "success")
+                return redirect(url_for("dashboard") + f"?payment_success=true&details=You have successfully withdrawn {amount} BRAD")
+            flash("Insufficient balance for withdrawal", "error")
+        except ValueError as exc:
+            flash(str(exc), "error")
+        return redirect(url_for("dashboard"))
+    return render_template("banking/withdraw.html")
 
-@banking_bp.route('/transfer_by_account', methods=['POST'])
+
+@banking_bp.route("/transfer", methods=["GET"])
 @login_required
+def transfer():
+    qr_code = generate_payment_qr(
+        amount=0.0,
+        recipient_id=current_user.id,
+        description=f"Payment to {current_user.username}",
+    )
+    return render_template("banking/transfer.html", qr_code=qr_code)
+
+
+@banking_bp.route("/transfer_by_account", methods=["POST"])
+@login_required
+@rate_limit("bank_transfer", limit=20, window_seconds=60)
 def transfer_by_account():
     try:
-        amount = float(request.form.get('amount', 0))
-        recipient_account = request.form.get('recipient_account')
+        amount = _parse_amount(request.form.get("amount"))
+        recipient_account = (request.form.get("recipient_account") or "").strip()
+        if not recipient_account:
+            raise ValueError("Recipient account number is required")
+        recipient_data = db.find_one("users", {"account_number": recipient_account})
+        if not recipient_data:
+            flash("Recipient account not found", "error")
+            return redirect(url_for("banking.transfer"))
+        recipient = User(**recipient_data)
+        ok, message = _transfer(
+            current_user.id, recipient.id, amount,
+            f"Transfer of {amount:.2f} BRAD to account {recipient_account} ({recipient.username})",
+            f"Received {amount:.2f} BRAD from account {current_user.account_number} ({current_user.username})",
+        )
+        if ok:
+            audit("transfer", amount=amount, recipient=recipient.id, method="account")
+            flash(f"Successfully transferred {amount:.2f} BRAD to account {recipient_account}", "success")
+            return redirect(url_for("dashboard") + f"?transfer_success=true&amount={amount}&recipient={recipient.username}")
+        flash(message, "error")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("banking.transfer"))
 
-        logger.debug(f"Transfer request: amount={amount}, recipient={recipient_account}")
-        logger.debug(f"Current user balance: {current_user.balance}")
 
-        if amount <= 0:
-            flash('Please enter an amount greater than 0', 'error')
-            return redirect(url_for('banking.transfer'))
-
-        if amount > current_user.balance:
-            flash('Insufficient balance for transfer', 'error')
-            return redirect(url_for('banking.transfer'))
-
-        # Find recipient by account number using the database
-        data = db._read_encrypted()
-        users = data.get('users', [])
-        recipient = None
-        for user in users:
-            if user.get('account_number') == recipient_account:
-                recipient = User(**user)
-                break
-
-        if not recipient:
-            flash('Recipient account not found', 'error')
-            return redirect(url_for('banking.transfer'))
-
-        if recipient.id == current_user.id:
-            flash('Cannot transfer to your own account', 'error')
-            return redirect(url_for('banking.transfer'))
-
-        # Process the transfer with descriptive transaction messages
-        desc_sender = f'Transfer of {amount} BRAD to account {recipient_account} ({recipient.username})'
-        desc_recipient = f'Received {amount} BRAD from account {current_user.account_number} ({current_user.username})'
-
-        # Process the transfer
-        if current_user.update_balance(-amount, desc_sender):
-            if recipient.update_balance(amount, desc_recipient):
-                flash(f'Successfully transferred {amount} BRAD to account {recipient_account}', 'success')
-                return redirect(url_for('dashboard') + f'?transfer_success=true&amount={amount}&recipient={recipient.username}')
-            else:
-                # Rollback sender's transaction if recipient update fails
-                current_user.update_balance(amount, 'Transfer failed - rollback')
-                flash('Error processing transfer', 'error')
-        else:
-            flash('Error processing transfer - insufficient balance', 'error')
-    except ValueError:
-        flash('Please enter a valid number', 'error')
-    except Exception as e:
-        logger.error(f"Transfer error: {str(e)}")
-        flash('Error processing transfer', 'error')
-    return redirect(url_for('banking.transfer'))
-
-@banking_bp.route('/transfer_by_username', methods=['POST'])
+@banking_bp.route("/transfer_by_username", methods=["POST"])
 @login_required
+@rate_limit("bank_transfer", limit=20, window_seconds=60)
 def transfer_by_username():
     try:
-        amount = float(request.form.get('amount', 0))
-        recipient_username = request.form.get('recipient_username', '').strip()
-
-        logger.debug(f"Transfer request: amount={amount}, recipient={recipient_username}")
-        logger.debug(f"Current user balance: {current_user.balance}")
-
-        if amount <= 0:
-            flash('Please enter an amount greater than 0', 'error')
-            return redirect(url_for('banking.transfer'))
-
-        if amount > current_user.balance:
-            flash('Insufficient balance for transfer', 'error')
-            return redirect(url_for('banking.transfer'))
-
+        amount = _parse_amount(request.form.get("amount"))
+        recipient_username = (request.form.get("recipient_username") or "").strip()
         if not recipient_username:
-            flash('Recipient username cannot be empty', 'error')
-            return redirect(url_for('banking.transfer'))
-
-        # Find recipient by username - using case-insensitive comparison
-        data = db._read_encrypted()
-        users = data.get('users', [])
-        recipient = None
-        
-        for user in users:
-            user_username = user.get('username', '')
-            if user_username.lower() == recipient_username.lower():
-                recipient = User(**user)
-                # Use the actual username from DB to ensure correct case
-                recipient_username = user_username
-                break
-
+            raise ValueError("Recipient username is required")
+        recipient = User.get_by_username(recipient_username)
         if not recipient:
-            flash('Recipient username not found', 'error')
-            return redirect(url_for('banking.transfer'))
+            flash("Recipient username not found", "error")
+            return redirect(url_for("banking.transfer"))
+        ok, message = _transfer(
+            current_user.id, recipient.id, amount,
+            f"Transfer to {recipient.username}",
+            f"Transfer from {current_user.username}",
+        )
+        if ok:
+            audit("transfer", amount=amount, recipient=recipient.id, method="username")
+            flash(f"Successfully transferred {amount:.2f} BRAD to {recipient.username}", "success")
+            return redirect(url_for("dashboard") + f"?transfer_success=true&amount={amount}&recipient={recipient.username}")
+        flash(message, "error")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("banking.transfer"))
 
-        if recipient.id == current_user.id:
-            flash('Cannot transfer to your own account', 'error')
-            return redirect(url_for('banking.transfer'))
 
-        # Process the transfer with descriptive transaction messages
-        desc_sender = f'Transfer to {recipient_username}'
-        desc_recipient = f'Transfer from {current_user.username}'
-
-        # Log the transaction values
-        logger.debug(f"Processing transfer: {amount} BRAD from {current_user.username} to {recipient_username}")
-        
-        # Process the transfer
-        if current_user.update_balance(-amount, desc_sender):
-            if recipient.update_balance(amount, desc_recipient):
-                flash(f'Successfully transferred {amount} BRAD to {recipient_username}', 'success')
-                return redirect(url_for('dashboard') + f'?transfer_success=true&amount={amount}&recipient={recipient_username}')
-            else:
-                # Rollback sender's transaction if recipient update fails
-                current_user.update_balance(amount, 'Transfer failed - rollback')
-                flash('Error processing transfer', 'error')
-        else:
-            flash('Error processing transfer - insufficient balance', 'error')
-    except ValueError:
-        flash('Please enter a valid number', 'error')
-    except Exception as e:
-        logger.error(f"Transfer error: {str(e)}")
-        flash('Error processing transfer', 'error')
-    return redirect(url_for('banking.transfer'))
-
-@banking_bp.route('/transfer_by_qr', methods=['POST'])
+@banking_bp.route("/transfer_by_qr", methods=["POST"])
 @login_required
+@rate_limit("bank_transfer", limit=20, window_seconds=60)
 def transfer_by_qr():
     try:
-        qr_data = request.form.get('qr_data', '')
-        # Get amount from the form instead of the QR code
-        form_amount = float(request.form.get('amount', 0))
-        
-        if not qr_data.startswith('CFB-PAY:'):
-            flash('Invalid QR code format', 'error')
-            return redirect(url_for('banking.transfer'))
-
-        # Parse QR data (format: CFB-PAY:recipient_id:amount:description)
-        parts = qr_data.split(':')
-        if len(parts) < 4:
-            flash('Invalid QR code data format', 'error')
-            return redirect(url_for('banking.transfer'))
-        
-        _, recipient_id, qr_amount, description = parts[0], parts[1], parts[2], parts[3] if len(parts) > 3 else ""
-        
+        qr_data = (request.form.get("qr_data") or "").strip()
+        amount = _parse_amount(request.form.get("amount"))
+        if not qr_data.startswith("CFB-PAY:"):
+            raise ValueError("Invalid QR code format")
+        parts = qr_data.split(":")
+        if len(parts) < 2:
+            raise ValueError("Invalid QR code data format")
         try:
-            recipient_id = int(recipient_id)
+            recipient_id = int(parts[1])
         except ValueError:
-            flash('Invalid recipient ID in QR code', 'error')
-            return redirect(url_for('banking.transfer'))
-        
-        # Use the amount from the form, not from the QR code
-        amount = form_amount
-
-        logger.debug(f"QR Transfer request: amount={amount}, recipient_id={recipient_id}")
-        logger.debug(f"Current user balance: {current_user.balance}")
-
-        if amount <= 0:
-            flash('Please enter an amount greater than 0', 'error')
-            return redirect(url_for('banking.transfer'))
-
-        if amount > current_user.balance:
-            flash('Insufficient balance for transfer', 'error')
-            return redirect(url_for('banking.transfer'))
-
-        # Find recipient
+            raise ValueError("Invalid recipient ID in QR code")
         recipient = User.get_by_id(recipient_id)
         if not recipient:
-            flash('Recipient not found', 'error')
-            return redirect(url_for('banking.transfer'))
+            flash("Recipient not found", "error")
+            return redirect(url_for("banking.transfer"))
+        ok, message = _transfer(
+            current_user.id, recipient.id, amount,
+            f"Transfer to {recipient.username}",
+            f"Transfer from {current_user.username}",
+        )
+        if ok:
+            audit("transfer", amount=amount, recipient=recipient.id, method="qr")
+            flash(f"Successfully transferred {amount:.2f} BRAD to {recipient.username}", "success")
+            return redirect(url_for("dashboard") + f"?transfer_success=true&amount={amount}&recipient={recipient.username}")
+        flash(message, "error")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("banking.transfer"))
 
-        if recipient.id == current_user.id:
-            flash('Cannot transfer to your own account', 'error')
-            return redirect(url_for('banking.transfer'))
 
-        # Process the transfer
-        desc_sender = f'Transfer to {recipient.username}'
-        desc_recipient = f'Transfer from {current_user.username}'
-
-        # Process the transfer
-        if current_user.update_balance(-amount, desc_sender):
-            if recipient.update_balance(amount, desc_recipient):
-                flash(f'Successfully transferred {amount} BRAD to {recipient.username}', 'success')
-                return redirect(url_for('dashboard') + f'?transfer_success=true&amount={amount}&recipient={recipient.username}')
-            else:
-                # Rollback sender's transaction if recipient update fails
-                current_user.update_balance(amount, 'Transfer failed - rollback')
-                flash('Error processing transfer', 'error')
-        else:
-            flash('Error processing transfer - insufficient balance', 'error')
-    except ValueError:
-        flash('Invalid amount or QR code data', 'error')
-    except Exception as e:
-        logger.error(f"Transfer error: {str(e)}")
-        flash('Error processing transfer', 'error')
-    return redirect(url_for('banking.transfer'))
-
-@banking_bp.route('/passbook')
+@banking_bp.route("/passbook")
 @login_required
 def passbook():
-    transactions = current_user.get_passbook()
-    return render_template('banking/passbook.html', transactions=transactions)
+    return render_template("banking/passbook.html", transactions=current_user.get_passbook())
 
-@banking_bp.route('/download_passbook')
+
+@banking_bp.route("/download_passbook")
 @login_required
 def download_passbook():
+    tmp_path = None
     try:
-        # Create receipts directory if it doesn't exist
-        os.makedirs('receipts', exist_ok=True)
-
-        # Generate PDF filename
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        filename = f"passbook_{current_user.account_number}_{timestamp}.pdf"
-        filepath = os.path.join('receipts', filename)
-        
-        # Get absolute filepath
-        abs_filepath = os.path.abspath(filepath)
-        logger.info(f"Generating passbook PDF at {abs_filepath}")
-
-        # Get transactions and generate PDF
         transactions = current_user.get_passbook()
-        generate_passbook_pdf(current_user, transactions, filepath)
-        
-        # Verify file exists
-        if not os.path.exists(filepath):
-            logger.error(f"Generated PDF file not found at {filepath}")
-            flash('Error: Generated PDF file not found', 'error')
-            return redirect(url_for('banking.passbook'))
-            
-        logger.info(f"File successfully generated, size: {os.path.getsize(filepath)} bytes")
+        handle = tempfile.NamedTemporaryFile(prefix="passbook_", suffix=".pdf", delete=False)
+        tmp_path = handle.name
+        handle.close()
+        generate_passbook_pdf(current_user, transactions, tmp_path)
+        if not os.path.exists(tmp_path) or os.path.getsize(tmp_path) < 10:
+            raise ValueError("Generated PDF is empty")
 
-        # Ensure file is readable
-        try:
-            with open(filepath, 'rb') as f:
-                file_content = f.read(100)  # Read more bytes for better verification
-                if not file_content or len(file_content) < 10:
-                    raise ValueError("File appears to be empty or corrupted")
-            logger.info("File is readable and contains content")
-        except Exception as e:
-            logger.error(f"Error reading generated file: {str(e)}")
-            flash('Error: Unable to read generated file', 'error')
-            return redirect(url_for('banking.passbook'))
-
-        # Send file to browser for download
-        try:
-            # Use direct file path instead of stream or BytesIO to avoid memory issues
-            response = send_file(
-                filepath,
-                mimetype='application/pdf',
-                as_attachment=True,
-                download_name=filename,
-                max_age=0,  # Prevent caching
-                conditional=False,
-                etag=False
-            )
-            response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
-            response.headers['Pragma'] = 'no-cache'
-            response.headers['Expires'] = '0'
-            
-            # Log download attempt
-            logger.info(f"Sending passbook PDF file {filename} to user (account: {current_user.account_number})")
-            
+        @after_this_request
+        def _cleanup(response):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
             return response
-        except Exception as e:
-            logger.error(f"Error sending file: {str(e)}")
-            flash(f'Error sending file: {str(e)}', 'error')
-            return redirect(url_for('banking.passbook'))
-    except Exception as e:
-        logger.error(f"Error generating passbook: {str(e)}")
-        flash(f'Error generating passbook: {str(e)}', 'error')
-        return redirect(url_for('banking.passbook'))
 
-@banking_bp.route('/admin/deposit/<int:user_id>', methods=['GET', 'POST'])
+        return send_file(
+            tmp_path,
+            mimetype="application/pdf",
+            as_attachment=True,
+            download_name=f"passbook_{current_user.account_number}.pdf",
+            max_age=0,
+            conditional=False,
+            etag=False,
+        )
+    except Exception:
+        logger.exception("Passbook generation failed")
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        flash("Could not generate the passbook PDF. Please try again.", "error")
+        return redirect(url_for("banking.passbook"))
+
+
+@banking_bp.route("/admin/deposit/<int:user_id>", methods=["GET", "POST"])
 @login_required
 @admin_required
 def admin_deposit_page(user_id):
     user = User.get_by_id(user_id)
     if not user:
-        flash('User not found', 'error')
-        return redirect(url_for('admin.admin_dashboard'))
-
-    if request.method == 'POST':
+        flash("User not found.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
+    if request.method == "POST":
         try:
-            amount = float(request.form.get('amount', 0))
-            if amount <= 0:
-                flash('Please enter a valid amount', 'error')
-            else:
-                if user.update_balance(amount, 'Admin deposit'):
-                    flash(f'Successfully deposited {amount} BRAD to {user.username}\'s account', 'success')
-                    return redirect(url_for('admin.admin_dashboard'))
-                else:
-                    flash('Error processing deposit', 'error')
-        except ValueError:
-            flash('Please enter a valid number', 'error')
+            amount = _parse_amount(request.form.get("amount"))
+            if user.update_balance(amount, "Administrator deposit"):
+                audit("admin_deposit", target=user_id, amount=amount)
+                flash(f"Deposited {amount:.2f} BRAD to {user.username}.", "success")
+                return redirect(url_for("admin.admin_dashboard"))
+            flash("Error processing deposit.", "error")
+        except ValueError as exc:
+            flash(str(exc), "error")
+    return render_template("admin/deposit.html", user=user)
 
-    return render_template('admin/deposit.html', user=user)
 
-@banking_bp.route('/admin/withdraw/<int:user_id>', methods=['GET', 'POST'])
+@banking_bp.route("/admin/withdraw/<int:user_id>", methods=["GET", "POST"])
 @login_required
 @admin_required
 def admin_withdraw_page(user_id):
     user = User.get_by_id(user_id)
     if not user:
-        flash('User not found', 'error')
-        return redirect(url_for('admin.admin_dashboard'))
-
-    if request.method == 'POST':
+        flash("User not found.", "error")
+        return redirect(url_for("admin.admin_dashboard"))
+    if request.method == "POST":
         try:
-            amount = float(request.form.get('amount', 0))
-            if amount <= 0:
-                flash('Please enter a valid amount', 'error')
-            else:
-                if user.update_balance(-amount, 'Admin withdrawal'):
-                    flash(f'Successfully withdrew {amount} BRAD from {user.username}\'s account', 'success')
-                    return redirect(url_for('admin.admin_dashboard'))
-                else:
-                    flash('Insufficient balance or error processing withdrawal', 'error')
-        except ValueError:
-            flash('Please enter a valid number', 'error')
-
-    return render_template('admin/withdraw.html', user=user)
-
-@banking_bp.route('/transfer', methods=['GET'])
-@login_required
-def transfer():
-    # Generate QR code for receiving payments
-    qr_code = generate_payment_qr(
-        amount=0.0,  # Amount will be filled by sender
-        recipient_id=current_user.id,
-        description=f"Payment to {current_user.username}"
-    )
-    return render_template('banking/transfer.html', qr_code=qr_code)
+            amount = _parse_amount(request.form.get("amount"))
+            if user.update_balance(-amount, "Administrator withdrawal"):
+                audit("admin_withdraw", target=user_id, amount=amount)
+                flash(f"Withdrew {amount:.2f} BRAD from {user.username}.", "success")
+                return redirect(url_for("admin.admin_dashboard"))
+            flash("Insufficient balance for withdrawal.", "error")
+        except ValueError as exc:
+            flash(str(exc), "error")
+    return render_template("admin/withdraw.html", user=user)
 
 
-@banking_bp.route('/notifications/poll')
+@banking_bp.route("/notifications/poll")
 @login_required
 def notifications_poll():
-    """Return new credit transactions for the current user after a given transaction id."""
     try:
-        after_id = int(request.args.get('after_id', 0))
-    except (ValueError, TypeError):
+        after_id = int(request.args.get("after_id", 0))
+    except (TypeError, ValueError):
         after_id = 0
 
-    all_txns = db._read_encrypted().get('transactions', [])
+    transactions = db.find_all("transactions", {"user_id": current_user.id})
+    credits = [t for t in transactions if t.get("type") == "credit"]
+    latest_id = max([t.get("id", 0) for t in credits] + [0])
     new_credits = [
-        {'id': t['id'], 'amount': t['amount'], 'description': t.get('description', '')}
-        for t in all_txns
-        if t.get('user_id') == current_user.id
-        and t.get('type') == 'credit'
-        and t.get('id', 0) > after_id
+        {"id": t["id"], "amount": t["amount"], "description": t.get("description", "")}
+        for t in credits
+        if t.get("id", 0) > after_id
     ]
-    return jsonify({'credits': new_credits})
+    new_credits.sort(key=lambda item: item["id"])
+    return jsonify({"credits": new_credits, "latest_id": latest_id})

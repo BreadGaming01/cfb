@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Single-command entry point for Chaddi Fun Bank.
+
+Usage:
+    python run.py
+
+Environment variables:
+    HOST (default 0.0.0.0), PORT (default 12000), FLASK_DEBUG (0/1),
+    DEV_SERVER (1 to use Flask's development server instead of waitress).
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import sys
+
+logging.basicConfig(
+    level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("run")
+
+
+def main() -> int:
+    if sys.version_info < (3, 9):
+        print("Python 3.9 or newer is required.", file=sys.stderr)
+        return 1
+
+    host = os.environ.get("HOST", "0.0.0.0")
+    try:
+        port = int(os.environ.get("PORT", "12000"))
+    except ValueError:
+        print("PORT must be an integer", file=sys.stderr)
+        return 1
+
+    try:
+        from app import create_app
+        from utils.db import DatabaseError
+
+        app = create_app()
+    except DatabaseError as exc:
+        print(f"\nDatabase error: {exc}\n", file=sys.stderr)
+        return 1
+    except Exception as exc:  # pragma: no cover - startup diagnostics
+        logger.exception("Failed to initialise the application")
+        print(f"\nStartup failed: {exc}\n", file=sys.stderr)
+        return 1
+
+    display_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
+    print("=" * 68)
+    print("  Chaddi Fun Bank")
+    print(f"  Listening on http://{display_host}:{port} (bound to {host})")
+    print(f"  Health check: http://{display_host}:{port}/health")
+    print("  Press Ctrl+C to stop")
+    print("=" * 68, flush=True)
+
+    debug = os.environ.get("FLASK_DEBUG", "0") == "1"
+    use_dev_server = debug or os.environ.get("DEV_SERVER", "0") == "1"
+
+    if not use_dev_server:
+        try:
+            from waitress import serve
+            serve(app, host=host, port=port, threads=int(os.environ.get("WEB_THREADS", "8")))
+            return 0
+        except ImportError:
+            logger.warning("waitress is not installed; falling back to Flask's server")
+
+    app.run(host=host, port=port, debug=debug, threaded=True, use_reloader=False)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

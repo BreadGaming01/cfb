@@ -1,0 +1,11 @@
+cryptography>=44.0.2
+Flask>=3.1.0
+Flask-Login>=0.6.3
+openai>=1.68.2
+Pillow>=11.1.0
+pytz>=2025.1
+qrcode[pil]>=8.0
+reportlab>=4.3.1
+tenacity>=9.0.0
+waitress>=3.0.0
+Werkzeug>=3.1.3

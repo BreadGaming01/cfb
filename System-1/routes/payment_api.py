@@ -1,7 +1,10 @@
 from flask import Blueprint, request, jsonify, render_template, redirect, url_for, flash
 from flask_login import login_required, current_user
 from urllib.parse import urlencode
-from models import APIToken, PaymentRequest, User, PrepaidCard, CreditCard
+from models import (APIToken, CreditCard, PaymentRequest, PrepaidCard, User,
+                    _append_transaction, _append_card_ledger, _next_id)
+from utils.db import db
+from utils.security import safe_external_url
 
 payment_api_bp = Blueprint('payment_api', __name__)
 
@@ -77,6 +80,9 @@ def initiate_payment():
             raise ValueError
     except ValueError:
         return jsonify({'error': 'requiredamount must be a positive number'}), 400
+    final_url = safe_external_url(final_url)
+    if not final_url:
+        return jsonify({'error': 'final_url must be an absolute http(s) URL'}), 400
 
     api_token = APIToken.get_by_token(token_str)
     if not api_token:
@@ -136,8 +142,8 @@ def pay_merchant():
                                prepaid_cards=[], credit_cards=[])
 
     merchant = payment_req.get_merchant()
-    prepaid_cards = [c for c in PrepaidCard.get_all() if c.is_active]
-    credit_cards  = [c for c in CreditCard.get_all()  if c.is_active]
+    prepaid_cards = [c for c in PrepaidCard.get_user_cards(current_user.id) if c.is_active]
+    credit_cards = [c for c in CreditCard.get_user_cards(current_user.id) if c.is_active]
 
     if request.method == 'POST':
         if current_user.id == payment_req.merchant_user_id:
@@ -145,86 +151,58 @@ def pay_merchant():
             return redirect(url_for('payment_api.pay_merchant', q=txn_code))
 
         payment_method = request.form.get('payment_method', 'balance')
-        card_number    = request.form.get('card_number', '').strip()
-        card_pin       = request.form.get('card_pin', '').strip()
-        amount         = payment_req.amount
+        card_number = (request.form.get('card_number') or '').strip()
+        card_pin = (request.form.get('card_pin') or '').strip()
+        try:
+            amount = float(payment_req.amount)
+        except (TypeError, ValueError):
+            flash('This payment request has an invalid amount.', 'error')
+            return redirect(url_for('payment_api.pay_merchant', q=txn_code))
 
-        payment_successful = False
-        payment_source     = ''
-
-        if payment_method == 'balance':
-            if current_user.balance >= amount:
-                current_user.update_balance(
-                    -amount,
-                    f'Merchant payment to {merchant.username} (Ref #{payment_req.id})'
-                )
-                payment_successful = True
-                payment_source = 'Account Balance'
-            else:
-                flash(f'Insufficient balance. You have {current_user.balance:.2f} BRAD but need {amount:.2f} BRAD.', 'error')
-
-        elif payment_method == 'prepaid_card':
-            if not card_number or not card_pin:
-                flash('Enter card number and PIN.', 'error')
-            else:
-                card = PrepaidCard.get_by_card_number(card_number)
-                if not card or not card.is_active:
-                    flash('Invalid or inactive prepaid card.', 'error')
-                elif card.pin != card_pin:
-                    flash('Incorrect PIN.', 'error')
-                elif card.balance < amount:
-                    flash(f'Insufficient card balance. Available: {card.balance:.2f} BRAD, Required: {amount:.2f} BRAD.', 'error')
-                else:
-                    card.deduct_balance(amount, f'Merchant payment to {merchant.username} (Ref #{payment_req.id})')
-                    payment_successful = True
-                    payment_source = f'Prepaid Card {card.card_number}'
-
+        card = None
+        card_type = None
+        if payment_method == 'prepaid_card':
+            card_type = 'prepaid'
+            card = PrepaidCard.get_by_card_number(card_number)
         elif payment_method == 'credit_card':
-            if not card_number or not card_pin:
-                flash('Enter card number and PIN.', 'error')
-            else:
-                card = CreditCard.get_by_card_number(card_number)
-                if not card or not card.is_active:
-                    flash('Invalid or inactive credit card.', 'error')
-                elif card.pin != card_pin:
-                    flash('Incorrect PIN.', 'error')
-                elif card.available_credit < amount:
-                    flash(f'Insufficient credit limit. Available: {card.available_credit:.2f} BRAD, Required: {amount:.2f} BRAD.', 'error')
-                else:
-                    card.make_purchase(amount, f'Merchant payment to {merchant.username} (Ref #{payment_req.id})')
-                    payment_successful = True
-                    payment_source = f'Credit Card {card.card_number}'
+            card_type = 'credit'
+            card = CreditCard.get_by_card_number(card_number)
 
-        else:
-            flash('Invalid payment method selected.', 'error')
+        if payment_method in ('prepaid_card', 'credit_card'):
+            if not card or card.user_id != current_user.id:
+                flash('Invalid card. Use a card that belongs to your account.', 'error')
+                return redirect(url_for('payment_api.pay_merchant', q=txn_code))
+            if not card.is_active:
+                flash('This card is inactive.', 'error')
+                return redirect(url_for('payment_api.pay_merchant', q=txn_code))
+            if not card_pin:
+                flash('Enter your card PIN.', 'error')
+                return redirect(url_for('payment_api.pay_merchant', q=txn_code))
+            if not card.verify_pin(card_pin):
+                flash('Incorrect PIN.', 'error')
+                return redirect(url_for('payment_api.pay_merchant', q=txn_code))
 
-        if payment_successful:
-            # Credit the merchant for balance-based payments only
-            # (card payments debit the card; merchant still gets credited)
-            if payment_method != 'balance':
-                merchant.update_balance(
-                    amount,
-                    f'Payment received from {current_user.username} via {payment_source} (Ref #{payment_req.id})'
-                )
-            else:
-                merchant.update_balance(
-                    amount,
-                    f'Payment received from {current_user.username} (Ref #{payment_req.id})'
-                )
-            payment_req.mark_paid(current_user.id)
+        ok, message = _settle_payment(
+            payment_req=payment_req,
+            payer_id=current_user.id,
+            amount=amount,
+            payment_method=payment_method,
+            card_number=card_number,
+            card_type=card_type,
+        )
+        if not ok:
+            flash(message, 'error')
+            return redirect(url_for('payment_api.pay_merchant', q=txn_code))
 
-            params = {
-                'status': 'success',
-                'session_key': payment_req.session_key,
-                'txn': payment_req.txn_code,
-                'amount': payment_req.amount,
-                'ref': payment_req.id
-            }
-            sep = '&' if '?' in payment_req.final_url else '?'
-            callback_url = payment_req.final_url + sep + urlencode(params)
-            return redirect(callback_url)
-
-        return redirect(url_for('payment_api.pay_merchant', q=txn_code))
+        params = {
+            'status': 'success',
+            'session_key': payment_req.session_key,
+            'txn': payment_req.txn_code,
+            'amount': payment_req.amount,
+            'ref': payment_req.id
+        }
+        sep = '&' if '?' in payment_req.final_url else '?'
+        return redirect(payment_req.final_url + sep + urlencode(params))
 
     return render_template('payment_api/pay.html',
                            payment_req=payment_req,
@@ -232,6 +210,77 @@ def pay_merchant():
                            error=None,
                            prepaid_cards=prepaid_cards,
                            credit_cards=credit_cards)
+
+
+def _settle_payment(payment_req, payer_id: int, amount: float, payment_method: str,
+                    card_number: str, card_type: str) -> tuple[bool, str]:
+    """Debit the payer and credit the merchant in one atomic transaction."""
+    with db.atomic() as data:
+        users = data.get('users', [])
+        payer = next((u for u in users if u.get('id') == payer_id), None)
+        merchant = next((u for u in users if u.get('id') == payment_req.merchant_user_id), None)
+        request = next((r for r in data.get('payment_requests', []) if r.get('id') == payment_req.id), None)
+        if request is None or request.get('status') != 'pending':
+            return False, 'This payment request is no longer pending.'
+        if payer is None or merchant is None:
+            return False, 'Account not found.'
+        if payer.get('is_frozen') or merchant.get('is_frozen'):
+            return False, 'One of the accounts is frozen.'
+        if float(payer.get('balance', 0)) < amount and payment_method == 'balance':
+            return False, 'Insufficient account balance.'
+        if payment_method == 'balance':
+            payer['balance'] = round(float(payer.get('balance', 0)) - amount, 2)
+            _append_transaction(data, payer_id, 'debit', amount, payer['balance'],
+                                f'Merchant payment to {merchant.get("username")} (Ref #{request["id"]})')
+        elif payment_method == 'prepaid_card':
+            card = next((c for c in data.get('prepaid_cards', [])
+                         if str(c.get('card_number')) == str(card_number)), None)
+            if card is None or card.get('user_id') != payer_id or not card.get('is_active', True):
+                return False, 'Invalid prepaid card.'
+            if float(card.get('balance', 0)) < amount:
+                return False, 'Insufficient card balance.'
+            card['balance'] = round(float(card.get('balance', 0)) - amount, 2)
+            _append_card_ledger(data, payer_id, card_number, 'prepaid', amount, 'debit',
+                                f'Merchant payment to {merchant.get("username")} (Ref #{request["id"]})')
+        elif payment_method == 'credit_card':
+            card = next((c for c in data.get('credit_cards', [])
+                         if str(c.get('card_number')) == str(card_number)), None)
+            if card is None or card.get('user_id') != payer_id or not card.get('is_active', True):
+                return False, 'Invalid credit card.'
+            if float(card.get('available_credit', 0)) < amount:
+                return False, 'Insufficient available credit.'
+            card['available_credit'] = round(float(card.get('available_credit', 0)) - amount, 2)
+            card['outstanding_balance'] = round(float(card.get('outstanding_balance', 0)) + amount, 2)
+            _append_card_ledger(data, payer_id, card_number, 'credit', amount, 'debit',
+                                f'Merchant payment to {merchant.get("username")} (Ref #{request["id"]})')
+        else:
+            return False, 'Invalid payment method selected.'
+
+        merchant['balance'] = round(float(merchant.get('balance', 0)) + amount, 2)
+        _append_transaction(data, merchant['id'], 'credit', amount, merchant['balance'],
+                            f'Payment received from {payer.get("username")} (Ref #{request["id"]})')
+        request['status'] = 'paid'
+        request['paid_by_user_id'] = payer_id
+        request['paid_at'] = __import__('datetime').datetime.utcnow().isoformat()
+
+    payment_req.status = 'paid'
+    payment_req.paid_by_user_id = payer_id
+    return True, 'Payment completed.'
+
+
+def _append_card_ledger(data, user_id: int, card_number: str, card_type: str,
+                        amount: float, direction: str, description: str) -> None:
+    transactions = data.setdefault('transactions', [])
+    transactions.append({
+        'id': _next_id(transactions),
+        'user_id': user_id,
+        'amount': round(abs(float(amount)), 2),
+        'type': direction,
+        'description': description,
+        'timestamp': __import__('datetime').datetime.utcnow().isoformat(),
+        'card_number': str(card_number),
+        'card_type': card_type,
+    })
 
 
 # ─── Verify Payment API ───────────────────────────────────────────────────────

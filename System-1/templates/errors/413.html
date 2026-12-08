@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Upload Too Large{% endblock %}
+{% block content %}
+<div class="text-center py-5">
+    <h1 class="display-4">413</h1>
+    <p class="lead">The file you tried to upload is too large. The limit is 16 MB.</p>
+    <a href="{{ url_for('dashboard') }}" class="space-button">Return to Dashboard</a>
+</div>
+{% endblock %}

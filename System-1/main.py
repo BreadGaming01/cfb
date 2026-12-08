@@ -1,6 +1,6 @@
-from app import create_app
+"""Backwards-compatible entry point. Use `python run.py` directly."""
 
-app = create_app()
+from run import main
 
 if __name__ == "__main__":
-    app.run(host='127.0.0.1', port=5000, debug=False)
+    raise SystemExit(main())

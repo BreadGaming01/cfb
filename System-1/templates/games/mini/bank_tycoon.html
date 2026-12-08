@@ -276,36 +276,7 @@ function processDailyOperations() {
 }
 
 async function withdrawProfits() {
-    const withdrawAmount = Math.floor(totalProfit / 10);
-    
-    if (withdrawAmount < 1) {
-        alert('You need at least 10 total profit to withdraw!');
-        return;
-    }
-    
-    if (!confirm(`Withdraw ${withdrawAmount} BRAD (${withdrawAmount * 10} profit)?`)) {
-        return;
-    }
-    
-    try {
-        const formData = new FormData();
-        formData.append('profits', withdrawAmount);
-        
-        const response = await fetch('{{ url_for("mini_games.bank_tycoon_save") }}', {
-            method: 'POST',
-            body: formData
-        });
-        
-        const data = await response.json();
-        if (data.success) {
-            totalProfit -= (withdrawAmount * 10);
-            document.getElementById('balance').textContent = data.balance.toFixed(0);
-            render();
-            alert(`✅ Withdrew ${withdrawAmount} BRAD!`);
-        }
-    } catch (error) {
-        console.error('Error withdrawing:', error);
-    }
+    alert('In-game cash stays in the game and cannot be converted to BRAD. Your progress is saved automatically.');
 }
 
 function updateDisplay() {
@@ -329,7 +300,8 @@ function saveBank() {
         days: daysActive,
         success: successfulDays,
         upgrades: upgrades.map(u => ({ id: u.id, owned: u.owned })),
-        services: services.map(s => ({ id: s.id, unlocked: s.unlocked }))
+        services: services.map(s => ({ id: s.id, unlocked: s.unlocked })),
+        savedAt: Date.now()
     };
     
     const saveKey = isAdminMode ? 'bankTycoonSave' : `bankTycoonSave_user_${currentUserId}`;
@@ -338,38 +310,68 @@ function saveBank() {
     // Also save to user-specific key for admin tracking
     if (!isAdminMode) {
         localStorage.setItem(`bankTycoonSave_user_${currentUserId}`, JSON.stringify(saveData));
+        fetch('{{ url_for("mini_games.game_state", game_type="bank_tycoon") }}', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state: saveData })
+        }).catch(function (error) { console.error('Server save failed', error); });
     }
+
     
     alert('✅ Bank saved!');
+}
+
+function applyBankSave(data) {
+    bankFunds = data.funds || 5000;
+    customers = data.customers || 0;
+    loansOut = data.loans || 0;
+    interestRate = data.rate || 5;
+    totalProfit = data.profit || 0;
+    daysActive = data.days || 0;
+    successfulDays = data.success || 0;
+
+    if (data.upgrades) {
+        data.upgrades.forEach(saved => {
+            const upgrade = upgrades.find(u => u.id === saved.id);
+            if (upgrade) upgrade.owned = saved.owned;
+        });
+    }
+
+    if (data.services) {
+        data.services.forEach(saved => {
+            const service = services.find(s => s.id === saved.id);
+            if (service) service.unlocked = saved.unlocked;
+        });
+    }
 }
 
 function loadBank() {
     const saveKey = isAdminMode ? 'bankTycoonSave' : `bankTycoonSave_user_${currentUserId}`;
     const saved = localStorage.getItem(saveKey);
+    let localSavedAt = 0;
     if (saved) {
-        const data = JSON.parse(saved);
-        bankFunds = data.funds || 5000;
-        customers = data.customers || 0;
-        loansOut = data.loans || 0;
-        interestRate = data.rate || 5;
-        totalProfit = data.profit || 0;
-        daysActive = data.days || 0;
-        successfulDays = data.success || 0;
-        
-        if (data.upgrades) {
-            data.upgrades.forEach(saved => {
-                const upgrade = upgrades.find(u => u.id === saved.id);
-                if (upgrade) upgrade.owned = saved.owned;
-            });
-        }
-        
-        if (data.services) {
-            data.services.forEach(saved => {
-                const service = services.find(s => s.id === saved.id);
-                if (service) service.unlocked = saved.unlocked;
-            });
-        }
+        try {
+            const data = JSON.parse(saved);
+            localSavedAt = data.savedAt || 0;
+            applyBankSave(data);
+        } catch (error) { console.error('Invalid local save', error); }
     }
+
+    if (isAdminMode) return;
+    fetch('{{ url_for("mini_games.game_state", game_type="bank_tycoon") }}')
+        .then(function (response) { return response.json(); })
+        .then(function (payload) {
+            const resetAt = payload.reset_at ? Date.parse(payload.reset_at) : 0;
+            if (resetAt && resetAt > localSavedAt) {
+                localStorage.removeItem(saveKey);
+                return;
+            }
+            if (payload.state) {
+                applyBankSave(payload.state);
+                updateDisplay();
+            }
+        })
+        .catch(function (error) { console.error('Server load failed', error); });
 }
 
 function resetBank() {

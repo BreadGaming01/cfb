@@ -230,37 +230,7 @@ function updateDisplay() {
 }
 
 async function convertToRealMoney() {
-    const convertAmount = Math.floor(empireCash / 100);
-    
-    if (convertAmount < 1) {
-        alert('You need at least 100 Empire Cash to convert!');
-        return;
-    }
-    
-    if (!confirm(`Convert ${convertAmount * 100} Empire Cash to ${convertAmount} BRAD?`)) {
-        return;
-    }
-    
-    try {
-        const formData = new FormData();
-        formData.append('earnings', convertAmount);
-        
-        const response = await fetch('{{ url_for("mini_games.business_empire_save") }}', {
-            method: 'POST',
-            body: formData
-        });
-        
-        const data = await response.json();
-        if (data.success) {
-            empireCash -= (convertAmount * 100);
-            document.getElementById('balance').textContent = data.balance.toFixed(0);
-            updateDisplay();
-            alert(`✅ Converted ${convertAmount * 100} Empire Cash to ${convertAmount} BRAD!`);
-        }
-    } catch (error) {
-        console.error('Error converting:', error);
-        alert('Error converting to BRAD');
-    }
+    alert('In-game cash stays in the game and cannot be converted to BRAD. Your progress is saved automatically.');
 }
 
 function saveProgress() {
@@ -269,7 +239,8 @@ function saveProgress() {
         earned: totalEarned,
         businesses: businessTypes.map(b => ({ id: b.id, owned: b.owned })),
         highest: highestIncome,
-        time: Date.now() - startTime
+        time: Date.now() - startTime,
+        savedAt: Date.now()
     };
     
     const saveKey = isAdminMode ? 'businessEmpireSave' : `businessEmpireSave_user_${currentUserId}`;
@@ -282,24 +253,48 @@ function saveProgress() {
     
     alert('✅ Progress saved!');
 }
+function applyEmpireSave(data) {
+    empireCash = data.cash || 1000;
+    totalEarned = data.earned || 0;
+    highestIncome = data.highest || 0;
+    startTime = Date.now() - (data.time || 0);
+
+    if (data.businesses) {
+        data.businesses.forEach(saved => {
+            const business = businessTypes.find(b => b.id === saved.id);
+            if (business) business.owned = saved.owned;
+        });
+    }
+}
 
 function loadProgress() {
     const saveKey = isAdminMode ? 'businessEmpireSave' : `businessEmpireSave_user_${currentUserId}`;
     const saved = localStorage.getItem(saveKey);
+    let localSavedAt = 0;
     if (saved) {
-        const data = JSON.parse(saved);
-        empireCash = data.cash || 1000;
-        totalEarned = data.earned || 0;
-        highestIncome = data.highest || 0;
-        startTime = Date.now() - (data.time || 0);
-        
-        if (data.businesses) {
-            data.businesses.forEach(saved => {
-                const business = businessTypes.find(b => b.id === saved.id);
-                if (business) business.owned = saved.owned;
-            });
-        }
+        try {
+            const data = JSON.parse(saved);
+            localSavedAt = data.savedAt || 0;
+            applyEmpireSave(data);
+        } catch (error) { console.error('Invalid local save', error); }
     }
+
+    if (isAdminMode) return;
+    fetch('{{ url_for("mini_games.game_state", game_type="business_empire") }}')
+        .then(function (response) { return response.json(); })
+        .then(function (payload) {
+            const resetAt = payload.reset_at ? Date.parse(payload.reset_at) : 0;
+            if (resetAt && resetAt > localSavedAt) {
+                localStorage.removeItem(saveKey);
+                return;
+            }
+            if (payload.state) {
+                applyEmpireSave(payload.state);
+                updateDisplay();
+                renderBusinesses();
+            }
+        })
+        .catch(function (error) { console.error('Server load failed', error); });
 }
 
 function resetEmpire() {
@@ -314,6 +309,14 @@ function resetEmpire() {
     businessTypes.forEach(b => b.owned = 0);
     
     localStorage.removeItem('businessEmpireSave');
+    localStorage.removeItem(`businessEmpireSave_user_${currentUserId}`);
+    if (!isAdminMode) {
+        fetch('{{ url_for("mini_games.game_state", game_type="business_empire") }}', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state: {} })
+        }).catch(function () {});
+    }
     renderBusinesses();
     updateDisplay();
 }
