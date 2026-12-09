@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Free Money</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>Get Free Money</h1>
+        <form method="POST" class="space-form" id="freeMoneyForm">
+            <label for="amount">Enter amount (BRAD):</label>
+            <input type="number" name="amount" id="amount" min="0" step="0.01" value="{{ amount }}" class="space-input">
+            <button type="submit" class="space-button">Get Money</button>
+        </form>
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="flash {{ category }}">{{ message }}</div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+    </div>
+</body>
+</html>
