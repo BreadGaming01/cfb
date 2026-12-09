@@ -171,13 +171,22 @@ def pay_merchant():
             return redirect(url_for('payment_api.pay_merchant', q=txn_code))
 
         payment_method = request.form.get('payment_method', 'balance')
+        use_other_card = payment_method == 'other_card'
+        if use_other_card:
+            other_type = (request.form.get('other_card_type') or '').strip().lower()
+            if other_type in {'prepaid', 'credit', 'debit'}:
+                payment_method = f'{other_type}_card'
         card_suffix = {'prepaid_card': 'prepaid', 'credit_card': 'credit',
                        'debit_card': 'debit'}.get(payment_method)
         card_number = (request.form.get('card_number') or '').strip()
-        if not card_number and card_suffix:
+        if use_other_card:
+            card_number = (request.form.get('other_card_number') or '').strip()
+        elif not card_number and card_suffix:
             card_number = (request.form.get(f'card_number_{card_suffix}') or '').strip()
         card_pin = (request.form.get('card_pin') or '').strip()
-        if not card_pin and card_suffix:
+        if use_other_card:
+            card_pin = (request.form.get('other_card_pin') or '').strip()
+        elif not card_pin and card_suffix:
             card_pin = (request.form.get(f'card_pin_{card_suffix}') or '').strip()
         source_qr = (request.form.get('source_qr') or '').strip()
         if source_qr:
@@ -200,22 +209,14 @@ def pay_merchant():
 
         card = None
         card_type = None
-        if payment_method == 'prepaid_card':
-            card_type = 'prepaid'
-            card = PrepaidCard.get_by_card_number(card_number)
-        elif payment_method == 'credit_card':
-            card_type = 'credit'
-            card = CreditCard.get_by_card_number(card_number)
-        elif payment_method == 'debit_card':
-            card_type = 'debit'
-            card = DebitCard.get_by_card_number(card_number)
+        if card_number:
+            found_type, found_card = find_card_by_number(card_number)
+            if found_card is not None:
+                card_type, card = found_type, found_card
 
         if payment_method in ('prepaid_card', 'credit_card', 'debit_card'):
             if not card:
                 flash('Card not found.', 'error')
-                return redirect(url_for('payment_api.pay_merchant', q=txn_code))
-            if not source_qr and card.user_id != current_user.id:
-                flash('Invalid card. Use a card that belongs to your account.', 'error')
                 return redirect(url_for('payment_api.pay_merchant', q=txn_code))
             if not card.is_active:
                 flash('This card is inactive.', 'error')
@@ -323,10 +324,6 @@ def _settle_payment(payment_req, payer_id: int, amount: float, payment_method: s
                 if method == 'balance':
                     debit(data, payer_id, amount, description, payment_method='bank_account')
                 else:
-                    expected_type = {'prepaid_card': 'prepaid', 'credit_card': 'credit',
-                                     'debit_card': 'debit'}[method]
-                    if card_type != expected_type:
-                        raise LedgerError('Invalid payment method selected.')
                     source_qr = (form.get('source_qr') if form else '') or ''
                     if source_qr:
                         source_type, source_card = card_from_source_qr(source_qr)

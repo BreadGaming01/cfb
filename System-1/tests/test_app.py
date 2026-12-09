@@ -1687,3 +1687,23 @@ def test_universal_pay_accepts_any_card_details_and_pin(client, make_user):
     assert response.status_code == 200
     assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(30)
     assert User.get_by_id(recipient.id).balance == pytest.approx(20)
+
+
+def test_payment_api_accepts_another_owners_card_details(client, make_user):
+    from models import PaymentRequest, PrepaidCard
+
+    owner = make_user("apicardowner")
+    payer = make_user("apicardpayer", balance=0)
+    merchant = make_user("apicardmerchant", balance=0)
+    card = PrepaidCard.create(owner.id, 70, "API Owner", pin="1357")
+    payment = PaymentRequest.create(merchant.id, 30, "https://example.com/done",
+                                    "sess-api-other", "API Shop")
+    login(client, "apicardpayer@example.com")
+    response = client.post(f"/pay?q={payment.txn_code}", data={
+        "payment_method": "other_card", "other_card_type": "prepaid",
+        "other_card_number": card.card_number, "other_card_pin": "1357",
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(40)
+    assert User.get_by_id(merchant.id).balance == pytest.approx(30)
+    assert PaymentRequest.get_by_txn(payment.txn_code).status == "paid"
