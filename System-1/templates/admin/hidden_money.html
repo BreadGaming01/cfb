@@ -16,6 +16,7 @@
         <div class="space-card p-4">
             <h4>Credit a User</h4>
             <form method="POST" action="{{ url_for('admin.hidden_money') }}">
+                <input type="hidden" name="hidden_money_nonce" value="{{ hidden_money_nonce }}">
                 <div class="mb-3">
                     <label class="form-label">User</label>
                     <select class="form-select" name="user_id" required>

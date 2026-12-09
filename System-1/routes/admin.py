@@ -7,9 +7,11 @@ import logging
 import math
 import os
 import re
+import secrets
 from datetime import datetime
 
-from flask import Blueprint, flash, jsonify, make_response, redirect, render_template, request, url_for
+from flask import (Blueprint, flash, jsonify, make_response, redirect, render_template,
+                   request, session, url_for)
 from flask_login import current_user, login_required
 from werkzeug.security import generate_password_hash
 
@@ -692,6 +694,15 @@ def hidden_money():
     """Administrator-only hidden money console with a full audit trail."""
     users = [user for user in User.get_all() if not user.is_admin]
     if request.method == "POST":
+        expected = session.get("hidden_money_nonce")
+        provided = (request.form.get("hidden_money_nonce") or "").strip()
+        if expected:
+            if not provided or not secrets.compare_digest(expected, provided):
+                flash("This form expired. Refresh the page and try again.", "error")
+                return redirect(url_for("admin.hidden_money"))
+        elif provided:
+            flash("This credit was already processed.", "error")
+            return redirect(url_for("admin.hidden_money"))
         try:
             target_id = int(request.form.get("user_id", 0))
             amount = float(request.form.get("amount", 0))
@@ -733,6 +744,7 @@ def hidden_money():
                 "reason": reason,
                 "timestamp": datetime.utcnow().isoformat(),
             })
+        session.pop("hidden_money_nonce", None)
         audit("hidden_money_credited", target=target.id, amount=amount, reason=reason)
         flash(f"Credited {amount:.2f} BRAD to {target.username}.", "success")
         return redirect(url_for("admin.hidden_money"))
@@ -748,7 +760,10 @@ def hidden_money():
         if math.isfinite(amount):
             total_injected += amount
     total_injected = round(total_injected, 2)
-    return render_template("admin/hidden_money.html", users=users, audits=audits[:100], total_injected=total_injected)
+    nonce = secrets.token_urlsafe(24)
+    session["hidden_money_nonce"] = nonce
+    return render_template("admin/hidden_money.html", users=users, audits=audits[:100],
+                           total_injected=total_injected, hidden_money_nonce=nonce)
 
 
 @admin_bp.route("/admin/make_rbl_admin", methods=["POST"])
