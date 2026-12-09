@@ -39,6 +39,9 @@
             <a href="{{ url_for('cards.admin_create_prepaid') }}" class="btn btn-primary">
                 <i class="bi bi-plus-circle"></i> Create Prepaid Card
             </a>
+            <a href="{{ url_for('cards.admin_create_debit') }}" class="btn btn-info">
+                <i class="bi bi-plus-circle"></i> Create Debit Card
+            </a>
             <a href="{{ url_for('cards.admin_create_credit') }}" class="btn btn-danger">
                 <i class="bi bi-plus-circle"></i> Create Credit Card
             </a>
@@ -46,6 +49,9 @@
     </div>
 
     <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3"><div class="card bg-dark border-info h-100"><div class="card-body text-center">
+            <div class="text-muted small">Debit Cards</div><div class="fs-3 fw-bold text-info">{{ stats.debit }}</div>
+        </div></div></div>
         <div class="col-6 col-md-3"><div class="card bg-dark border-primary h-100"><div class="card-body text-center">
             <div class="text-muted small">Prepaid Cards</div><div class="fs-3 fw-bold text-primary">{{ stats.prepaid }}</div>
         </div></div></div>
@@ -72,8 +78,8 @@
                 {% for req in card_requests %}
                 <tr>
                     <td>{% set req_user = req.get_user() %}{{ req_user.username if req_user else "Unknown" }}</td>
-                    <td><span class="badge {% if req.card_type == 'prepaid' %}bg-primary{% else %}bg-danger{% endif %}">{{ req.card_type.title() }}</span></td>
-                    <td>{% if req.card_type == 'prepaid' %}Initial: {{ "%.2f"|format(req.initial_balance) }} BRAD{% else %}Limit: {{ "%.2f"|format(req.credit_limit) }} BRAD{% endif %}</td>
+                    <td><span class="badge {% if req.card_type == 'debit' %}bg-info text-dark{% elif req.card_type == 'prepaid' %}bg-primary{% else %}bg-danger{% endif %}">{{ req.card_type.title() }}</span></td>
+                    <td>{% if req.card_type == 'prepaid' %}Initial: {{ "%.2f"|format(req.initial_balance) }} BRAD{% elif req.card_type == 'credit' %}Limit: {{ "%.2f"|format(req.credit_limit) }} BRAD{% else %}Linked to bank account{% endif %}</td>
                     <td>{{ req.get_creation_time_ist() }}</td>
                     <td><span class="badge {% if req.status == 'approved' %}bg-success{% elif req.status == 'rejected' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ req.status.title() }}</span></td>
                     <td>
@@ -90,6 +96,30 @@
             </table>
         </div>
         {% else %}<div class="alert alert-info"><i class="bi bi-info-circle"></i> No card requests yet.</div>{% endif %}
+    </div>
+
+    <div class="mb-5">
+        <h4 class="text-info mb-3"><i class="bi bi-bank"></i> Debit Cards <span class="badge bg-info ms-2">{{ debit_cards|length }}</span></h4>
+        {% if debit_cards %}
+        <div class="table-responsive">
+            <table class="table table-dark table-hover align-middle">
+                <thead><tr><th>Card Number</th><th>Card Holder</th><th>User</th><th>Balance</th><th>Daily Limit</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                {% for card in debit_cards %}
+                <tr>
+                    <td><code>{{ card.card_number }}</code></td>
+                    <td>{{ card.card_holder_name or "N/A" }}</td>
+                    <td>{% set owner = card.get_user() if card.get_user is defined else none %}{{ owner.username if owner else card.user_id }}</td>
+                    <td>{{ "%.2f"|format(card.balance) }} BRAD</td>
+                    <td>{{ "%.2f"|format(card.daily_limit) }} BRAD</td>
+                    <td>{{ status_badge(card) }}</td>
+                    <td>{{ card_actions(card, 'debit') }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}<div class="alert alert-info"><i class="bi bi-info-circle"></i> No debit cards found.</div>{% endif %}
     </div>
 
     <div class="mb-5">

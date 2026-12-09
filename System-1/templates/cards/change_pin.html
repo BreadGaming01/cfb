@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Change Card PIN{% endblock %}
+{% block content %}
+<div class="container py-4" style="max-width:560px">
+  <div class="card space-card p-4">
+    <h3><i class="bi bi-shield-lock"></i> Change Card PIN</h3>
+    <p class="text-muted">{{ card_type.title() }} card ending {{ card.card_number[-4:] }}</p>
+    <form method="POST">
+      {% if not current_user.is_admin %}
+      <div class="mb-3"><label class="form-label">Current PIN</label>
+        <input class="form-control" type="password" name="current_pin" inputmode="numeric" maxlength="4" required></div>
+      {% endif %}
+      <div class="mb-3"><label class="form-label">New 4-digit PIN</label>
+        <input class="form-control" type="password" name="new_pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required></div>
+      <div class="mb-3"><label class="form-label">Confirm new PIN</label>
+        <input class="form-control" type="password" name="confirm_pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required></div>
+      <button class="btn btn-primary w-100" type="submit">Update PIN</button>
+    </form>
+    <a class="btn btn-outline-light w-100 mt-2" href="{{ url_for('cards.my_cards') }}">Back to My Cards</a>
+  </div>
+</div>
+{% endblock %}

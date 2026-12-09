@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container py-4" style="max-width:680px">
+  <div class="card space-card p-4">
+    <h3><i class="bi bi-person-plus"></i> Add Employee — {{ company.name }}</h3>
+    <form method="POST">
+      <div class="mb-3"><label class="form-label">Employee</label><select class="form-select" name="employee_id" required>{% for u in users %}<option value="{{ u.id }}">{{ u.username }} — {{ u.email }}</option>{% endfor %}</select></div>
+      <div class="mb-3"><label class="form-label">Position</label><input class="form-control" name="position" required></div>
+      <div class="row g-3">
+        <div class="col-md-6"><label class="form-label">Salary per cycle (BRAD)</label><input class="form-control" type="number" min="0.01" step="0.01" name="salary_amount" required></div>
+        <div class="col-md-6"><label class="form-label">Interval (days)</label><input class="form-control" type="number" min="1" max="365" name="interval_days" value="7" required></div>
+      </div>
+      <div class="row g-3 mt-1">
+        <div class="col-md-6"><label class="form-label">Start (optional)</label><input class="form-control" type="datetime-local" name="start_at"></div>
+        <div class="col-md-6"><label class="form-label">End (optional)</label><input class="form-control" type="datetime-local" name="end_at"></div>
+      </div>
+      <button class="btn btn-primary mt-3" type="submit">Create contract</button>
+      <a class="btn btn-outline-light mt-3" href="{{ url_for('companies.employees', company_id=company.id) }}">Cancel</a>
+    </form>
+  </div>
+</div>
+{% endblock %}

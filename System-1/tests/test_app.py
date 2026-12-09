@@ -1358,3 +1358,15 @@ def test_remember_cookie_restores_session_in_a_new_app_instance(app, make_user):
     second_client = second_app.test_client()
     second_client.set_cookie("cfb_remember", remember.value)
     assert second_client.get("/dashboard").status_code == 200
+
+
+def test_withdraw_replay_nonce_is_rejected(client, make_user):
+    make_user("noncewithdrawer", balance=100)
+    login(client, "noncewithdrawer@example.com")
+    page = client.get("/banking/withdraw")
+    nonce = page.data.decode().split('name="withdraw_nonce" value="', 1)[1].split('"', 1)[0]
+    first = client.post("/banking/withdraw", data={"amount": "10", "withdraw_nonce": nonce})
+    assert first.status_code == 302
+    assert User.get_by_username("noncewithdrawer").balance == pytest.approx(90)
+    client.post("/banking/withdraw", data={"amount": "10", "withdraw_nonce": nonce})
+    assert User.get_by_username("noncewithdrawer").balance == pytest.approx(90)

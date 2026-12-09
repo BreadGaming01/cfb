@@ -78,6 +78,25 @@ def _require_transfer_nonce() -> str:
     return provided
 
 
+def _issue_operation_nonce(scope: str) -> str:
+    nonce = secrets.token_urlsafe(24)
+    session[f"{scope}_nonce"] = nonce
+    return nonce
+
+
+def _require_operation_nonce(scope: str) -> str:
+    """Reject a reused operation nonce while staying compatible with direct API posts."""
+    expected = session.get(f"{scope}_nonce")
+    provided = (request.form.get(f"{scope}_nonce") or "").strip()
+    if expected:
+        if not provided or not secrets.compare_digest(expected, provided):
+            raise ValueError("This form expired. Refresh the page and try again.")
+        return provided
+    if provided:
+        raise ValueError("This operation was already processed.")
+    return ""
+
+
 def _transfer(sender_id: int, recipient_id: int, amount: float,
               sender_description: str, recipient_description: str,
               nonce: str | None = None) -> tuple[bool, str, int | None]:
@@ -130,8 +149,11 @@ def deposit():
             flash("Self-service deposits are disabled. Contact bank staff to add funds.", "error")
             return redirect(url_for("dashboard"))
         try:
+            nonce = _require_operation_nonce("deposit")
             amount = _parse_amount(request.form.get("amount"))
-            if current_user.update_balance(amount, f"Deposited {amount} BRAD to account"):
+            if current_user.update_balance(amount, f"Deposited {amount} BRAD to account",
+                                           idempotency_key=f"deposit:{nonce}" if nonce else None):
+                session.pop("deposit_nonce", None)
                 audit("deposit", amount=amount)
                 flash(f"Successfully deposited {amount:.2f} BRAD", "success")
                 return redirect(url_for("dashboard") + f"?deposit_success=true&amount={amount}")
@@ -139,7 +161,7 @@ def deposit():
         except ValueError as exc:
             flash(str(exc), "error")
         return redirect(url_for("dashboard"))
-    return render_template("banking/deposit.html")
+    return render_template("banking/deposit.html", deposit_nonce=_issue_operation_nonce("deposit"))
 
 
 @banking_bp.route("/withdraw", methods=["GET", "POST"])
@@ -148,8 +170,11 @@ def deposit():
 def withdraw():
     if request.method == "POST":
         try:
+            nonce = _require_operation_nonce("withdraw")
             amount = _parse_amount(request.form.get("amount"))
-            if current_user.update_balance(-amount, f"Withdrew {amount} BRAD from account"):
+            if current_user.update_balance(-amount, f"Withdrew {amount} BRAD from account",
+                                           idempotency_key=f"withdraw:{nonce}" if nonce else None):
+                session.pop("withdraw_nonce", None)
                 audit("withdraw", amount=amount)
                 flash(f"Successfully withdrew {amount:.2f} BRAD", "success")
                 return redirect(url_for("dashboard") + f"?payment_success=true&details=You have successfully withdrawn {amount} BRAD")
@@ -157,7 +182,7 @@ def withdraw():
         except ValueError as exc:
             flash(str(exc), "error")
         return redirect(url_for("dashboard"))
-    return render_template("banking/withdraw.html")
+    return render_template("banking/withdraw.html", withdraw_nonce=_issue_operation_nonce("withdraw"))
 
 
 @banking_bp.route("/transfer", methods=["GET"])

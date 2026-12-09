@@ -17,6 +17,7 @@
     {% if credit_cards %}
     <form method="POST" class="row g-3">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="credit_payment_nonce" value="{{ credit_payment_nonce }}">
         <div class="col-md-6">
             <label for="card_number" class="form-label">Credit Card</label>
             <select class="form-select" id="card_number" name="card_number" required>

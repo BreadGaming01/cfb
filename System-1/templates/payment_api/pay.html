@@ -49,6 +49,11 @@
                             </button>
                         </li>
                         <li class="nav-item">
+                            <button type="button" class="nav-link" onclick="selectMethod('debit_card', this)">
+                                <i class="bi bi-bank"></i> Debit Card
+                            </button>
+                        </li>
+                        <li class="nav-item">
                             <button type="button" class="nav-link" onclick="selectMethod('prepaid_card', this)">
                                 <i class="bi bi-credit-card"></i> Prepaid Card
                             </button>
@@ -83,6 +88,23 @@
                             Insufficient balance. <a href="{{ url_for('banking.deposit') }}" class="alert-link">Top up here</a> or choose another payment method.
                         </div>
                         {% endif %}
+                    </div>
+
+                    <!-- Debit Card Panel -->
+                    <div id="panel_debit_card" style="display:none;">
+                        <div class="mb-3">
+                            <label class="form-label small">Card Number</label>
+                            <select class="form-select bg-dark text-light border-secondary" id="debit_card_select"
+                                    onchange="document.getElementById('card_number_deb').value=this.value">
+                                <option value="">— Select or enter card number —</option>
+                                {% for c in debit_cards %}<option value="{{ c.card_number }}">{{ c.card_number }} ({{ c.balance }} BRAD)</option>{% endfor %}
+                            </select>
+                            <input type="text" class="form-control bg-dark text-light border-secondary mt-2"
+                                   id="card_number_deb" name="card_number_debit" placeholder="Or type card number manually">
+                        </div>
+                        <div class="mb-3"><label class="form-label small">Card PIN</label>
+                            <input type="password" class="form-control bg-dark text-light border-secondary" name="card_pin_debit" placeholder="Enter PIN"></div>
+                        <p class="text-muted small">Debit card payments draw directly from your bank account balance.</p>
                     </div>
 
                     <!-- Prepaid Card Panel -->
@@ -169,7 +191,7 @@ function selectMethod(method, btn) {
     currentMethod = method;
     document.getElementById('payment_method').value = method;
 
-    ['balance', 'prepaid_card', 'credit_card'].forEach(function(m) {
+    ['balance', 'debit_card', 'prepaid_card', 'credit_card'].forEach(function(m) {
         document.getElementById('panel_' + m).style.display = (m === method) ? '' : 'none';
     });
 
@@ -194,7 +216,13 @@ function setHidden(name, value) {
 document.getElementById('payForm').addEventListener('submit', function() {
     var method = currentMethod;
 
-    if (method === 'prepaid_card') {
+    if (method === 'debit_card') {
+        var num = document.getElementById('card_number_deb').value ||
+                  document.getElementById('debit_card_select').value;
+        var pin = document.querySelector('[name="card_pin_debit"]').value;
+        setHidden('card_number', num);
+        setHidden('card_pin', pin);
+    } else if (method === 'prepaid_card') {
         var num = document.getElementById('card_number_pre').value ||
                   document.getElementById('prepaid_card_select').value;
         var pin = document.querySelector('[name="card_pin_prepaid"]').value;

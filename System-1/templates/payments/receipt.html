@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Payment Receipt{% endblock %}
+{% block content %}
+<div class="container py-5" style="max-width:640px">
+  <div class="card space-card p-4 text-center">
+    <div class="display-4 text-success mb-2"><i class="bi bi-check-circle"></i></div>
+    <h2>Payment Successful</h2>
+    <h1 class="my-3">{{ "%.2f"|format(amount) }} BRAD</h1>
+    <p class="text-muted">{{ purpose }}</p>
+    <table class="table table-dark table-sm text-start mt-3">
+      <tr><th>Recipient</th><td>{% if recipient_kind == 'user' %}{{ recipient.username }}{% else %}{{ recipient.card_holder_name or 'Cardholder' }} ({{ recipient.card_number[-4:] }}){% endif %}</td></tr>
+      <tr><th>Paid from</th><td>{{ source_type.replace('_', ' ').title() }}</td></tr>
+      <tr><th>Debit reference</th><td><code>{{ debit_ref }}</code></td></tr>
+      <tr><th>Credit reference</th><td><code>{{ credit_ref }}</code></td></tr>
+    </table>
+    <div class="d-flex gap-2 justify-content-center">
+      <a href="{{ url_for('payments.universal_pay') }}" class="btn btn-primary">New Payment</a>
+      <a href="{{ url_for('banking.passbook') }}" class="btn btn-outline-light">View Passbook</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

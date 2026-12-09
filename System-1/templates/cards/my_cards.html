@@ -64,6 +64,45 @@
     </div>
     {% endif %}
 
+    <!-- Debit Cards Section -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <h4 class="text-info mb-3"><i class="bi bi-bank"></i> Debit Cards
+                <span class="badge bg-info ms-2">{{ debit_cards|length }}</span></h4>
+            {% if debit_cards %}
+            <div class="row">
+                {% for card in debit_cards %}
+                <div class="col-md-6 col-lg-4 mb-3">
+                    <div class="card bg-gradient {% if card.is_active %}bg-info{% else %}bg-secondary{% endif %} text-white">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-start mb-2">
+                                <h5 class="card-title mb-0"><i class="bi bi-bank"></i> Debit Card</h5>
+                                {% set state = card.status or ('active' if card.is_active else 'inactive') %}
+                                <span class="badge {% if state == 'active' %}bg-success{% elif state == 'suspended' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ state.title() }}</span>
+                            </div>
+                            <div class="font-monospace fs-5 my-2">**** **** **** {{ card.card_number[-4:] }}</div>
+                            <div class="d-flex justify-content-between">
+                                <div><small>Available</small><h5>{{ "%.2f"|format(card.balance) }} BRAD</h5></div>
+                                <div class="text-end"><small>Expires</small><div>{{ card.expiry_date }}</div></div>
+                            </div>
+                            <div class="small mt-2">{{ card.card_holder_name }}</div>
+                            <div class="d-flex flex-wrap gap-2 mt-3">
+                                <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.card_pdf', card_type='debit', card_number=card.card_number) }}"><i class="bi bi-printer"></i> Print PDF</a>
+                                <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.change_card_pin', card_type='debit', card_number=card.card_number) }}"><i class="bi bi-shield-lock"></i> PIN</a>
+                                {% if card.card_token %}<a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.card_qr_image', card_type='debit', card_number=card.card_number) }}" target="_blank"><i class="bi bi-qr-code"></i> QR</a>{% endif %}
+                            </div>
+                            {% if card.card_token %}
+                            <div class="text-center mt-2"><img src="{{ card_qr.get(card.card_number, '') }}" alt="Card QR" style="max-width:90px;background:#fff;padding:3px;"></div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}<div class="alert alert-info">No debit cards yet. Request one below.</div>{% endif %}
+        </div>
+    </div>
+
     <!-- Prepaid Cards Section -->
     <div class="row mb-4">
         <div class="col-12">
@@ -113,11 +152,12 @@
                                 </div>
                                 {% endif %}
                                 
-                                <div class="d-flex gap-2 mt-3">
-                                    <button class="btn btn-sm btn-outline-light" onclick="showCardDetails('{{ card.card_number }}')">
-                                        <i class="bi bi-eye"></i> Details
-                                    </button>
+                                <div class="d-flex flex-wrap gap-2 mt-3">
+                                    <button class="btn btn-sm btn-outline-light" onclick="showCardDetails('{{ card.card_number }}')"><i class="bi bi-eye"></i> Details</button>
+                                    <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.card_pdf', card_type='prepaid', card_number=card.card_number) }}"><i class="bi bi-printer"></i> Print</a>
+                                    <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.change_card_pin', card_type='prepaid', card_number=card.card_number) }}"><i class="bi bi-shield-lock"></i> PIN</a>
                                 </div>
+                                {% if card.card_token %}<div class="text-center mt-2"><img src="{{ card_qr.get(card.card_number, '') }}" alt="Card QR" style="max-width:90px;background:#fff;padding:3px;"></div>{% endif %}
                             </div>
                         </div>
                     </div>
@@ -191,11 +231,12 @@
                                 </div>
                                 {% endif %}
                                 
-                                <div class="d-flex gap-2 mt-3">
-                                    <button class="btn btn-sm btn-outline-light" onclick="showCardDetails('{{ card.card_number }}')">
-                                        <i class="bi bi-eye"></i> Details
-                                    </button>
+                                <div class="d-flex flex-wrap gap-2 mt-3">
+                                    <button class="btn btn-sm btn-outline-light" onclick="showCardDetails('{{ card.card_number }}')"><i class="bi bi-eye"></i> Details</button>
+                                    <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.card_pdf', card_type='credit', card_number=card.card_number) }}"><i class="bi bi-printer"></i> Print</a>
+                                    <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.change_card_pin', card_type='credit', card_number=card.card_number) }}"><i class="bi bi-shield-lock"></i> PIN</a>
                                 </div>
+                                {% if card.card_token %}<div class="text-center mt-2"><img src="{{ card_qr.get(card.card_number, '') }}" alt="Card QR" style="max-width:90px;background:#fff;padding:3px;"></div>{% endif %}
                             </div>
                         </div>
                     </div>

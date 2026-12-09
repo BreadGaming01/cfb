@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container py-4">
+  <h2><i class="bi bi-briefcase"></i> My Employment</h2>
+  <div class="card space-card p-3 mb-4">
+    {% if contracts %}
+    <div class="table-responsive"><table class="table table-dark table-hover">
+      <thead><tr><th>Company</th><th>Position</th><th>Salary</th><th>Interval</th><th>Next payment</th><th>Status</th></tr></thead>
+      <tbody>{% for c in contracts %}<tr>
+        <td>{{ companies.get(c.company_id).name if companies.get(c.company_id) else c.company_id }}</td>
+        <td>{{ c.position }}</td><td>{{ "%.2f"|format(c.salary_amount) }} BRAD</td><td>{{ c.interval_days }} days</td>
+        <td>{{ c.next_payment_at[:16] }}</td><td>{{ c.status.title() }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<div class="alert alert-info">You are not employed by a company yet. Apply through a company profile.</div>{% endif %}
+  </div>
+  <h4>Salary History</h4>
+  <div class="card space-card p-3">
+    {% if payments %}
+    <div class="table-responsive"><table class="table table-dark table-sm">
+      <thead><tr><th>Company</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead>
+      <tbody>{% for p in payments %}<tr><td>{{ companies.get(p.company_id).name if companies.get(p.company_id) else p.company_id }}</td><td>{{ "%.2f"|format(p.amount) }}</td><td>{{ p.status }}</td><td>{{ p.timestamp[:16] }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<div class="text-muted">No salary payments yet.</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

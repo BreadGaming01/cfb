@@ -66,22 +66,25 @@ strategy described at the end.
 | ID | Feature | Routes / models |
 |----|---------|-----------------|
 | CARD-1 | Customer card overview | `GET /cards` |
-| CARD-2 | Request a prepaid or credit card | `GET/POST /cards/request`, `CardRequest` |
-| CARD-3 | Prepaid card issuance with hashed PIN | `PrepaidCard.create` |
-| CARD-4 | Credit card issuance with limit and interest rate | `CreditCard.create` |
-| CARD-5 | Load a prepaid card from the bank account | `GET/POST /cards/load_balance` |
-| CARD-6 | Withdraw prepaid-card funds back to the bank account | `GET/POST /cards/withdraw` |
-| CARD-7 | Transfer between prepaid cards and pay a credit card | `GET/POST /cards/transfer` |
-| CARD-8 | Pay a credit-card bill from the bank account | `GET/POST /cards/pay-credit` |
-| CARD-9 | Card checkout for products, tickets, and vouchers | `POST /cards/checkout` |
-| CARD-10 | Card validation API | `GET /api/cards/validate/<card_number>` |
-| CARD-11 | Limited recipient lookup API | `GET /api/cards/lookup/<card_number>` |
-| CARD-12 | Admin card dashboard and metrics | `GET /admin/cards` |
-| CARD-13 | Admin approve/reject card requests | `POST /admin/cards/requests/<id>/approve`, `.../reject` |
-| CARD-14 | Admin create prepaid/credit cards | `GET/POST /admin/cards/prepaid/create`, `.../credit/create` |
-| CARD-15 | Admin edit cards, PIN, limit, and balance | `GET/POST /admin/cards/prepaid/<number>/edit`, `.../credit/<number>/edit` |
-| CARD-16 | Admin activate, suspend, deactivate, archive cards | `POST /admin/cards/<type>/<number>/{activate,suspend,deactivate,archive}` |
-| CARD-17 | Prepaid refund on archive | Archive route refunds remaining balance atomically |
+| CARD-2 | Request a debit, prepaid, or credit card | `GET/POST /cards/request`, `CardRequest` |
+| CARD-3 | Debit card linked to the bank account with daily/per-transaction limits | `DebitCard`, `GET/POST /cards/request` |
+| CARD-4 | Prepaid card issuance with hashed PIN | `PrepaidCard.create` |
+| CARD-5 | Credit card issuance with limit and interest rate | `CreditCard.create` |
+| CARD-6 | Load a prepaid card from the bank account | `GET/POST /cards/load_balance` |
+| CARD-7 | Withdraw prepaid-card funds back to the bank account | `GET/POST /cards/withdraw` |
+| CARD-8 | Transfer between prepaid cards and pay a credit card | `GET/POST /cards/transfer` |
+| CARD-9 | Pay a credit-card bill from the bank account | `GET/POST /cards/pay-credit` |
+| CARD-10 | Card checkout for products, tickets, and vouchers | `POST /cards/checkout` |
+| CARD-11 | Card validation API for debit, prepaid, and credit | `GET /api/cards/validate/<card_number>` |
+| CARD-12 | Limited recipient lookup API | `GET /api/cards/lookup/<card_number>` |
+| CARD-13 | Card PDF and QR code | `GET /cards/<type>/<number>/pdf`, `.../qr.png` |
+| CARD-14 | Change card PIN | `GET/POST /cards/<type>/<number>/pin` |
+| CARD-15 | Admin card dashboard and metrics | `GET /admin/cards` |
+| CARD-16 | Admin approve/reject card requests | `POST /admin/cards/requests/<id>/approve`, `.../reject` |
+| CARD-17 | Admin create debit/prepaid/credit cards | `GET/POST /admin/cards/{debit,prepaid,credit}/create` |
+| CARD-18 | Admin edit cards, PIN, limit, and balance | `GET/POST /admin/cards/<type>/<number>/edit` |
+| CARD-19 | Admin activate, suspend, deactivate, archive cards | `POST /admin/cards/<type>/<number>/{activate,suspend,deactivate,archive}` |
+| CARD-20 | Prepaid refund on archive | Archive route refunds remaining balance atomically |
 
 ## 6. Developer payment API
 
@@ -93,12 +96,47 @@ strategy described at the end.
 | API-4 | Initiate a payment request | `GET/POST /api/pay/initiate` |
 | API-5 | Idempotent initiation by session key or idempotency key | `PaymentRequest.create` |
 | API-6 | Hosted customer payment page | `GET/POST /pay?q=<txn>` |
-| API-7 | Pay with bank balance, prepaid card, or credit card | `_settle_payment` |
+| API-7 | Pay with bank balance, debit card, prepaid card, or credit card | `_settle_payment` |
 | API-8 | Redirect back to merchant `final_url` | Payment settlement redirect |
 | API-9 | Server-side payment verification | `GET /api/pay/verify` |
 | API-10 | Single-use payment requests | Atomic status transition from `pending` to `paid` |
 | API-11 | Payment history in developer dashboard | `PaymentRequest.get_by_merchant` |
 | API-12 | API input validation and safe redirect URLs | Amount, token, session key, and `final_url` checks |
+
+## 6A. Universal QR payments
+
+| ID | Feature | Routes / models |
+|----|---------|-----------------|
+| PAY-1 | Scan & Pay page for users, accounts, and card QR codes | `GET/POST /pay`, `payments.universal_pay` |
+| PAY-2 | Pay from bank balance or debit/prepaid/credit card | `charge_card`, `_source_balance` |
+| PAY-3 | Server-side payment nonce prevents replay | Session `payment_nonce` |
+| PAY-4 | QR resolver API without exposing balances | `POST /api/pay/resolve` |
+
+## 6B. Movies and ticketing
+
+| ID | Feature | Routes / models |
+|----|---------|-----------------|
+| MOV-1 | Movie catalogue, detail, showtimes | `GET /movies`, `/movies/<id>` |
+| MOV-2 | Seat selection, accessories, and card/balance payment | `GET/POST /movies/showtime/<id>` |
+| MOV-3 | Atomic seat locking and duplicate-seat rejection | `db.atomic`, `MovieSeat` |
+| MOV-4 | Printable QR ticket PDF | `GET /movies/bookings/<id>/pdf` |
+| MOV-5 | Cancellation and refund before check-in | `POST /movies/bookings/<id>/cancel` |
+| MOV-6 | Admin movie, showtime, and accessory management | `GET /admin/movies`, `POST /admin/movies/*` |
+| MOV-7 | Admin QR ticket validation, single use | `GET/POST /admin/movies/validate` |
+
+## 6C. Autopay and payroll
+
+| ID | Feature | Routes / models |
+|----|---------|-----------------|
+| AUTO-1 | Recurring bank or card autopay schedules | `GET /autopay`, `POST /autopay/create`, `AutopaySchedule` |
+| AUTO-2 | Pause, resume, and cancel schedules | `POST /autopay/<id>/{pause,resume,cancel}` |
+| AUTO-3 | Idempotent due processing in the background | `AutopaySchedule.process_due`, `salary_processor.py` |
+| AUTO-4 | Admin autopay console and manual processing | `GET /admin/autopay`, `POST /admin/autopay/process` |
+| HR-1 | Company job postings and applications | `GET/POST /companies/<id>/jobs/create`, `JobApplication` |
+| HR-2 | Hiring creates an employment contract | `POST /companies/<id>/applications/<id>/hire` |
+| HR-3 | Owner can edit salary, interval, position, pause, resume, terminate | `POST /companies/<id>/employees/<contract>/update`, `.../<action>` |
+| HR-4 | Automatic salary payments on 7/15/30-day intervals | `EmploymentContract.process_due` |
+| HR-5 | Admin payroll dashboard and manual processing | `GET /admin/payroll`, `POST /admin/payroll/process` |
 
 ## 7. Shares and company stock market
 

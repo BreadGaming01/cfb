@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Movies{% endblock %}
+{% block content %}
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <div><h2><i class="bi bi-film"></i> Movie Ticketing</h2><p class="text-muted mb-0">Book seats and add snacks in one payment.</p></div>
+    <a href="{{ url_for('movies.my_bookings') }}" class="btn btn-outline-light">My Bookings</a>
+  </div>
+  {% if movie_data %}
+  <div class="row g-4">
+    {% for entry in movie_data %}
+    <div class="col-md-6 col-xl-4">
+      <div class="card space-card h-100 p-3">
+        <div class="d-flex justify-content-between"><h4>{{ entry.movie.title }}</h4><span class="badge bg-secondary">{{ entry.movie.rating }}</span></div>
+        <p class="text-muted small">{{ entry.movie.description[:180] }}</p>
+        <div class="small mb-2"><i class="bi bi-clock"></i> {{ entry.movie.duration_minutes }} min</div>
+        {% if entry.showtimes %}
+          {% for show in entry.showtimes %}
+          <a class="btn btn-sm btn-outline-info mb-1" href="{{ url_for('movies.book', showtime_id=show.id) }}">{{ show.starts_at[:16].replace('T', ' ') }} · {{ show.screen }} · {{ "%.2f"|format(show.price) }} BRAD</a>
+          {% endfor %}
+        {% else %}<div class="text-muted small">No showtimes scheduled.</div>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}<div class="alert alert-info">No movies are showing yet. An administrator can add movies and showtimes.</div>{% endif %}
+</div>
+{% endblock %}

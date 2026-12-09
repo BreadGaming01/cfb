@@ -151,7 +151,8 @@ class User(UserMixin):
         except (ValueError, TypeError):
             return False
 
-    def update_balance(self, amount: float, description: str = None) -> bool:
+    def update_balance(self, amount: float, description: str = None,
+                       idempotency_key: str = None) -> bool:
         """Atomically adjust the balance and append a ledger entry."""
         try:
             amount = float(amount)
@@ -163,6 +164,11 @@ class User(UserMixin):
             return False
 
         with db.atomic() as data:
+            if idempotency_key:
+                cached = data.setdefault('balance_idempotency', {}).get(str(idempotency_key))
+                if cached is not None:
+                    self.balance = float(cached)
+                    return True
             users = data.get('users', [])
             target = next((user for user in users if user.get('id') == self.id), None)
             if target is None or target.get('is_frozen', False):
@@ -193,6 +199,12 @@ class User(UserMixin):
                     'description': description,
                     'timestamp': datetime.utcnow().isoformat(),
                 })
+            if idempotency_key:
+                table = data.setdefault('balance_idempotency', {})
+                table[str(idempotency_key)] = target['balance']
+                if len(table) > 500:
+                    for old_key in list(table)[:100]:
+                        table.pop(old_key, None)
             return True
 
     def get_passbook(self) -> List[dict]:
@@ -787,7 +799,8 @@ class Product:
         
     @staticmethod
     def purchase(product_id: int, buyer_id: int, quantity: int,
-                 payment_method: str = "balance", card_number: str = None) -> tuple:
+                 payment_method: str = "balance", card_number: str = None,
+                 card_pin: str = None) -> tuple:
         """Atomically charge the buyer, credit the seller, reduce stock and record the order."""
         try:
             quantity = int(quantity)
@@ -814,46 +827,26 @@ class Product:
             if not math.isfinite(total) or total <= 0:
                 return False, 0.0, "Order total is invalid"
             description = f'Purchase: {product.get("name")} (x{quantity})'
-
-            if payment_method == "balance":
-                buyer_balance = float(buyer.get("balance", 0))
-                if not math.isfinite(buyer_balance) or buyer_balance < total:
-                    return False, 0.0, "Insufficient balance"
-                buyer["balance"] = round(buyer_balance - total, 2)
-                _append_transaction(data, buyer_id, "debit", total, buyer["balance"], description)
-            elif payment_method == "prepaid_card":
-                card = next((c for c in data.get("prepaid_cards", [])
-                             if str(c.get("card_number")) == str(card_number)), None)
-                if card is None or card.get("user_id") != buyer_id or not card.get("is_active", True):
-                    return False, 0.0, "Invalid prepaid card"
-                card_balance = float(card.get("balance", 0))
-                if not math.isfinite(card_balance) or card_balance < total:
-                    return False, 0.0, "Insufficient card balance"
-                card["balance"] = round(card_balance - total, 2)
-                _append_card_ledger(data, buyer_id, card_number, "prepaid", total, "debit", description)
-            elif payment_method == "credit_card":
-                card = next((c for c in data.get("credit_cards", [])
-                             if str(c.get("card_number")) == str(card_number)), None)
-                if card is None or card.get("user_id") != buyer_id or not card.get("is_active", True):
-                    return False, 0.0, "Invalid credit card"
-                available_credit = float(card.get("available_credit", 0))
-                outstanding = float(card.get("outstanding_balance", 0))
-                if not math.isfinite(available_credit) or not math.isfinite(outstanding):
-                    return False, 0.0, "Card balance is invalid"
-                if available_credit < total:
-                    return False, 0.0, "Insufficient available credit"
-                card["available_credit"] = round(available_credit - total, 2)
-                card["outstanding_balance"] = round(outstanding + total, 2)
-                _append_card_ledger(data, buyer_id, card_number, "credit", total, "debit", description)
-            else:
-                return False, 0.0, "Invalid payment method"
-
             seller_balance = float(seller.get("balance", 0))
             if not math.isfinite(seller_balance):
                 return False, 0.0, "Seller balance is invalid"
-            seller["balance"] = round(seller_balance + total, 2)
-            _append_transaction(data, seller["id"], "credit", total, seller["balance"],
-                                f'Sale: {product.get("name")} (x{quantity})')
+
+            from utils.ledger import LedgerError, charge_card, credit, debit
+            try:
+                if payment_method == "balance":
+                    debit(data, buyer_id, total, description, payment_method="bank_account")
+                else:
+                    card_type = {"prepaid_card": "prepaid", "debit_card": "debit",
+                                 "credit_card": "credit"}.get(payment_method)
+                    if card_type is None:
+                        return False, 0.0, "Invalid payment method"
+                    charge_card(data, buyer_id, card_type, card_number, total,
+                                description, pin=card_pin)
+                credit(data, seller["id"], total,
+                       f'Sale: {product.get("name")} (x{quantity})',
+                       payment_method=payment_method)
+            except LedgerError as exc:
+                return False, 0.0, str(exc)
             product["quantity"] = int(product.get("quantity", 0)) - quantity
             orders = data.setdefault("orders", [])
             orders.append({
@@ -1957,6 +1950,7 @@ class PrepaidCard:
         self.pin_hash = pin_hash
         self.pin = str(pin) if pin else None
         self.expiry_date = expiry_date or self._calculate_expiry()
+        self.card_token = kwargs.get('card_token')
 
     @classmethod
     def _normalise_status(cls, status: str | None, is_active: bool) -> str:
@@ -1993,6 +1987,7 @@ class PrepaidCard:
             'status': 'active',
             'pin_hash': generate_password_hash(plain_pin),
             'expiry_date': (datetime.utcnow() + timedelta(days=365 * 3)).strftime("%m/%y"),
+            'card_token': secrets.token_urlsafe(24),
         }
         result = db.insert('prepaid_cards', card_data)
         card = PrepaidCard(**result)
@@ -2002,6 +1997,13 @@ class PrepaidCard:
     @staticmethod
     def get_by_card_number(card_number: str) -> Optional['PrepaidCard']:
         data = db.find_one('prepaid_cards', {'card_number': str(card_number)})
+        return PrepaidCard(**data) if data else None
+
+    @staticmethod
+    def get_by_token(token: str) -> Optional['PrepaidCard']:
+        if not token:
+            return None
+        data = db.find_one('prepaid_cards', {'card_token': str(token)})
         return PrepaidCard(**data) if data else None
 
     @staticmethod
@@ -2160,6 +2162,7 @@ class CreditCard:
         self.outstanding_balance = float(outstanding_balance or 0)
         self.last_statement_date = last_statement_date
         self.due_date = due_date or self._calculate_due_date()
+        self.card_token = kwargs.get('card_token')
 
     @classmethod
     def _normalise_status(cls, status: str | None, is_active: bool) -> str:
@@ -2209,6 +2212,7 @@ class CreditCard:
             'outstanding_balance': 0.0,
             'last_statement_date': None,
             'due_date': (datetime.utcnow() + timedelta(days=30)).strftime("%Y-%m-%d"),
+            'card_token': secrets.token_urlsafe(24),
         }
         result = db.insert('credit_cards', card_data)
         card = CreditCard(**result)
@@ -2218,6 +2222,13 @@ class CreditCard:
     @staticmethod
     def get_by_card_number(card_number: str) -> Optional['CreditCard']:
         data = db.find_one('credit_cards', {'card_number': str(card_number)})
+        return CreditCard(**data) if data else None
+
+    @staticmethod
+    def get_by_token(token: str) -> Optional['CreditCard']:
+        if not token:
+            return None
+        data = db.find_one('credit_cards', {'card_token': str(token)})
         return CreditCard(**data) if data else None
 
     @staticmethod
@@ -2410,7 +2421,7 @@ class CardRequest:
     @staticmethod
     def create(user_id: int, card_type: str, initial_balance: float = 0.0, credit_limit: float = 0.0) -> 'CardRequest':
         """Create a new card request after checking for duplicates."""
-        if card_type not in {'prepaid', 'credit'}:
+        if card_type not in {'debit', 'prepaid', 'credit'}:
             raise ValueError("Unsupported card type")
         initial_balance = float(initial_balance or 0)
         credit_limit = float(credit_limit or 0)
@@ -2426,7 +2437,8 @@ class CardRequest:
                             and r.get('status') == 'pending'), None)
             if pending:
                 raise ValueError("You already have a pending request for this card type")
-            collection = 'prepaid_cards' if card_type == 'prepaid' else 'credit_cards'
+            collection = {'debit': 'debit_cards', 'prepaid': 'prepaid_cards',
+                          'credit': 'credit_cards'}[card_type]
             existing = next((c for c in data.get(collection, [])
                              if c.get('user_id') == user_id
                              and (c.get('status') or ('active' if c.get('is_active', True) else 'inactive')) != 'archived'), None)
@@ -2484,7 +2496,10 @@ class CardRequest:
             if user.get('is_frozen'):
                 return False
 
-            collection = 'prepaid_cards' if self.card_type == 'prepaid' else 'credit_cards'
+            collection = {'debit': 'debit_cards', 'prepaid': 'prepaid_cards',
+                          'credit': 'credit_cards'}.get(self.card_type)
+            if collection is None:
+                return False
             existing = next((c for c in data.get(collection, [])
                              if c.get('user_id') == self.user_id
                              and (c.get('status') or ('active' if c.get('is_active', True) else 'inactive')) != 'archived'), None)
@@ -2500,6 +2515,8 @@ class CardRequest:
                 credit_limit = float(self.credit_limit or 0)
                 if not math.isfinite(credit_limit) or credit_limit <= 0:
                     return False
+            elif self.card_type == 'debit':
+                pass
             else:
                 return False
 
@@ -2522,6 +2539,9 @@ class CardRequest:
                     _append_transaction(data, self.user_id, 'debit', initial, user['balance'],
                                         'Initial prepaid card balance')
                 card = PrepaidCard.create(self.user_id, initial, user.get('username'))
+                self.plain_pin = getattr(card, 'plain_pin', None)
+            elif self.card_type == 'debit':
+                card = DebitCard.create(self.user_id, user.get('username'))
                 self.plain_pin = getattr(card, 'plain_pin', None)
             else:
                 card = CreditCard.create(self.user_id, float(self.credit_limit), user.get('username'))
@@ -3252,3 +3272,9 @@ class StockPriceHistory:
         company_data = [StockPriceHistory(**h) for h in data if h.get('company_id') == company_id]
         company_data.sort(key=lambda x: x.timestamp)
         return company_data[-limit:]
+
+# Extended models live in a separate module to keep this file maintainable.
+from models_extra import (AutopaySchedule, CompanyJob, DebitCard, EmploymentContract,
+                          JobApplication, Movie, MovieAccessory, MovieBooking,
+                          Showtime, ensure_card_tokens, find_card_by_number,
+                          find_card_by_token)

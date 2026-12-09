@@ -2,16 +2,22 @@
 
 import logging
 import math
+import os
+import secrets
+import tempfile
 from datetime import datetime
 from functools import wraps
 
-from flask import Blueprint, flash, g, jsonify, redirect, render_template, request, url_for
+from flask import (Blueprint, abort, after_this_request, flash, g, jsonify, redirect,
+                   render_template, request, send_file, session, url_for)
 from flask_login import current_user, login_required
 
-from models import (APIToken, CardRequest, CartItem, CreditCard, PrepaidCard, Product,
-                    User, _append_card_ledger, _append_transaction)
+from models import (APIToken, CardRequest, CartItem, CreditCard, DebitCard, PrepaidCard,
+                    Product, User, _append_card_ledger, _append_transaction,
+                    ensure_card_tokens, find_card_by_number, find_card_by_token)
 from utils.db import db
 from utils.security import admin_required, audit, rate_limit
+from utils.qr_generator import card_qr_payload, generate_qr_data
 
 logger = logging.getLogger(__name__)
 cards_bp = Blueprint('cards', __name__)
@@ -19,6 +25,23 @@ cards_bp = Blueprint('cards', __name__)
 
 class _CheckoutError(Exception):
     """Raised to roll back a multi-item card checkout."""
+
+
+def _issue_card_nonce(scope: str) -> str:
+    nonce = secrets.token_urlsafe(24)
+    session[f"{scope}_nonce"] = nonce
+    return nonce
+
+
+def _require_card_nonce(scope: str) -> None:
+    expected = session.get(f"{scope}_nonce")
+    provided = (request.form.get(f"{scope}_nonce") or "").strip()
+    if expected:
+        if not provided or not secrets.compare_digest(expected, provided):
+            raise ValueError("This form expired. Refresh the page and try again.")
+        return
+    if provided:
+        raise ValueError("This operation was already processed.")
 
 
 def _finite_amount(raw, label="amount", minimum=0.0, maximum=1_000_000_000):
@@ -36,16 +59,16 @@ def _card_status(card) -> str:
 
 
 def _existing_card(user_id: int, card_type: str):
-    cards = PrepaidCard.get_user_cards(user_id) if card_type == 'prepaid' else CreditCard.get_user_cards(user_id)
+    models = {'debit': DebitCard, 'prepaid': PrepaidCard, 'credit': CreditCard}
+    model = models.get(card_type)
+    cards = model.get_user_cards(user_id) if model else []
     return next((card for card in cards if _card_status(card) != 'archived'), None)
 
 
 def _find_card(card_type: str, card_number: str):
-    if card_type == 'prepaid':
-        return PrepaidCard.get_by_card_number(card_number)
-    if card_type == 'credit':
-        return CreditCard.get_by_card_number(card_number)
-    return None
+    models = {'debit': DebitCard, 'prepaid': PrepaidCard, 'credit': CreditCard}
+    model = models.get(card_type)
+    return model.get_by_card_number(card_number) if model else None
 
 
 def api_or_login_required(view):
@@ -68,14 +91,22 @@ def api_or_login_required(view):
 @cards_bp.route('/cards')
 @login_required
 def my_cards():
+    ensure_card_tokens()
+    debit_cards = DebitCard.get_user_cards(current_user.id)
     prepaid_cards = PrepaidCard.get_user_cards(current_user.id)
     credit_cards = CreditCard.get_user_cards(current_user.id)
     card_requests = CardRequest.get_user_requests(current_user.id)
     card_transactions = [t for t in db.find_all('transactions', {'user_id': current_user.id})
                          if t.get('card_number')]
     card_transactions.sort(key=lambda item: item.get('id', 0), reverse=True)
-    return render_template('cards/my_cards.html', prepaid_cards=prepaid_cards,
-                           credit_cards=credit_cards, card_requests=card_requests,
+    card_qr = {}
+    for card_type, cards in (('debit', debit_cards), ('prepaid', prepaid_cards), ('credit', credit_cards)):
+        for card in cards:
+            if card.card_token:
+                card_qr[card.card_number] = generate_qr_data(card_qr_payload(card.card_token))
+    return render_template('cards/my_cards.html', debit_cards=debit_cards,
+                           prepaid_cards=prepaid_cards, credit_cards=credit_cards,
+                           card_requests=card_requests, card_qr=card_qr,
                            card_transactions=card_transactions[:20])
 
 
@@ -106,8 +137,11 @@ def request_card():
             if credit_limit <= 0:
                 flash('Enter the credit limit you are requesting.', 'error')
                 return redirect(url_for('cards.request_card'))
+        elif card_type == 'debit':
+            initial_balance = 0.0
+            credit_limit = 0.0
         else:
-            flash('Choose a prepaid or credit card.', 'error')
+            flash('Choose a debit, prepaid, or credit card.', 'error')
             return redirect(url_for('cards.request_card'))
 
         try:
@@ -119,7 +153,8 @@ def request_card():
         try:
             for admin in [u for u in User.get_all() if u.is_admin]:
                 details = (f"initial balance {initial_balance:.2f} BRAD" if card_type == 'prepaid'
-                           else f"requested limit {credit_limit:.2f} BRAD")
+                           else f"requested limit {credit_limit:.2f} BRAD" if card_type == 'credit'
+                           else "linked to their bank account")
                 Notice.create(
                     f"New Card Request - {current_user.username}",
                     f"{current_user.username} requested a {card_type.title()} card with "
@@ -223,6 +258,7 @@ def load_balance():
     if request.method == 'POST':
         card_number = (request.form.get('card_number') or '').strip()
         try:
+            _require_card_nonce('card_withdraw')
             amount = _finite_amount(request.form.get('amount', 0), 'amount', 0.01)
         except ValueError as exc:
             flash(str(exc), 'error')
@@ -273,6 +309,7 @@ def withdraw_balance():
     if request.method == 'POST':
         card_number = (request.form.get('card_number') or '').strip()
         try:
+            _require_card_nonce('card_withdraw')
             amount = _finite_amount(request.form.get('amount', 0), 'amount', 0.01)
         except ValueError as exc:
             flash(str(exc), 'error')
@@ -308,12 +345,14 @@ def withdraw_balance():
                                 'Withdrawal to bank account')
             current_user.balance = user['balance']
 
+        session.pop('card_withdraw_nonce', None)
         audit('card_withdraw', card=card_number, amount=amount)
         flash(f'Successfully withdrew {amount:.2f} BRAD from card {card_number}', 'success')
         return redirect(url_for('cards.withdraw_balance'))
 
     return render_template('cards/withdraw.html',
-                           prepaid_cards=PrepaidCard.get_user_cards(current_user.id))
+                           prepaid_cards=PrepaidCard.get_user_cards(current_user.id),
+                           card_withdraw_nonce=_issue_card_nonce('card_withdraw'))
 
 
 @cards_bp.route('/cards/pay-credit', methods=['GET', 'POST'])
@@ -324,6 +363,7 @@ def pay_credit_card():
     if request.method == 'POST':
         card_number = (request.form.get('card_number') or '').strip()
         try:
+            _require_card_nonce('card_withdraw')
             amount = _finite_amount(request.form.get('amount', 0), 'amount', 0.01)
             if not card_number:
                 raise ValueError('Please select a credit card')
@@ -355,12 +395,14 @@ def pay_credit_card():
             flash(str(exc), 'error')
             return redirect(url_for('cards.pay_credit_card'))
 
+        session.pop('credit_payment_nonce', None)
         audit('card_credit_payment', card=card_number, amount=paid)
         flash(f'Paid {paid:.2f} BRAD toward credit card {card_number}.', 'success')
         return redirect(url_for('cards.pay_credit_card'))
 
     return render_template('cards/pay_credit.html',
-                           credit_cards=CreditCard.get_user_cards(current_user.id))
+                           credit_cards=CreditCard.get_user_cards(current_user.id),
+                           credit_payment_nonce=_issue_card_nonce('credit_payment'))
 
 
 @cards_bp.route('/cards/checkout', methods=['POST'])
@@ -398,8 +440,9 @@ def card_checkout():
         with db.atomic():
             for item in cart_items:
                 if item.item_type == 'product':
-                    ok, _, message = Product.purchase(item.item_id, current_user.id, item.quantity,
-                                                      payment_method, card_number)
+                    ok, _, message = Product.purchase(item.item_id, current_user.id,
+                                                      item.quantity, payment_method,
+                                                      card_number, card_pin=card_pin)
                     if not ok:
                         raise _CheckoutError(message)
                 elif item.item_type == 'ticket':
@@ -434,6 +477,137 @@ def _charge_card(card, card_type: str, amount: float, description: str) -> bool:
         else card.make_purchase(amount, description)
 
 
+# ─── Card QR, PDF, and PIN utilities ────────────────────────────────────────
+
+def _owned_card(card_type: str, card_number: str):
+    card = _find_card(card_type, card_number)
+    if not card:
+        return None
+    if card.user_id != current_user.id and not current_user.is_admin:
+        return None
+    return card
+
+
+@cards_bp.route('/cards/<card_type>/<card_number>/pdf')
+@login_required
+def card_pdf(card_type, card_number):
+    from utils.card_pdf import generate_card_pdf
+    card = _owned_card(card_type, card_number)
+    if not card:
+        flash('Card not found.', 'error')
+        return redirect(url_for('cards.my_cards'))
+    handle = tempfile.NamedTemporaryFile(prefix='cfb-card-', suffix='.pdf', delete=False)
+    path = handle.name
+    handle.close()
+    try:
+        generate_card_pdf(card, card_type, path)
+        if not os.path.exists(path) or os.path.getsize(path) < 100:
+            raise ValueError('Generated card PDF is empty')
+
+        @after_this_request
+        def _cleanup(response):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            return response
+
+        return send_file(path, mimetype='application/pdf', as_attachment=True,
+                         download_name=f'cfb-{card_type}-card-{card_number[-4:]}.pdf',
+                         max_age=0, conditional=False, etag=False)
+    except Exception:
+        logger.exception('Card PDF generation failed')
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        flash('Could not generate the card PDF.', 'error')
+        return redirect(url_for('cards.my_cards'))
+
+
+@cards_bp.route('/cards/<card_type>/<card_number>/qr.png')
+@login_required
+def card_qr_image(card_type, card_number):
+    from io import BytesIO
+    import base64
+    card = _owned_card(card_type, card_number)
+    if not card or not card.card_token:
+        abort(404)
+    uri = generate_qr_data(card_qr_payload(card.card_token))
+    raw = base64.b64decode(uri.split(',', 1)[1])
+    return send_file(BytesIO(raw), mimetype='image/png', max_age=0, download_name='card-qr.png')
+
+
+@cards_bp.route('/cards/<card_type>/<card_number>/pin', methods=['GET', 'POST'])
+@login_required
+@rate_limit('card_pin', limit=10, window_seconds=60)
+def change_card_pin(card_type, card_number):
+    card = _owned_card(card_type, card_number)
+    if not card:
+        flash('Card not found.', 'error')
+        return redirect(url_for('cards.my_cards'))
+    if request.method == 'POST':
+        current_pin = (request.form.get('current_pin') or '').strip()
+        new_pin = (request.form.get('new_pin') or '').strip()
+        confirm_pin = (request.form.get('confirm_pin') or '').strip()
+        if len(new_pin) != 4 or not new_pin.isdigit():
+            flash('The new PIN must be exactly 4 digits.', 'error')
+        elif new_pin != confirm_pin:
+            flash('The PIN confirmation does not match.', 'error')
+        elif not current_user.is_admin and not card.verify_pin(current_pin):
+            flash('Current PIN is incorrect.', 'error')
+        elif card.update_details(pin=new_pin):
+            audit('card_pin_changed', card_type=card_type, card_number=card_number)
+            flash('Card PIN updated successfully.', 'success')
+            return redirect(url_for('cards.my_cards'))
+        else:
+            flash('Could not update the card PIN.', 'error')
+    return render_template('cards/change_pin.html', card=card, card_type=card_type)
+
+
+@cards_bp.route('/api/cards/resolve', methods=['POST'])
+@login_required
+def resolve_card_qr():
+    """Resolve a card QR token without exposing balances or credentials."""
+    payload = request.get_json(silent=True) or request.form
+    qr_data = str(payload.get('qr_data') or payload.get('token') or '').strip()
+    token = qr_data.split(':', 1)[1] if qr_data.startswith('CFB-CARD:') else qr_data
+    card_type, card = find_card_by_token(token)
+    if card is None:
+        card_number = str(payload.get('card_number') or '').strip()
+        card_type, card = find_card_by_number(card_number)
+    if card is None:
+        return jsonify({'success': False, 'error': 'Card not found'}), 404
+    if _card_status(card) != 'active' or not card.is_active:
+        return jsonify({'success': False, 'error': 'Recipient card is not active'}), 400
+    if card.user_id == current_user.id:
+        return jsonify({'success': False, 'error': 'You cannot pay your own card'}), 400
+    owner = User.get_by_id(card.user_id)
+    return jsonify({
+        'success': True,
+        'recipient': {
+            'type': 'card', 'card_type': card_type,
+            'card_number': '****' + str(card.card_number)[-4:],
+            'holder_name': getattr(card, 'card_holder_name', None) or 'Cardholder',
+            'username': owner.username if owner else 'Cardholder',
+            'token': token,
+        },
+    })
+
+
+@cards_bp.route('/api/cards/lookup-token/<token>')
+@login_required
+def lookup_card_token(token):
+    card_type, card = find_card_by_token(token)
+    if card is None or not card.is_active:
+        return jsonify({'valid': False, 'error': 'Card not found'}), 404
+    return jsonify({'valid': True, 'type': card_type,
+                    'holder_name': getattr(card, 'card_holder_name', None) or 'Cardholder',
+                    'status': _card_status(card)})
+
+
+
+
 # ─── Admin card routes ──────────────────────────────────────────────────────
 
 @cards_bp.route('/admin/cards')
@@ -441,11 +615,13 @@ def _charge_card(card, card_type: str, amount: float, description: str) -> bool:
 @admin_required
 def admin_cards():
     """Admin card management dashboard."""
+    debit_cards = DebitCard.get_all()
     prepaid_cards = PrepaidCard.get_all()
     credit_cards = CreditCard.get_all()
     card_requests = CardRequest.get_all()
-    all_cards = prepaid_cards + credit_cards
+    all_cards = debit_cards + prepaid_cards + credit_cards
     stats = {
+        'debit': len(debit_cards),
         'prepaid': len(prepaid_cards),
         'credit': len(credit_cards),
         'pending': sum(1 for r in card_requests if r.status == 'pending'),
@@ -454,8 +630,9 @@ def admin_cards():
         'active': sum(1 for c in all_cards if _card_status(c) == 'active'),
         'suspended': sum(1 for c in all_cards if _card_status(c) == 'suspended'),
     }
-    return render_template('admin/cards_dashboard.html', prepaid_cards=prepaid_cards,
-                           credit_cards=credit_cards, card_requests=card_requests, stats=stats)
+    return render_template('admin/cards_dashboard.html', debit_cards=debit_cards,
+                           prepaid_cards=prepaid_cards, credit_cards=credit_cards,
+                           card_requests=card_requests, stats=stats)
 
 
 @cards_bp.route('/admin/cards/requests/<int:request_id>/approve', methods=['POST'])
@@ -553,6 +730,41 @@ def admin_create_prepaid():
     return render_template('admin/create_prepaid_card.html', users=User.get_all())
 
 
+@cards_bp.route('/admin/cards/debit/create', methods=['GET', 'POST'])
+@login_required
+@admin_required
+def admin_create_debit():
+    """Create a debit card linked to a user's bank account."""
+    if request.method == 'POST':
+        card_holder_name = (request.form.get('card_holder_name') or '').strip()[:100]
+        try:
+            user_id = int(request.form.get('user_id') or '')
+            daily_limit = _finite_amount(request.form.get('daily_limit', 50000),
+                                         'daily limit', 0)
+            per_txn = _finite_amount(request.form.get('per_transaction_limit', 25000),
+                                     'per-transaction limit', 0)
+        except (TypeError, ValueError) as exc:
+            flash(str(exc), 'error')
+            return redirect(url_for('cards.admin_create_debit'))
+        user = User.get_by_id(user_id)
+        if not user:
+            flash('User not found', 'error')
+            return redirect(url_for('cards.admin_create_debit'))
+        if user.is_frozen:
+            flash('Cannot issue a card to a frozen account.', 'error')
+            return redirect(url_for('cards.admin_create_debit'))
+        if _existing_card(user_id, 'debit'):
+            flash('This user already has a debit card.', 'error')
+            return redirect(url_for('cards.admin_cards'))
+        card = DebitCard.create(user_id, card_holder_name or user.username,
+                                daily_limit, per_txn)
+        audit('admin_card_created', target=user_id, card_type='debit',
+              card_number=card.card_number)
+        flash(f'Debit card {card.card_number} created. One-time PIN: {card.plain_pin}', 'success')
+        return redirect(url_for('cards.admin_cards'))
+    return render_template('admin/create_debit_card.html', users=User.get_all())
+
+
 @cards_bp.route('/admin/cards/credit/create', methods=['GET', 'POST'])
 @login_required
 @admin_required
@@ -590,6 +802,42 @@ def admin_create_credit():
         return redirect(url_for('cards.admin_cards'))
 
     return render_template('admin/create_credit_card.html', users=User.get_all())
+
+
+@cards_bp.route('/admin/cards/debit/<card_number>/edit', methods=['GET', 'POST'])
+@login_required
+@admin_required
+def admin_edit_debit(card_number):
+    card = DebitCard.get_by_card_number(card_number)
+    if not card:
+        flash('Card not found', 'error')
+        return redirect(url_for('cards.admin_cards'))
+    if request.method == 'POST':
+        card_holder_name = (request.form.get('card_holder_name') or '').strip()[:100]
+        pin = (request.form.get('pin') or '').strip()
+        try:
+            daily_limit = _finite_amount(request.form.get('daily_limit', card.daily_limit),
+                                         'daily limit', 0)
+            per_txn = _finite_amount(request.form.get('per_transaction_limit',
+                                                       card.per_transaction_limit),
+                                     'per-transaction limit', 0)
+        except ValueError as exc:
+            flash(str(exc), 'error')
+            return redirect(url_for('cards.admin_edit_debit', card_number=card_number))
+        if not card_holder_name:
+            flash('Card holder name is required', 'error')
+            return redirect(url_for('cards.admin_edit_debit', card_number=card_number))
+        if pin and (len(pin) != 4 or not pin.isdigit()):
+            flash('PIN must be exactly 4 digits.', 'error')
+            return redirect(url_for('cards.admin_edit_debit', card_number=card_number))
+        if card.update_details(card_holder_name=card_holder_name, pin=pin or None,
+                               daily_limit=daily_limit, per_transaction_limit=per_txn):
+            audit('admin_card_updated', target=card.user_id, card_type='debit',
+                  card_number=card_number)
+            flash('Debit card updated successfully', 'success')
+            return redirect(url_for('cards.admin_cards'))
+        flash('Could not update debit card', 'error')
+    return render_template('admin/edit_debit_card.html', card=card)
 
 
 @cards_bp.route('/admin/cards/prepaid/<card_number>/edit', methods=['GET', 'POST'])
@@ -775,19 +1023,27 @@ def admin_archive_card(card_type, card_number):
 
     try:
         with db.atomic() as data:
-            collection = 'prepaid_cards' if card_type == 'prepaid' else 'credit_cards'
+            collection = {'prepaid': 'prepaid_cards', 'credit': 'credit_cards',
+                          'debit': 'debit_cards'}.get(card_type)
+            if collection is None:
+                raise ValueError('Unsupported card type')
             stored = next((c for c in data.get(collection, [])
                            if str(c.get('card_number')) == str(card_number)), None)
             if stored is None:
                 raise ValueError('Card not found')
             if card_type == 'prepaid':
-                refund = round(float(stored.get('balance', 0)), 2)
+                refund = float(stored.get('balance', 0) or 0)
+                if not math.isfinite(refund):
+                    raise ValueError('Card balance is invalid')
                 if refund > 0:
                     user = next((u for u in data.get('users', []) if u.get('id') == card.user_id), None)
                     if user is None:
                         raise ValueError('Card owner not found')
+                    balance = float(user.get('balance', 0))
+                    if not math.isfinite(balance):
+                        raise ValueError('Card owner balance is invalid')
                     stored['balance'] = 0.0
-                    user['balance'] = round(float(user.get('balance', 0)) + refund, 2)
+                    user['balance'] = round(balance + refund, 2)
                     _append_transaction(data, card.user_id, 'credit', refund, user['balance'],
                                         f'Prepaid card {card_number} archived refund')
                     _append_card_ledger(data, card.user_id, card_number, 'prepaid', refund,
@@ -795,6 +1051,12 @@ def admin_archive_card(card_type, card_number):
             stored['status'] = 'archived'
             stored['is_active'] = False
             stored['archived_at'] = datetime.utcnow().isoformat()
+            for schedule in data.get('autopay_schedules', []):
+                if (schedule.get('recipient_type') == 'card'
+                        and str(schedule.get('recipient_id')) == str(card_number)
+                        and schedule.get('status') == 'active'):
+                    schedule['status'] = 'cancelled'
+                    schedule['last_error'] = 'Recipient card was archived'
     except ValueError as exc:
         flash(str(exc), 'error')
         return redirect(url_for('cards.admin_cards'))
@@ -808,34 +1070,26 @@ def admin_archive_card(card_type, card_number):
 @cards_bp.route('/api/cards/validate/<card_number>')
 @api_or_login_required
 def validate_card(card_number):
-    """Validate a card. API-key callers get limited data; owners/admins get full data."""
-    prepaid = PrepaidCard.get_by_card_number(card_number)
-    credit = CreditCard.get_by_card_number(card_number)
-    if prepaid is None and credit is None:
+    """Validate any card. Owners/admins get card details, never a foreign balance."""
+    card_type, card = find_card_by_number(card_number)
+    if card is None:
         return jsonify({'valid': False, 'error': 'Card not found'}), 404
-
     is_owner = current_user.is_authenticated and (
-        (prepaid and prepaid.user_id == current_user.id)
-        or (credit and credit.user_id == current_user.id)
-        or current_user.is_admin
+        card.user_id == current_user.id or current_user.is_admin
     )
     if current_user.is_authenticated and not is_owner:
         return jsonify({'valid': False, 'error': 'Not your card'}), 403
-    if prepaid:
-        payload = {'valid': True, 'type': 'prepaid', 'status': _card_status(prepaid),
-                   'is_active': prepaid.is_active}
-        if is_owner:
-            payload.update({'holder_name': prepaid.card_holder_name or 'N/A',
-                            'balance': prepaid.balance, 'expiry_date': prepaid.expiry_date})
-        return jsonify(payload)
-    payload = {'valid': True, 'type': 'credit', 'status': _card_status(credit),
-               'is_active': credit.is_active}
+    payload = {'valid': True, 'type': card_type, 'status': _card_status(card),
+               'is_active': card.is_active}
     if is_owner:
-        payload.update({'holder_name': credit.card_holder_name or 'N/A',
-                        'available_credit': credit.available_credit,
-                        'outstanding_balance': credit.outstanding_balance,
-                        'credit_limit': credit.credit_limit,
-                        'expiry_date': credit.expiry_date})
+        payload.update({'holder_name': card.card_holder_name or 'N/A',
+                        'expiry_date': card.expiry_date})
+        if card_type == 'credit':
+            payload.update({'available_credit': card.available_credit,
+                            'outstanding_balance': card.outstanding_balance,
+                            'credit_limit': card.credit_limit})
+        elif card_type in {'prepaid', 'debit'}:
+            payload['balance'] = card.balance
     return jsonify(payload)
 
 
@@ -843,12 +1097,8 @@ def validate_card(card_number):
 @api_or_login_required
 def lookup_card(card_number):
     """Limited recipient lookup for transfers; never exposes balances."""
-    prepaid = PrepaidCard.get_by_card_number(card_number)
-    credit = CreditCard.get_by_card_number(card_number)
-    if prepaid:
-        return jsonify({'valid': True, 'type': 'prepaid', 'holder_name': 'Recipient card',
-                        'status': _card_status(prepaid), 'is_active': prepaid.is_active})
-    if credit:
-        return jsonify({'valid': True, 'type': 'credit', 'holder_name': 'Recipient card',
-                        'status': _card_status(credit), 'is_active': credit.is_active})
-    return jsonify({'valid': False, 'error': 'Card not found'}), 404
+    card_type, card = find_card_by_number(card_number)
+    if card is None:
+        return jsonify({'valid': False, 'error': 'Card not found'}), 404
+    return jsonify({'valid': True, 'type': card_type, 'holder_name': 'Recipient card',
+                    'status': _card_status(card), 'is_active': card.is_active})

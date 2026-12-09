@@ -82,6 +82,30 @@
                     </div>
                 </div>
 
+                <!-- Debit Cards -->
+                {% if debit_cards %}
+                <div class="card bg-dark border-info mb-3">
+                    <div class="card-header bg-info text-dark"><h6 class="mb-0"><i class="bi bi-bank"></i> Debit Cards</h6></div>
+                    <div class="card-body">
+                        {% for card in debit_cards %}{% if card.is_active %}
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="radio" name="payment_method"
+                                   id="debit_{{ card.card_number }}" value="debit_card"
+                                   data-card-number="{{ card.card_number }}"
+                                   {% if card.balance >= total_cost and user_balance < total_cost and not prepaid_cards %}checked{% endif %}>
+                            <label class="form-check-label" for="debit_{{ card.card_number }}">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <div><strong>Card {{ card.card_number }}</strong><small class="d-block text-muted">{{ card.card_holder_name or "N/A" }}</small></div>
+                                    <div class="text-end"><span class="{% if card.balance >= total_cost %}text-success{% else %}text-warning{% endif %}">{{ "%.2f"|format(card.balance) }} BRAD</span>
+                                    {% if card.balance < total_cost %}<small class="d-block text-warning">Insufficient balance</small>{% endif %}</div>
+                                </div>
+                            </label>
+                        </div>
+                        {% endif %}{% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+
                 <!-- Prepaid Cards -->
                 {% if prepaid_cards %}
                 <div class="card bg-dark border-success mb-3">
@@ -193,7 +217,7 @@ document.addEventListener('DOMContentLoaded', function() {
     
     paymentMethods.forEach(method => {
         method.addEventListener('change', function() {
-            if (this.value === 'prepaid_card' || this.value === 'credit_card') {
+            if (this.value === 'prepaid_card' || this.value === 'credit_card' || this.value === 'debit_card') {
                 cardDetails.style.display = 'block';
                 selectedCardNumber.value = this.getAttribute('data-card-number');
                 purchaseBtn.innerHTML = '<i class="bi bi-credit-card"></i> Purchase with Card ({{ "%.2f"|format(total_cost) }} BRAD)';
@@ -218,7 +242,15 @@ document.addEventListener('DOMContentLoaded', function() {
     // Find the best payment method
     let bestPaymentMethod = null;
     
-    // Check prepaid cards first
+    // Check debit cards first
+    const debitCards = document.querySelectorAll('input[name="payment_method"][value="debit_card"]');
+    debitCards.forEach(card => {
+        const cardLabel = card.nextElementSibling;
+        const balanceText = cardLabel.querySelector('.text-success, .text-warning');
+        if (balanceText && balanceText.classList.contains('text-success') && !bestPaymentMethod) bestPaymentMethod = card;
+    });
+
+    // Check prepaid cards next
     const prepaidCards = document.querySelectorAll('input[name="payment_method"][value="prepaid_card"]');
     prepaidCards.forEach(card => {
         const cardLabel = card.nextElementSibling;

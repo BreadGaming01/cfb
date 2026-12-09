@@ -52,6 +52,7 @@ REQUIRED_MODULES = {
     "PIL": "Pillow",
     "pytz": "pytz",
     "qrcode": "qrcode",
+    "tenacity": "tenacity",
     "waitress": "waitress",
 }
 

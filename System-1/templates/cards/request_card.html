@@ -12,7 +12,16 @@
                 <div class="mb-4">
                     <label class="form-label">Card Type</label>
                     <div class="row g-3">
-                        <div class="col-md-6">
+                        <div class="col-md-4">
+                            <label class="card bg-dark border-info h-100 p-3 text-center card-choice" for="typeDebit">
+                                <input class="form-check-input d-none" type="radio" name="card_type"
+                                       id="typeDebit" value="debit">
+                                <i class="bi bi-bank text-info" style="font-size: 2.5rem;"></i>
+                                <h5 class="mt-2">Debit Card</h5>
+                                <p class="text-muted small mb-0">Linked directly to your bank account</p>
+                            </label>
+                        </div>
+                        <div class="col-md-4">
                             <label class="card bg-dark border-primary h-100 p-3 text-center card-choice" for="typePrepaid">
                                 <input class="form-check-input d-none" type="radio" name="card_type"
                                        id="typePrepaid" value="prepaid" checked>
@@ -21,7 +30,7 @@
                                 <p class="text-muted small mb-0">Load money and spend safely</p>
                             </label>
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="card bg-dark border-danger h-100 p-3 text-center card-choice" for="typeCredit">
                                 <input class="form-check-input d-none" type="radio" name="card_type"
                                        id="typeCredit" value="credit">
@@ -70,15 +79,16 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    const debit = document.getElementById('typeDebit');
     const prepaid = document.getElementById('typePrepaid');
     const credit = document.getElementById('typeCredit');
     const prepaidFields = document.getElementById('prepaidFields');
     const creditFields = document.getElementById('creditFields');
     function sync() {
-        const isCredit = credit.checked;
-        prepaidFields.classList.toggle('d-none', isCredit);
-        creditFields.classList.toggle('d-none', !isCredit);
+        prepaidFields.classList.toggle('d-none', !prepaid.checked);
+        creditFields.classList.toggle('d-none', !credit.checked);
     }
+    debit.addEventListener('change', sync);
     prepaid.addEventListener('change', sync);
     credit.addEventListener('change', sync);
     sync();

@@ -8,9 +8,11 @@ receipts/
 static/profile_photos/*
 static/product_images/*
 static/course_uploads/*
+static/cv_uploads/*
 !static/profile_photos/.gitkeep
 !static/product_images/.gitkeep
 !static/course_uploads/.gitkeep
+!static/cv_uploads/.gitkeep
 
 # Python
 __pycache__/

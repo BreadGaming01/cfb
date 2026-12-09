@@ -54,7 +54,7 @@ def get_base_url() -> str:
 def _ensure_directories() -> None:
     root = os.path.dirname(os.path.abspath(__file__))
     for relative in ("data", "data/backups", "static/profile_photos", "static/product_images",
-                     "static/course_uploads", "receipts"):
+                     "static/course_uploads", "static/cv_uploads", "receipts"):
         os.makedirs(os.path.join(root, relative), exist_ok=True)
 
 
@@ -166,15 +166,19 @@ def create_app(config: dict | None = None) -> Flask:
     from routes.admin import admin_bp
     from routes.auth import auth_bp
     from routes.banking import banking_bp, resolve_qr
+    from routes.autopay import autopay_bp
     from routes.cards import cards_bp
+    from routes.companies import companies_bp
     from routes.chat import chat_bp
     from routes.courses import courses_bp
     from routes.email_test import email_test_bp
     from routes.gamification import gamification_bp
     from routes.loans import loans_bp
     from routes.mini_games import mini_games_bp
+    from routes.movies import movies_bp
     from routes.notices import notices_bp
     from routes.payment_api import payment_api_bp
+    from routes.payments import payments_bp
     from routes.products import products_bp
     from routes.reports import reports_bp
     from routes.salary import salary_bp
@@ -199,10 +203,14 @@ def create_app(config: dict | None = None) -> Flask:
     app.register_blueprint(loans_bp)
     app.register_blueprint(salary_bp)
     app.register_blueprint(cards_bp)
+    app.register_blueprint(companies_bp)
+    app.register_blueprint(autopay_bp)
+    app.register_blueprint(movies_bp)
     app.register_blueprint(gamification_bp)
     app.register_blueprint(mini_games_bp)
     app.register_blueprint(courses_bp)
     app.register_blueprint(payment_api_bp)
+    app.register_blueprint(payments_bp)
     app.register_blueprint(email_test_bp)
 
     # Public QR resolver endpoint used by the transfer page camera scanner.
@@ -284,6 +292,8 @@ def create_app(config: dict | None = None) -> Flask:
 
     try:
         _ensure_admin()
+        from models import ensure_card_tokens
+        ensure_card_tokens()
         from routes.loans import initialize_loan_types
         initialize_loan_types()
     except DatabaseError:

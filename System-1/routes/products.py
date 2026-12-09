@@ -3,10 +3,10 @@ from datetime import datetime
 
 from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify
 from flask_login import login_required, current_user
-from werkzeug.security import check_password_hash
-from models import Product, Order, User, CartItem, PrepaidCard, CreditCard
+from models import Product, Order, User, CartItem, PrepaidCard, CreditCard, DebitCard
 from utils.email_sender import send_transaction_email, send_product_order_email
 from utils.db import db
+from utils.ledger import LedgerError, charge_card, credit, debit
 from utils.security import UploadError, save_upload
 
 products_bp = Blueprint('products', __name__)
@@ -148,14 +148,15 @@ def buy_confirmation(product_id):
     
     if request.method == 'GET':
         # Show confirmation page with payment options (allow anyone to use any card with PIN)
-        from models import PrepaidCard, CreditCard
+        user_debit_cards = [card for card in DebitCard.get_user_cards(current_user.id) if card.is_active]
         user_prepaid_cards = [card for card in PrepaidCard.get_user_cards(current_user.id) if card.is_active]
         user_credit_cards = [card for card in CreditCard.get_user_cards(current_user.id) if card.is_active]
-        
+
         return render_template('products/buy_confirmation.html',
                              product=product,
                              quantity=quantity,
                              total_cost=total_cost,
+                             debit_cards=user_debit_cards,
                              prepaid_cards=user_prepaid_cards,
                              credit_cards=user_credit_cards,
                              user_balance=current_user.balance)
@@ -165,8 +166,9 @@ def buy_confirmation(product_id):
     card_number = (request.form.get('card_number') or '').strip()
     card_pin = (request.form.get('card_pin') or '').strip()
 
-    if payment_method in ('prepaid_card', 'credit_card'):
-        card = (PrepaidCard if payment_method == 'prepaid_card' else CreditCard).get_by_card_number(card_number)
+    if payment_method in ('prepaid_card', 'credit_card', 'debit_card'):
+        models = {'prepaid_card': PrepaidCard, 'credit_card': CreditCard, 'debit_card': DebitCard}
+        card = models[payment_method].get_by_card_number(card_number)
         if not card or not card.is_active or card.user_id != current_user.id:
             flash('Invalid card. Use a card that belongs to your account.', 'error')
             return redirect(url_for('products.buy_confirmation', product_id=product_id, quantity=quantity))
@@ -179,7 +181,7 @@ def buy_confirmation(product_id):
 
     ok, total_cost, message = Product.purchase(
         product_id=product_id, buyer_id=current_user.id, quantity=quantity,
-        payment_method=payment_method, card_number=card_number,
+        payment_method=payment_method, card_number=card_number, card_pin=card_pin,
     )
     if not ok:
         flash(message, 'error')
@@ -467,6 +469,7 @@ def checkout():
                              total_cost=total_cost,
                              shopping_charge=shopping_charge,
                              total_with_charges=total_with_charges,
+                             debit_cards=[card for card in DebitCard.get_user_cards(current_user.id) if card.is_active],
                              prepaid_cards=user_prepaid_cards,
                              credit_cards=user_credit_cards,
                              user_balance=current_user.balance)
@@ -533,7 +536,7 @@ def checkout():
     total_with_charges = total_cost + shopping_charge
     
     # Process payment and all items in one atomic transaction
-    from models import _append_transaction, _append_card_ledger, _next_id
+    from models import _next_id
 
     try:
         with db.atomic() as data:
@@ -545,41 +548,20 @@ def checkout():
             total_due = round(total_with_charges, 2)
             if not math.isfinite(total_due) or total_due <= 0:
                 raise _CheckoutError('The cart total is invalid.')
-            buyer_balance = float(buyer.get('balance', 0))
+            live_cart_ids = {c.get('id') for c in data.get('cart_items', [])
+                             if c.get('user_id') == buyer['id']}
+            if not {c.id for c in cart_items}.issubset(live_cart_ids):
+                raise _CheckoutError('Your cart changed while checking out. Please review it again.')
+            description = (f'Cart checkout: {len(items_to_process)} items '
+                           '(inc. 18% charges)')
             if payment_method == 'balance':
-                if not math.isfinite(buyer_balance) or buyer_balance < total_due:
-                    raise _CheckoutError(f'Insufficient balance. Need {total_due:.2f} BRAD (including 18% shopping charges)')
-                buyer['balance'] = round(buyer_balance - total_due, 2)
-                _append_transaction(data, buyer['id'], 'debit', total_due, buyer['balance'],
-                                    f'Cart checkout: {len(items_to_process)} items (inc. 18% charges)')
-            elif payment_method == 'prepaid_card':
-                card = next((c for c in data.get('prepaid_cards', [])
-                             if str(c.get('card_number')) == str(card_number)), None)
-                if card is None or card.get('user_id') != buyer['id'] or not card.get('is_active', True):
-                    raise _CheckoutError('Invalid or inactive prepaid card')
-                if not card_pin or not check_password_hash(card.get('pin_hash', ''), card_pin):
-                    raise _CheckoutError('Invalid card PIN')
-                card_balance = float(card.get('balance', 0))
-                if not math.isfinite(card_balance) or card_balance < total_due:
-                    raise _CheckoutError('Insufficient card balance.')
-                card['balance'] = round(card_balance - total_due, 2)
-                _append_card_ledger(data, buyer['id'], card_number, 'prepaid', total_due, 'debit',
-                                    f'Cart checkout: {len(items_to_process)} items')
-            elif payment_method == 'credit_card':
-                card = next((c for c in data.get('credit_cards', [])
-                             if str(c.get('card_number')) == str(card_number)), None)
-                if card is None or card.get('user_id') != buyer['id'] or not card.get('is_active', True):
-                    raise _CheckoutError('Invalid or inactive credit card')
-                if not card_pin or not check_password_hash(card.get('pin_hash', ''), card_pin):
-                    raise _CheckoutError('Invalid card PIN')
-                available_credit = float(card.get('available_credit', 0))
-                outstanding = float(card.get('outstanding_balance', 0))
-                if not math.isfinite(available_credit) or not math.isfinite(outstanding) or available_credit < total_due:
-                    raise _CheckoutError('Insufficient credit limit.')
-                card['available_credit'] = round(available_credit - total_due, 2)
-                card['outstanding_balance'] = round(outstanding + total_due, 2)
-                _append_card_ledger(data, buyer['id'], card_number, 'credit', total_due, 'debit',
-                                    f'Cart checkout: {len(items_to_process)} items')
+                debit(data, buyer['id'], total_due, description,
+                      payment_method='bank_account')
+            elif payment_method in ('debit_card', 'prepaid_card', 'credit_card'):
+                card_type = {'debit_card': 'debit', 'prepaid_card': 'prepaid',
+                             'credit_card': 'credit'}[payment_method]
+                charge_card(data, buyer['id'], card_type, card_number, total_due,
+                            description, pin=card_pin)
             else:
                 raise _CheckoutError('Invalid payment method')
 
@@ -594,12 +576,9 @@ def checkout():
                     seller = next((u for u in users if u.get('id') == product.get('seller_id')), None)
                     if seller is None:
                         raise _CheckoutError('Seller not found.')
-                    seller_balance = float(seller.get('balance', 0))
-                    if not math.isfinite(seller_balance):
-                        raise _CheckoutError('Seller balance is invalid.')
-                    seller['balance'] = round(seller_balance + item_data['total'], 2)
-                    _append_transaction(data, seller['id'], 'credit', item_data['total'], seller['balance'],
-                                        f'Sale: {product.get("name")} (x{item.quantity})')
+                    credit(data, seller['id'], item_data['total'],
+                           f'Sale: {product.get("name")} (x{item.quantity})',
+                           payment_method='marketplace')
                     product['quantity'] = int(product.get('quantity', 0)) - item.quantity
                     orders = data.setdefault('orders', [])
                     orders.append({'id': _next_id(orders), 'product_id': product['id'],
@@ -614,12 +593,11 @@ def checkout():
                     if admins and item_data['total'] > 0:
                         share = round(item_data['total'] / len(admins), 2)
                         for admin in admins:
-                            admin_balance = float(admin.get('balance', 0))
-                            if not math.isfinite(admin_balance):
+                            if admin.get('is_frozen') or share <= 0:
                                 continue
-                            admin['balance'] = round(admin_balance + share, 2)
-                            _append_transaction(data, admin['id'], 'credit', share, admin['balance'],
-                                                f'Ticket revenue share: {ticket.name}')
+                            credit(data, admin['id'], share,
+                                   f'Ticket revenue share: {ticket.name}',
+                                   payment_method='marketplace')
                     user_tickets = data.setdefault('user_tickets', [])
                     for _ in range(item.quantity):
                         user_tickets.append({'id': _next_id(user_tickets), 'user_id': buyer['id'],
@@ -643,16 +621,15 @@ def checkout():
             if admins and shopping_charge > 0:
                 share = round(shopping_charge / len(admins), 2)
                 for admin in admins:
-                    admin_balance = float(admin.get('balance', 0))
-                    if not math.isfinite(admin_balance):
+                    if admin.get('is_frozen') or share <= 0:
                         continue
-                    admin['balance'] = round(admin_balance + share, 2)
-                    _append_transaction(data, admin['id'], 'credit', share, admin['balance'],
-                                        f'Shopping charges revenue share (18% of {total_cost:.2f} BRAD)')
+                    credit(data, admin['id'], share,
+                           f'Shopping charges revenue share (18% of {total_cost:.2f} BRAD)',
+                           payment_method='marketplace')
 
             data['cart_items'] = [c for c in data.get('cart_items', []) if c.get('user_id') != buyer['id']]
             current_user.balance = buyer['balance']
-    except _CheckoutError as exc:
+    except (LedgerError, _CheckoutError) as exc:
         flash(str(exc), 'error')
         return redirect(url_for('products.checkout'))
 

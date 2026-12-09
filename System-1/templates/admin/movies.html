@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center mb-3"><h2><i class="bi bi-film"></i> Movie Management</h2><a class="btn btn-outline-light" href="{{ url_for('movies.admin_validate') }}">Validate Ticket</a></div>
+  <div class="row g-3 mb-4">
+    <div class="col-lg-4"><div class="card space-card p-3"><h5>Add Movie</h5><form method="POST" action="{{ url_for('movies.admin_create_movie') }}">
+      <input class="form-control mb-2" name="title" placeholder="Title" required><textarea class="form-control mb-2" name="description" placeholder="Description" rows="2"></textarea>
+      <div class="row g-2"><div class="col-6"><input class="form-control" type="number" name="duration_minutes" value="120"></div><div class="col-6"><input class="form-control" name="rating" value="PG"></div></div>
+      <button class="btn btn-primary w-100 mt-2">Add movie</button></form></div></div>
+    <div class="col-lg-4"><div class="card space-card p-3"><h5>Add Showtime</h5><form method="POST" action="{{ url_for('movies.admin_create_showtime') }}">
+      <select class="form-select mb-2" name="movie_id">{% for m in movies %}<option value="{{ m.id }}">{{ m.title }}</option>{% endfor %}</select>
+      <input class="form-control mb-2" type="datetime-local" name="starts_at" required>
+      <div class="row g-2"><div class="col-6"><input class="form-control" name="screen" value="Screen 1"></div><div class="col-6"><input class="form-control" type="number" step="0.01" name="price" value="250"></div></div>
+      <div class="row g-2 mt-1"><div class="col-6"><input class="form-control" type="number" name="rows" value="8"></div><div class="col-6"><input class="form-control" type="number" name="cols" value="10"></div></div>
+      <button class="btn btn-primary w-100 mt-2">Add showtime</button></form></div></div>
+    <div class="col-lg-4"><div class="card space-card p-3"><h5>Add Accessory</h5><form method="POST" action="{{ url_for('movies.admin_create_accessory') }}">
+      <input class="form-control mb-2" name="name" placeholder="Popcorn" required><input class="form-control mb-2" type="number" step="0.01" name="price" placeholder="Price" required><input class="form-control mb-2" name="category" value="Snacks">
+      <button class="btn btn-primary w-100 mt-2">Add accessory</button></form></div></div>
+  </div>
+  <div class="card space-card p-3 mb-3"><h5>Movies &amp; Showtimes</h5><div class="table-responsive"><table class="table table-dark table-sm"><thead><tr><th>Movie</th><th>Showtime</th><th>Screen</th><th>Price</th></tr></thead><tbody>{% for s in showtimes %}{% set m=movies|selectattr('id','equalto',s.movie_id)|first %}<tr><td>{{ m.title if m else s.movie_id }}</td><td>{{ s.starts_at }}</td><td>{{ s.screen }}</td><td>{{ "%.2f"|format(s.price) }}</td></tr>{% endfor %}</tbody></table></div></div>
+  <div class="card space-card p-3"><h5>Recent Bookings</h5><div class="table-responsive"><table class="table table-dark table-sm"><thead><tr><th>Code</th><th>User</th><th>Seats</th><th>Total</th><th>Status</th></tr></thead><tbody>{% for b in bookings %}<tr><td>{{ b.booking_code }}</td><td>{{ b.user_id }}</td><td>{{ b.seats|join(', ') }}</td><td>{{ "%.2f"|format(b.total) }}</td><td>{{ b.status }}</td></tr>{% endfor %}</tbody></table></div></div>
+</div>
+{% endblock %}

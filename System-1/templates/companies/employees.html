@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h2><i class="bi bi-person-badge"></i> Employees — {{ company.name }}</h2>
+    <div class="d-flex gap-2"><a class="btn btn-outline-light" href="{{ url_for('companies.applications', company_id=company.id) }}">Applications</a><a class="btn btn-primary" href="{{ url_for('companies.create_employee', company_id=company.id) }}"><i class="bi bi-plus-circle"></i> Add Employee</a></div>
+  </div>
+  <div class="card space-card p-3 mb-4">
+    {% if contracts %}
+    <div class="table-responsive"><table class="table table-dark table-hover align-middle">
+      <thead><tr><th>Employee</th><th>Position</th><th>Salary</th><th>Interval</th><th>Next payment</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>{% for c in contracts %}<tr>
+        <td>{{ users.get(c.employee_id).username if users.get(c.employee_id) else c.employee_id }}</td>
+        <td>{{ c.position }}</td>
+        <td>{{ "%.2f"|format(c.salary_amount) }} BRAD</td>
+        <td>{{ c.interval_days }} days</td>
+        <td>{{ c.next_payment_at[:16] }}</td>
+        <td><span class="badge {% if c.status == 'active' %}bg-success{% elif c.status == 'paused' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ c.status.title() }}</span>
+          {% if c.last_error %}<div class="small text-danger">{{ c.last_error }}</div>{% endif %}</td>
+        <td>
+          <div class="d-flex flex-wrap gap-1">
+            {% if c.status == 'active' %}<form method="POST" action="{{ url_for('companies.contract_action', company_id=company.id, contract_id=c.id, action='pause') }}"><button class="btn btn-sm btn-outline-warning">Pause</button></form>{% endif %}
+            {% if c.status == 'paused' %}<form method="POST" action="{{ url_for('companies.contract_action', company_id=company.id, contract_id=c.id, action='resume') }}"><button class="btn btn-sm btn-outline-success">Resume</button></form>{% endif %}
+            {% if c.status in ('active','paused') %}<form method="POST" action="{{ url_for('companies.contract_action', company_id=company.id, contract_id=c.id, action='terminate') }}"><button class="btn btn-sm btn-outline-danger">Terminate</button></form>{% endif %}
+          </div>
+          <details class="mt-1"><summary class="small text-info">Edit terms</summary>
+            <form method="POST" action="{{ url_for('companies.update_employee', company_id=company.id, contract_id=c.id) }}" class="d-flex flex-wrap gap-1 mt-1">
+              <input class="form-control form-control-sm" style="max-width:130px" name="position" value="{{ c.position }}">
+              <input class="form-control form-control-sm" style="max-width:100px" type="number" step="0.01" min="0.01" name="salary_amount" value="{{ c.salary_amount }}">
+              <input class="form-control form-control-sm" style="max-width:80px" type="number" min="1" max="365" name="interval_days" value="{{ c.interval_days }}">
+              <button class="btn btn-sm btn-outline-info">Save</button>
+            </form>
+          </details>
+        </td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<div class="alert alert-info">No employees yet. Hire from the applications page.</div>{% endif %}
+  </div>
+  <h4>Recent Salary Payments</h4>
+  <div class="card space-card p-3">
+    {% if payments %}
+    <div class="table-responsive"><table class="table table-dark table-sm">
+      <thead><tr><th>Employee</th><th>Amount</th><th>Status</th><th>Reference</th><th>Date</th></tr></thead>
+      <tbody>{% for p in payments %}<tr><td>{{ users.get(p.employee_id).username if users.get(p.employee_id) else p.employee_id }}</td><td>{{ "%.2f"|format(p.amount) }}</td><td>{{ p.status }}</td><td><code>{{ p.reference or p.error or '' }}</code></td><td>{{ p.timestamp[:16] }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<div class="text-muted">No salary payments yet.</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -12,9 +12,11 @@ System-1/.env.*
 System-1/static/profile_photos/*
 System-1/static/product_images/*
 System-1/static/course_uploads/*
+System-1/static/cv_uploads/*
 !System-1/static/profile_photos/.gitkeep
 !System-1/static/product_images/.gitkeep
 !System-1/static/course_uploads/.gitkeep
+!System-1/static/cv_uploads/.gitkeep
 
 # Python and test artifacts
 __pycache__/

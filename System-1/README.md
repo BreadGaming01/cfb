@@ -93,24 +93,45 @@ reverse proxy (or a self-signed certificate) and open the HTTPS URL on that devi
 
 ## Cards
 
-Users can request prepaid or credit cards from **Cards → Request a Card**.
+Users can request debit, prepaid, or credit cards from **Cards → Request a Card**.
 Prepaid requests may include an initial balance funded from the bank account; credit
-requests include the desired limit. An administrator approves or rejects each request
-in **Admin → Cards**.
+requests include the desired limit. Debit cards draw directly from the owner's bank
+account. An administrator approves or rejects each request in **Admin → Cards**.
 
 The card system supports:
 
 - One-time PIN display at issuance, with only a Werkzeug hash stored.
+- Debit-card payments linked directly to the bank account, with daily and
+  per-transaction limits.
 - Load, withdraw and card-to-card transfer for prepaid cards.
 - Credit-card spending with available-credit and outstanding-balance tracking.
 - Credit-card bill payments from the bank account at **Cards -> Pay Credit Card**.
 - Server-side card status checks (`active`, `inactive`, `suspended`, `archived`).
 - Admin creation, limit/balance adjustment, activation, suspension and archiving.
 - Refunding a prepaid card balance to the owner's bank account when it is archived.
+- Printable card PDFs and QR codes for every card type.
 - A recent card-activity table on the user's cards page.
 
-Card payments made through the merchant payment API are PIN-protected and settle in
-the same atomic transaction as the merchant credit.
+Card payments made through the merchant payment API, the universal Scan & Pay page,
+marketplace checkout, and movie booking are PIN-protected and settle atomically with
+the recipient credit. Debit-card limits are enforced on the server.
+
+## Payments, movies, autopay, and payroll
+
+- **Scan & Pay** (`/pay`) accepts a user QR, account number, or any card QR. It can pay
+  from the bank account or a debit, prepaid, or credit card. Replaying a submitted form
+  nonce cannot move money twice.
+- **Movies** (`/movies`) provides a catalogue, showtimes, seat selection, snacks and
+  accessories, printable QR tickets, and administrator ticket validation. Used tickets
+  cannot be cancelled or refunded.
+- **Autopay** (`/autopay`) schedules recurring bank transfers or card payments. Due
+  schedules are processed idempotently by the background salary processor or the admin
+  console.
+- **Companies** support job postings, applications, hiring, employee contracts, salary
+  changes, and automatic payroll on 7-, 15-, or 30-day intervals. Payroll is atomic and
+  cannot pay the same due period twice.
+- **Universal admin passbook** (`/admin/passbook`) filters every account's transactions
+  and exports the result as a PDF.
 
 ## Passbook
 

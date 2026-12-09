@@ -3,7 +3,8 @@ import math
 
 from flask import Blueprint, render_template, request, flash, redirect, url_for, jsonify
 from flask_login import login_required, current_user
-from models import User
+from models import Company, EmploymentContract, User
+from utils.db import db
 from utils.security import admin_required
 
 salary_bp = Blueprint('salary', __name__)
@@ -143,3 +144,25 @@ def salary_stats():
     except Exception as e:
         logging.error(f"Error getting salary stats: {e}")
         return jsonify({'error': 'Failed to load statistics'}), 500
+
+@salary_bp.route('/admin/payroll')
+@login_required
+@admin_required
+def admin_payroll():
+    contracts = [EmploymentContract(**c) for c in db.find_all("employment_contracts")]
+    companies = {c.id: c for c in Company.get_all()}
+    users = {u.id: u for u in User.get_all()}
+    payments = db.find_all("salary_payments")
+    payments.sort(key=lambda p: p.get("timestamp", ""), reverse=True)
+    return render_template("admin/payroll.html", contracts=contracts, companies=companies,
+                           users=users, payments=payments[:100])
+
+
+@salary_bp.route('/admin/payroll/process', methods=['POST'])
+@login_required
+@admin_required
+def admin_process_payroll():
+    results = EmploymentContract.process_due()
+    flash(f"Payroll processed: {results['paid']} paid, {results['failed']} failed, "
+          f"{results['insufficient']} insufficient.", "success" if not results['failed'] else "warning")
+    return redirect(url_for('salary.admin_payroll'))

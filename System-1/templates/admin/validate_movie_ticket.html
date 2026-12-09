@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container py-4" style="max-width:640px">
+  <div class="card space-card p-4">
+    <h3><i class="bi bi-qr-code-scan"></i> Validate Movie Ticket</h3>
+    {% if result %}<div class="alert alert-{{ 'success' if result[1]=='success' else 'danger' }}">{{ result[0] }}</div>{% endif %}
+    <form method="POST"><div class="mb-3"><label class="form-label">Booking code or QR data</label><input class="form-control" name="booking_code" placeholder="MOV-..."></div>
+      <div class="mb-3"><label class="form-label">Or paste QR token</label><input class="form-control" name="qr_data" placeholder="CFB-MOVIE:..."></div>
+      <button class="btn btn-primary" type="submit">Validate</button></form>
+  </div>
+</div>
+{% endblock %}

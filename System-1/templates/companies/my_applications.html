@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container py-4">
+  <h2><i class="bi bi-file-earmark-person"></i> My Applications</h2>
+  {% if applications %}
+  <div class="table-responsive card space-card p-3"><table class="table table-dark table-hover">
+    <thead><tr><th>Company</th><th>Position</th><th>Status</th><th>Submitted</th><th>Notes</th></tr></thead>
+    <tbody>{% for a in applications %}<tr>
+      <td>{{ companies.get(a.company_id).name if companies.get(a.company_id) else a.company_id }}</td>
+      <td>{{ a.position }}</td>
+      <td><span class="badge bg-info">{{ a.status.replace('_', ' ').title() }}</span></td>
+      <td>{{ a.created_at[:16] }}</td>
+      <td>{{ a.admin_notes or '' }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="alert alert-info">You have not applied to any jobs yet. Browse companies on the Stock Exchange.</div>{% endif %}
+</div>
+{% endblock %}

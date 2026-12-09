@@ -261,6 +261,18 @@
                         <a href="{{ url_for('cards.admin_cards') }}" class="menu-item">
                             <i class="bi bi-credit-card-2-front"></i> Manage Cards
                         </a>
+                        <a href="{{ url_for('admin.admin_passbook') }}" class="menu-item">
+                            <i class="bi bi-journal-text"></i> Universal Passbook
+                        </a>
+                        <a href="{{ url_for('movies.admin_movies') }}" class="menu-item">
+                            <i class="bi bi-film"></i> Manage Movies
+                        </a>
+                        <a href="{{ url_for('autopay.admin_autopay') }}" class="menu-item">
+                            <i class="bi bi-arrow-repeat"></i> Manage Autopay
+                        </a>
+                        <a href="{{ url_for('salary.admin_payroll') }}" class="menu-item">
+                            <i class="bi bi-cash-stack"></i> Company Payroll
+                        </a>
                         <a href="{{ url_for('admin.admin_marketplace') }}" class="menu-item">
                             <i class="bi bi-shop"></i> Manage Marketplace
                         </a>
@@ -268,18 +280,29 @@
                     <a href="{{ url_for('dashboard') }}" class="menu-item">
                         <i class="bi bi-currency-exchange"></i> My Account
                     </a>
+                    <a href="{{ url_for('payments.universal_pay') }}" class="menu-item">
+                        <i class="bi bi-qr-code-scan"></i> Scan &amp; Pay
+                    </a>
                     <a href="{{ url_for('cards.my_cards') }}" class="menu-item">
                         <i class="bi bi-credit-card-2-front"></i> My Cards
+                    </a>
+                    <a href="{{ url_for('autopay.index') }}" class="menu-item">
+                        <i class="bi bi-arrow-repeat"></i> Autopay
+                    </a>
+                    <a href="{{ url_for('movies.movie_list') }}" class="menu-item">
+                        <i class="bi bi-film"></i> Movies
+                    </a>
+                    <a href="{{ url_for('companies.my_applications') }}" class="menu-item">
+                        <i class="bi bi-file-earmark-person"></i> My Applications
+                    </a>
+                    <a href="{{ url_for('companies.my_employment') }}" class="menu-item">
+                        <i class="bi bi-briefcase"></i> My Employment
                     </a>
                     <a href="{{ url_for('auth.profile') }}" class="menu-item">
                         <i class="bi bi-person-circle"></i> Edit Profile
                     </a>
                     <a href="{{ url_for('banking.transfer') }}" class="menu-item">
                         <i class="bi bi-arrow-left-right"></i> Transfer
-                    </a>
-                    <!-- Direct link with correct URL format -->
-                    <a href="/banking/transfer" class="menu-item">
-                        <i class="bi bi-arrow-left-right"></i> Transfer (Direct)
                     </a>
                     <a href="{{ url_for('chat.messages') }}" class="menu-item">
                         <i class="bi bi-chat-dots"></i> Messages
@@ -301,10 +324,6 @@
                     </a>
                     <a href="{{ url_for('banking.passbook') }}" class="menu-item">
                         <i class="bi bi-journal-text"></i> Passbook
-                    </a>
-                    <!-- Direct link with correct URL format -->
-                    <a href="/banking/passbook" class="menu-item">
-                        <i class="bi bi-journal-text"></i> Passbook (Direct)
                     </a>
                     <a href="{{ url_for('reports.my_reports') }}" class="menu-item">
                         <i class="bi bi-exclamation-circle"></i> My Reports

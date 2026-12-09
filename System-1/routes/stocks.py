@@ -1,7 +1,8 @@
 import math
 from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_required, current_user
-from models import (Company, ShareHolding, SellOrder, StockPriceHistory, User,
+from models import (Company, CompanyJob, EmploymentContract, JobApplication,
+                    ShareHolding, SellOrder, StockPriceHistory, User,
                     _append_transaction, _next_id)
 from utils.db import db
 from utils.security import admin_required
@@ -149,6 +150,16 @@ def company_detail(company_id):
     else:
         price_change_pct = 0.0
 
+    jobs = CompanyJob.get_by_company(company_id)
+    contracts = EmploymentContract.get_for_company(company_id)
+    is_owner = current_user.is_authenticated and (company.owner_id == current_user.id
+                                                  or current_user.is_admin)
+    applications = JobApplication.get_for_company(company_id) if is_owner else []
+    company_ledger = [t for t in db.find_all('company_transactions', {'company_id': company_id})]
+    company_ledger.sort(key=lambda t: t.get('timestamp', ''), reverse=True)
+    payroll_total = round(sum(c.salary_amount for c in contracts if c.status == 'active'), 2)
+    employee_users = {u.id: u for u in User.get_all()}
+
     return render_template('stocks/company.html',
                            company=company,
                            owner=owner,
@@ -158,7 +169,15 @@ def company_detail(company_id):
                            user_holding=user_holding,
                            holder_data=holder_data,
                            current_price=current_price,
-                           price_change_pct=price_change_pct)
+                           price_change_pct=price_change_pct,
+                           jobs=jobs, contracts=contracts, applications=applications,
+                           is_owner=is_owner, company_ledger=company_ledger[:30],
+                           payroll_total=payroll_total, employee_users=employee_users)
+
+
+@stocks_bp.route('/companies/<int:company_id>')
+def company_profile_alias(company_id):
+    return company_detail(company_id)
 
 
 @stocks_bp.route('/stocks/company/<int:company_id>/buy', methods=['POST'])

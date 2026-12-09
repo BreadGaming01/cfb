@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% block title %}Scan &amp; Pay{% endblock %}
+{% block content %}
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+      <h2 class="mb-1"><i class="bi bi-qr-code-scan"></i> Scan &amp; Pay</h2>
+      <p class="text-muted mb-0">Pay any CFB card, account QR, username, or account number with your bank balance or a virtual card.</p>
+    </div>
+    <a href="{{ url_for('cards.my_cards') }}" class="btn btn-outline-light"><i class="bi bi-credit-card"></i> My Cards</a>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-lg-7">
+      <div class="card space-card p-4">
+        <form method="POST" action="{{ url_for('payments.universal_pay') }}" id="payForm">
+          <input type="hidden" name="payment_nonce" value="{{ payment_nonce }}">
+          <input type="hidden" name="recipient_qr" id="recipient_qr" value="">
+          <div class="mb-3">
+            <label class="form-label">Recipient QR / card / account</label>
+            <div class="input-group">
+              <input class="form-control" id="recipient_manual" name="recipient" placeholder="Scan a QR or type username / account / card number" required>
+              <button class="btn btn-outline-info" type="button" id="scanBtn"><i class="bi bi-camera"></i> Scan QR</button>
+              <input type="file" id="qrFile" accept="image/*" capture="environment" class="d-none">
+            </div>
+            <div class="form-text">Camera scanning needs HTTPS or localhost; upload a photo on plain HTTP LAN addresses.</div>
+          </div>
+          <div id="scannerWrap" class="d-none mb-3">
+            <video id="scannerVideo" class="w-100 rounded" style="max-height:320px" muted playsinline></video>
+            <div class="d-flex gap-2 mt-2">
+              <button type="button" class="btn btn-danger btn-sm" id="stopScan">Stop</button>
+              <button type="button" class="btn btn-outline-light btn-sm" id="uploadScan">Upload QR photo</button>
+            </div>
+          </div>
+          <div id="recipientInfo" class="alert alert-info d-none"></div>
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label">Amount (BRAD)</label>
+              <input type="number" min="0.01" step="0.01" class="form-control" name="amount" id="amount" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Purpose</label>
+              <input class="form-control" name="purpose" maxlength="200" placeholder="Movie ticket, voucher, transfer...">
+            </div>
+          </div>
+          <hr>
+          <div class="mb-3">
+            <label class="form-label">Pay from</label>
+            <select class="form-select" name="source_type" id="sourceType">
+              <option value="balance">Bank account balance ({{ "%.2f"|format(current_user.balance) }} BRAD)</option>
+              {% for card in cards.debit %}{% if card.is_active %}
+              <option value="debit" data-card="{{ card.card_number }}">Debit card ••••{{ card.card_number[-4:] }} ({{ "%.2f"|format(card.balance) }} BRAD)</option>
+              {% endif %}{% endfor %}
+              {% for card in cards.prepaid %}{% if card.is_active %}
+              <option value="prepaid" data-card="{{ card.card_number }}">Prepaid card ••••{{ card.card_number[-4:] }} ({{ "%.2f"|format(card.balance) }} BRAD)</option>
+              {% endif %}{% endfor %}
+              {% for card in cards.credit %}{% if card.is_active %}
+              <option value="credit" data-card="{{ card.card_number }}">Credit card ••••{{ card.card_number[-4:] }} ({{ "%.2f"|format(card.available_credit) }} available)</option>
+              {% endif %}{% endfor %}
+            </select>
+            <input type="hidden" name="source_id" id="sourceId" value="">
+          </div>
+          <div class="mb-3" id="pinWrap" style="display:none">
+            <label class="form-label">Card PIN</label>
+            <input type="password" inputmode="numeric" maxlength="4" class="form-control" name="pin" id="pin" autocomplete="off">
+          </div>
+          <button class="btn btn-success w-100" type="submit"><i class="bi bi-shield-check"></i> Review &amp; Pay</button>
+        </form>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <div class="card space-card p-4 text-center">
+        <h5>Your payment QR</h5>
+        <img src="{{ my_qr }}" alt="My payment QR" class="img-fluid my-2" style="max-width:220px">
+        <div class="small text-muted">Others can scan this to pay your bank account.</div>
+        <hr>
+        <h6 class="mb-2">Card QR codes</h6>
+        <p class="small text-muted mb-2">Open My Cards and download/print a card to get its secure QR token.</p>
+        <a href="{{ url_for('cards.my_cards') }}" class="btn btn-sm btn-outline-light">Open My Cards</a>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  const source = document.getElementById('sourceType');
+  const sourceId = document.getElementById('sourceId');
+  const pinWrap = document.getElementById('pinWrap');
+  function syncSource() {
+    const option = source.options[source.selectedIndex];
+    sourceId.value = option.dataset.card || '';
+    pinWrap.style.display = source.value === 'balance' ? 'none' : 'block';
+  }
+  source.addEventListener('change', syncSource); syncSource();
+
+  const recipientQr = document.getElementById('recipient_qr');
+  const manual = document.getElementById('recipient_manual');
+  const info = document.getElementById('recipientInfo');
+  const wrap = document.getElementById('scannerWrap');
+  const video = document.getElementById('scannerVideo');
+  const file = document.getElementById('qrFile');
+  let stream = null, scanning = false;
+
+  async function resolve(value) {
+    if (!value) return;
+    recipientQr.value = value;
+    try {
+      const response = await fetch('{{ url_for("payments.resolve_payment_qr") }}', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({qr_data: value})
+      });
+      const data = await response.json();
+      if (data.success) {
+        info.classList.remove('d-none');
+        info.className = 'alert alert-success';
+        info.textContent = '';
+        const strong = document.createElement('strong');
+        strong.textContent = 'Verified recipient: ';
+        info.appendChild(strong);
+        info.appendChild(document.createTextNode(
+          data.recipient.display_name || data.recipient.holder_name || data.recipient.username || ''));
+        if (data.recipient.account_number) {
+          const line = document.createElement('div');
+          line.className = 'small';
+          line.textContent = 'Account ' + data.recipient.account_number;
+          info.appendChild(line);
+        }
+        if (data.recipient.card_number) {
+          const line = document.createElement('div');
+          line.className = 'small';
+          line.textContent = 'Card ' + data.recipient.card_number;
+          info.appendChild(line);
+        }
+        manual.value = data.recipient.username || value;
+      } else {
+        info.classList.remove('d-none'); info.className = 'alert alert-danger';
+        info.textContent = data.error || 'Recipient not found';
+      }
+    } catch (e) { console.error(e); }
+  }
+  manual.addEventListener('change', function () {
+    const value = manual.value.trim();
+    if (value.startsWith('CFB-')) resolve(value);
+  });
+  function stop() {
+    scanning = false; wrap.classList.add('d-none');
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null; video.srcObject = null;
+  }
+  document.getElementById('scanBtn').addEventListener('click', async function () {
+    if (!window.isSecureContext || !navigator.mediaDevices) { file.click(); return; }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}}});
+      video.srcObject = stream; await video.play(); wrap.classList.remove('d-none'); scanning = true;
+      const canvas = document.createElement('canvas'); const ctx = canvas.getContext('2d');
+      const tick = () => {
+        if (!scanning) return;
+        if (video.readyState === video.HAVE_ENOUGH_DATA && typeof jsQR === 'function') {
+          canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const code = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+          if (code && code.data) { stop(); resolve(code.data); return; }
+        }
+        requestAnimationFrame(tick);
+      };
+      tick();
+    } catch (e) { alert('Camera unavailable. Use Upload QR photo.'); file.click(); }
+  });
+  document.getElementById('stopScan').addEventListener('click', stop);
+  document.getElementById('uploadScan').addEventListener('click', () => file.click());
+  file.addEventListener('change', function () {
+    const selected = file.files && file.files[0]; if (!selected) return;
+    const img = new Image(); const url = URL.createObjectURL(selected);
+    img.onload = function () {
+      const canvas = document.createElement('canvas'); canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0);
+      const code = typeof jsQR === 'function' ? jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height) : null;
+      URL.revokeObjectURL(url);
+      if (code && code.data) resolve(code.data); else alert('No QR code found in that image.');
+    };
+    img.src = url;
+  });
+})();
+</script>
+{% endblock %}

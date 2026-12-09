@@ -1,6 +1,9 @@
 # cfb
 
 Chaddi Fun Bank, a Flask banking simulator for the Republic of Lania (currency: BRAD).
+It includes bank accounts, transfers, passbooks, debit/prepaid/credit cards, loans,
+savings, marketplace checkout, stock trading, movies and QR ticketing, autopay,
+company recruitment and payroll, mini-games, and a full administrator console.
 
 ## Run
 

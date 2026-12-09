@@ -7,6 +7,7 @@
             <h2 class="mb-3" style="color: var(--space-accent);"><i class="bi bi-arrow-down-circle"></i> Deposit BRAD</h2>
             <p class="text-muted">Add BRAD to your account. Current balance: <strong>{{ "%.2f"|format(current_user.balance) }} BRAD</strong></p>
             <form method="POST" action="{{ url_for('banking.deposit') }}">
+                <input type="hidden" name="deposit_nonce" value="{{ deposit_nonce }}">
                 <div class="mb-3">
                     <label for="amount" class="form-label">Amount (BRAD)</label>
                     <input type="number" class="form-control" id="amount" name="amount" min="0.01" step="0.01" required>

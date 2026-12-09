@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container py-4" style="max-width:760px">
+  <div class="card space-card p-4">
+    <h3><i class="bi bi-person-plus"></i> Apply — {{ job.title }}</h3>
+    <p class="text-muted">{{ company.name }} · {{ job.description }}</p>
+    <form method="POST" enctype="multipart/form-data">
+      <div class="mb-3"><label class="form-label">Position</label><input class="form-control" name="position" value="{{ job.title }}"></div>
+      <div class="mb-3"><label class="form-label">Skills</label><textarea class="form-control" name="skills" rows="2"></textarea></div>
+      <div class="mb-3"><label class="form-label">Qualifications</label><textarea class="form-control" name="qualifications" rows="2"></textarea></div>
+      <div class="mb-3"><label class="form-label">Experience</label><textarea class="form-control" name="experience" rows="2"></textarea></div>
+      <div class="mb-3"><label class="form-label">Application message</label><textarea class="form-control" name="message" rows="3"></textarea></div>
+      <div class="mb-3"><label class="form-label">CV (PDF, optional)</label><input class="form-control" type="file" name="cv" accept="application/pdf"></div>
+      <button class="btn btn-success" type="submit">Submit application</button>
+      <a class="btn btn-outline-light" href="{{ url_for('stocks.company_detail', company_id=company.id) }}">Cancel</a>
+    </form>
+  </div>
+</div>
+{% endblock %}

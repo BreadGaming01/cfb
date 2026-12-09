@@ -82,6 +82,90 @@ def get_recent_notifications():
     return notifications[:10]
 
 
+@admin_bp.route("/admin/passbook")
+@login_required
+@admin_required
+def admin_passbook():
+    """Universal passbook across all users with server-side filters."""
+    user_id = request.args.get("user_id", "").strip()
+    entry_type = request.args.get("type", "").strip()
+    method = request.args.get("method", "").strip()
+    start = request.args.get("start", "").strip()
+    end = request.args.get("end", "").strip()
+    entries = db.find_all("transactions")
+    users = {u.id: u for u in User.get_all()}
+    if user_id.isdigit():
+        entries = [e for e in entries if e.get("user_id") == int(user_id)]
+    if entry_type in {"credit", "debit"}:
+        entries = [e for e in entries if e.get("type") == entry_type]
+    if method:
+        entries = [e for e in entries if e.get("payment_method") == method]
+    if start:
+        entries = [e for e in entries if str(e.get("timestamp", ""))[:10] >= start]
+    if end:
+        entries = [e for e in entries if str(e.get("timestamp", ""))[:10] <= end]
+    entries.sort(key=lambda e: (e.get("timestamp", ""), e.get("id", 0)), reverse=True)
+    credits = round(sum(float(e.get("amount", 0)) for e in entries if e.get("type") == "credit"), 2)
+    debits = round(sum(float(e.get("amount", 0)) for e in entries if e.get("type") == "debit"), 2)
+    methods = sorted({e.get("payment_method") for e in db.find_all("transactions")
+                      if e.get("payment_method")})
+    return render_template("admin/passbook.html", entries=entries[:1000], users=users,
+                           user_id=user_id, entry_type=entry_type, method=method,
+                           start=start, end=end, credits=credits, debits=debits,
+                           net=round(credits - debits, 2), methods=methods)
+
+
+@admin_bp.route("/admin/passbook/pdf")
+@login_required
+@admin_required
+def admin_passbook_pdf():
+    import tempfile
+    from flask import after_this_request, send_file
+    from utils.admin_passbook_pdf import generate_admin_passbook_pdf
+    user_id = request.args.get("user_id", "").strip()
+    entry_type = request.args.get("type", "").strip()
+    method = request.args.get("method", "").strip()
+    start = request.args.get("start", "").strip()
+    end = request.args.get("end", "").strip()
+    entries = db.find_all("transactions")
+    users = {u.id: u for u in User.get_all()}
+    if user_id.isdigit():
+        entries = [e for e in entries if e.get("user_id") == int(user_id)]
+    if entry_type in {"credit", "debit"}:
+        entries = [e for e in entries if e.get("type") == entry_type]
+    if method:
+        entries = [e for e in entries if e.get("payment_method") == method]
+    if start:
+        entries = [e for e in entries if str(e.get("timestamp", ""))[:10] >= start]
+    if end:
+        entries = [e for e in entries if str(e.get("timestamp", ""))[:10] <= end]
+    entries.sort(key=lambda e: (e.get("timestamp", ""), e.get("id", 0)))
+    fd = tempfile.NamedTemporaryFile(prefix="cfb-admin-passbook-", suffix=".pdf", delete=False)
+    path = fd.name
+    fd.close()
+    try:
+        generate_admin_passbook_pdf(entries, users, path,
+                                    title=f"Universal Passbook {start or 'start'} to {end or 'today'}")
+        @after_this_request
+        def _cleanup(response):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            return response
+        return send_file(path, mimetype="application/pdf", as_attachment=True,
+                         download_name="cfb-universal-passbook.pdf", max_age=0,
+                         conditional=False, etag=False)
+    except Exception:
+        logger.exception("Admin passbook PDF failed")
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        flash("Could not generate the universal passbook PDF.", "error")
+        return redirect(url_for("admin.admin_passbook"))
+
+
 @admin_bp.route("/admin")
 @login_required
 @admin_required
@@ -98,6 +182,7 @@ def admin_dashboard():
     audit_entries.sort(key=lambda item: item.get("timestamp", ""), reverse=True)
     stats = {
         "users": len(users),
+        "debit_cards": db.count("debit_cards"),
         "prepaid_cards": db.count("prepaid_cards"),
         "credit_cards": db.count("credit_cards"),
         "pending_cards": sum(1 for r in card_requests if r.status == "pending"),
@@ -201,7 +286,10 @@ def delete_user(user_id):
     user_collections = {
         "transactions": "user_id", "piggy_banks": "user_id", "budgets": "user_id",
         "cart_items": "user_id", "notices": "recipient_id", "chat_messages": "sender_id",
-        "prepaid_cards": "user_id", "credit_cards": "user_id", "card_requests": "user_id",
+        "debit_cards": "user_id", "prepaid_cards": "user_id", "credit_cards": "user_id",
+        "card_requests": "user_id", "autopay_schedules": "user_id",
+        "employment_contracts": "employee_id", "job_applications": "applicant_id",
+        "movie_bookings": "user_id",
         "share_holdings": "user_id", "sell_orders": "seller_id", "loans": "user_id",
         "loan_applications": "user_id", "course_enrollments": "user_id",
         "user_tickets": "user_id", "vouchers": "created_by", "reports": "user_id",
@@ -221,6 +309,16 @@ def delete_user(user_id):
             data["chat_messages"] = [m for m in data["chat_messages"] if m.get("receiver_id") != user_id]
         if "orders" in data:
             data["orders"] = [o for o in data["orders"] if o.get("seller_id") != user_id]
+        booking_ids = {b.get("id") for b in data.get("movie_bookings", [])
+                       if b.get("user_id") == user_id}
+        for seat in data.get("movie_seats", []):
+            if seat.get("booking_id") in booking_ids:
+                seat["status"] = "available"
+                seat["booking_id"] = None
+        data["autopay_schedules"] = [
+            s for s in data.get("autopay_schedules", [])
+            if not (s.get("recipient_type") == "user" and s.get("recipient_id") == user_id)
+        ]
         if owned_companies:
             data["companies"] = [c for c in data.get("companies", [])
                                  if c.get("id") not in owned_companies]
@@ -228,6 +326,16 @@ def delete_user(user_id):
                                       if h.get("company_id") not in owned_companies]
             data["sell_orders"] = [o for o in data.get("sell_orders", [])
                                    if o.get("company_id") not in owned_companies]
+            data["company_jobs"] = [j for j in data.get("company_jobs", [])
+                                    if j.get("company_id") not in owned_companies]
+            data["job_applications"] = [a for a in data.get("job_applications", [])
+                                        if a.get("company_id") not in owned_companies]
+            data["employment_contracts"] = [c for c in data.get("employment_contracts", [])
+                                            if c.get("company_id") not in owned_companies]
+            data["salary_payments"] = [p for p in data.get("salary_payments", [])
+                                       if p.get("company_id") not in owned_companies]
+            data["company_transactions"] = [t for t in data.get("company_transactions", [])
+                                            if t.get("company_id") not in owned_companies]
 
     audit("user_deleted", target=user_id, username=user.username)
     flash(f'User "{user.username}" and their data were deleted.', "success")
@@ -441,6 +549,7 @@ def reset_system():
     with db.atomic() as data:
         admins = [user for user in data.get("users", []) if user.get("is_admin")]
         for admin in admins:
+            admin["balance"] = 0.0
             admin["is_frozen"] = False
             admin["auto_salary_enabled"] = False
             admin["salary_amount"] = 0.0

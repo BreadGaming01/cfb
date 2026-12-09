@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Autopay{% endblock %}
+{% block content %}
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div><h2 class="mb-1"><i class="bi bi-arrow-repeat"></i> Autopay</h2>
+      <p class="text-muted mb-0">Recurring payments from your bank account, processed by the server.</p></div>
+    <a href="{{ url_for('payments.universal_pay') }}" class="btn btn-outline-info"><i class="bi bi-qr-code-scan"></i> Scan &amp; Pay</a>
+  </div>
+  <div class="row g-4">
+    <div class="col-lg-5">
+      <div class="card space-card p-4">
+        <h5>Create Autopay</h5>
+        <form method="POST" action="{{ url_for('autopay.create') }}">
+          <div class="mb-3"><label class="form-label">Name</label><input class="form-control" name="name" required placeholder="Rent, savings, subscription"></div>
+          <div class="mb-3"><label class="form-label">Recipient username, account, or card QR/number</label><input class="form-control" name="recipient" required></div>
+          <div class="row g-3">
+            <div class="col-6"><label class="form-label">Amount</label><input class="form-control" type="number" min="0.01" step="0.01" name="amount" required></div>
+            <div class="col-6"><label class="form-label">Every (days)</label><input class="form-control" type="number" min="1" max="365" name="interval_days" value="7" required></div>
+          </div>
+          <div class="row g-3 mt-1">
+            <div class="col-6"><label class="form-label">Start</label><input class="form-control" type="datetime-local" name="start_at"></div>
+            <div class="col-6"><label class="form-label">End (optional)</label><input class="form-control" type="datetime-local" name="end_at"></div>
+          </div>
+          <button class="btn btn-primary w-100 mt-3" type="submit">Create Autopay</button>
+        </form>
+      </div>
+    </div>
+    <div class="col-lg-7">
+      <div class="card space-card p-4">
+        <h5>My Schedules</h5>
+        {% if schedules %}
+        <div class="table-responsive"><table class="table table-dark table-hover align-middle">
+          <thead><tr><th>Name</th><th>Amount</th><th>Every</th><th>Next</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>{% for s in schedules %}<tr>
+            <td>{{ s.name }}<div class="small text-muted">{{ s.recipient_type }}: {{ s.recipient_id }}</div></td>
+            <td>{{ "%.2f"|format(s.amount) }} BRAD</td>
+            <td>{{ s.interval_days }}d</td>
+            <td class="small">{{ s.next_run_at }}</td>
+            <td><span class="badge {% if s.status == 'active' %}bg-success{% elif s.status == 'paused' %}bg-warning text-dark{% elif s.status == 'cancelled' %}bg-danger{% else %}bg-secondary{% endif %}">{{ s.status.title() }}</span>
+              {% if s.last_error %}<div class="small text-danger">{{ s.last_error }}</div>{% endif %}</td>
+            <td class="d-flex gap-1">
+              {% if s.status == 'active' %}<form method="POST" action="{{ url_for('autopay.pause', schedule_id=s.id) }}"><button class="btn btn-sm btn-outline-warning">Pause</button></form>{% endif %}
+              {% if s.status == 'paused' %}<form method="POST" action="{{ url_for('autopay.resume', schedule_id=s.id) }}"><button class="btn btn-sm btn-outline-success">Resume</button></form>{% endif %}
+              {% if s.status in ('active','paused') %}<form method="POST" action="{{ url_for('autopay.cancel', schedule_id=s.id) }}"><button class="btn btn-sm btn-outline-danger">Cancel</button></form>{% endif %}
+            </td>
+          </tr>{% endfor %}</tbody>
+        </table></div>
+        {% else %}<div class="alert alert-info">No autopay schedules yet.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
