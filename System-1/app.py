@@ -211,9 +211,9 @@ def create_app(config: dict | None = None) -> Flask:
         try:
             users = db.count("users")
             return jsonify({"status": "ok", "database": "ok", "users": users})
-        except Exception as exc:
+        except Exception:
             logger.exception("Health check failed")
-            return jsonify({"status": "error", "database": str(exc)}), 500
+            return jsonify({"status": "error", "database": "unavailable"}), 500
 
     @app.errorhandler(403)
     def forbidden(_error):

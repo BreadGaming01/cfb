@@ -2,6 +2,19 @@
 
 {% block title %}Passbook{% endblock %}
 
+{% macro money(value) -%}
+{{- "{:,.2f}".format(value|float) -}}
+{%- endmacro %}
+
+{% macro display_date(value) -%}
+{%- set text = (value or '')|string -%}
+{%- if text|length >= 10 and text[4] == '-' and text[7] == '-' -%}
+{{- text[8:10] }} {{ ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][text[5:7]|int - 1] }} {{ text[0:4] -}}
+{%- else -%}
+{{- text -}}
+{%- endif -%}
+{%- endmacro %}
+
 {% block head %}
 {{ super() }}
 <style>
@@ -846,7 +859,7 @@
             </div>
             <div class="passbook-detail">
                 <span>Member Since</span>
-                <div>{{ current_user.created_at|date_display }}</div>
+                <div>{{ display_date(current_user.created_at) }}</div>
             </div>
             <div class="passbook-detail">
                 <span>Statement Period</span>
@@ -858,19 +871,19 @@
     <section class="passbook-summary" aria-label="Passbook summary">
         <div class="passbook-summary-cell">
             <span>Opening Balance</span>
-            <strong>{{ summary.opening|money }} <small>BRAD</small></strong>
+            <strong>{{ money(summary.opening) }} <small>BRAD</small></strong>
         </div>
         <div class="passbook-summary-cell credit">
             <span>Total Credits</span>
-            <strong>{{ summary.credits|money }} <small>BRAD</small></strong>
+            <strong>{{ money(summary.credits) }} <small>BRAD</small></strong>
         </div>
         <div class="passbook-summary-cell debit">
             <span>Total Debits</span>
-            <strong>{{ summary.debits|money }} <small>BRAD</small></strong>
+            <strong>{{ money(summary.debits) }} <small>BRAD</small></strong>
         </div>
         <div class="passbook-summary-cell">
             <span>Closing Balance</span>
-            <strong>{{ summary.closing|money }} <small>BRAD</small></strong>
+            <strong>{{ money(summary.closing) }} <small>BRAD</small></strong>
         </div>
     </section>
 
@@ -903,19 +916,19 @@
                 {% for transaction in transactions %}
                 <tr>
                     <td class="date">
-                        <strong>{{ transaction.timestamp_ist|date_display }}</strong>
+                        <strong>{{ display_date(transaction.timestamp_ist) }}</strong>
                         <small>{{ transaction.timestamp_ist[11:22] }}</small>
                     </td>
                     <td>{{ transaction.description }}</td>
                     <td class="ref">#{{ transaction.id }}</td>
                     {% if transaction.type == 'credit' %}
                     <td class="num">—</td>
-                    <td class="num credit">{{ transaction.amount|money }}</td>
+                    <td class="num credit">{{ money(transaction.amount) }}</td>
                     {% else %}
-                    <td class="num debit">{{ transaction.amount|money }}</td>
+                    <td class="num debit">{{ money(transaction.amount) }}</td>
                     <td class="num">—</td>
                     {% endif %}
-                    <td class="num">{{ transaction.balance|money }}</td>
+                    <td class="num">{{ money(transaction.balance) }}</td>
                 </tr>
                 {% else %}
                 <tr>
@@ -932,15 +945,15 @@
             <div class="passbook-mobile-top">
                 <div>
                     <div class="passbook-mobile-desc">{{ transaction.description }}</div>
-                    <div class="passbook-mobile-meta">{{ transaction.timestamp_ist|date_display }} &middot; {{ transaction.timestamp_ist[11:22] }}</div>
+                    <div class="passbook-mobile-meta">{{ display_date(transaction.timestamp_ist) }} &middot; {{ transaction.timestamp_ist[11:22] }}</div>
                 </div>
                 <div class="passbook-mobile-amount {{ transaction.type }}">
-                    {{ '+' if transaction.type == 'credit' else '−' }}{{ transaction.amount|money }} BRAD
+                    {{ '+' if transaction.type == 'credit' else '−' }}{{ money(transaction.amount) }} BRAD
                 </div>
             </div>
             <div class="passbook-mobile-bottom">
                 <span>Ref. #{{ transaction.id }}</span>
-                <span>Balance {{ transaction.balance|money }} BRAD</span>
+                <span>Balance {{ money(transaction.balance) }} BRAD</span>
             </div>
         </div>
         {% else %}

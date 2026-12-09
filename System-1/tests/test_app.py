@@ -14,6 +14,11 @@ def test_health_endpoint(client):
     assert response.get_json()["status"] == "ok"
 
 
+def test_all_templates_compile(app):
+    for name in app.jinja_env.list_templates():
+        app.jinja_env.get_template(name)
+
+
 def test_register_login_logout(client):
     response = client.post("/auth/register", data={
         "username": "newuser", "email": "new@example.com",
