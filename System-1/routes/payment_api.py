@@ -4,9 +4,11 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify, render_template, redirect, url_for, flash
 from flask_login import login_required, current_user
 from urllib.parse import urlencode
-from models import APIToken, CreditCard, DebitCard, PaymentRequest, PrepaidCard, User
+from models import APIToken, CreditCard, DebitCard, PaymentRequest, PrepaidCard
 from utils.db import db
 from utils.ledger import LedgerError, charge_card, credit, debit
+from utils.payment_service import cards_for, charge_source, issue_nonce, require_nonce
+from utils.payment_targets import parse_target, pay_target
 from utils.security import safe_external_url
 
 payment_api_bp = Blueprint('payment_api', __name__)
@@ -161,16 +163,21 @@ def pay_merchant():
             flash('You cannot pay yourself.', 'error')
             return redirect(url_for('payment_api.pay_merchant', q=txn_code))
 
+        try:
+            require_nonce(request.form.get('payment_nonce'))
+        except LedgerError as exc:
+            flash(str(exc), 'error')
+            return redirect(url_for('payment_api.pay_merchant', q=txn_code))
+
         payment_method = request.form.get('payment_method', 'balance')
-        card_suffix = {'prepaid_card': 'prepaid', 'credit_card': 'credit', 'debit_card': 'debit'}.get(payment_method)
-        card_number = (
-            request.form.get(f'card_number_{card_suffix}') if card_suffix else None
-        ) or request.form.get('card_number') or ''
-        card_number = card_number.strip()
-        card_pin = (
-            request.form.get(f'card_pin_{card_suffix}') if card_suffix else None
-        ) or request.form.get('card_pin') or ''
-        card_pin = card_pin.strip()
+        card_suffix = {'prepaid_card': 'prepaid', 'credit_card': 'credit',
+                       'debit_card': 'debit'}.get(payment_method)
+        card_number = (request.form.get('card_number') or '').strip()
+        if not card_number and card_suffix:
+            card_number = (request.form.get(f'card_number_{card_suffix}') or '').strip()
+        card_pin = (request.form.get('card_pin') or '').strip()
+        if not card_pin and card_suffix:
+            card_pin = (request.form.get(f'card_pin_{card_suffix}') or '').strip()
         try:
             amount = float(payment_req.amount)
         except (TypeError, ValueError):
@@ -204,6 +211,15 @@ def pay_merchant():
             if not card.verify_pin(card_pin):
                 flash('Incorrect PIN.', 'error')
                 return redirect(url_for('payment_api.pay_merchant', q=txn_code))
+        elif payment_method == 'qr':
+            try:
+                target = parse_target(request.form.get('recipient_qr') or '')
+            except LedgerError as exc:
+                flash(str(exc), 'error')
+                return redirect(url_for('payment_api.pay_merchant', q=txn_code))
+            if target.user_id != payment_req.merchant_user_id:
+                flash('That QR does not belong to this merchant.', 'error')
+                return redirect(url_for('payment_api.pay_merchant', q=txn_code))
 
         ok, message = _settle_payment(
             payment_req=payment_req,
@@ -213,6 +229,7 @@ def pay_merchant():
             card_number=card_number,
             card_type=card_type,
             card_pin=card_pin,
+            form=request.form,
         )
         if not ok:
             flash(message, 'error')
@@ -234,16 +251,19 @@ def pay_merchant():
                            error=None,
                            prepaid_cards=prepaid_cards,
                            credit_cards=credit_cards,
-                           debit_cards=debit_cards)
+                           debit_cards=debit_cards,
+                           payment_cards=cards_for(current_user.id),
+                           payment_nonce=issue_nonce())
 
 
 def _settle_payment(payment_req, payer_id: int, amount: float, payment_method: str,
-                    card_number: str, card_type: str, card_pin: str = '') -> tuple[bool, str]:
+                    card_number: str, card_type: str, card_pin: str = '',
+                    form=None) -> tuple[bool, str]:
     """Debit the payer and credit the merchant in one atomic transaction."""
     if not math.isfinite(amount) or amount <= 0:
         return False, 'Invalid payment amount.'
     method = (payment_method or 'balance').lower()
-    if method not in {'balance', 'prepaid_card', 'credit_card', 'debit_card'}:
+    if method not in {'balance', 'prepaid_card', 'credit_card', 'debit_card', 'qr'}:
         return False, 'Invalid payment method selected.'
     try:
         with db.atomic() as data:
@@ -259,19 +279,33 @@ def _settle_payment(payment_req, payer_id: int, amount: float, payment_method: s
             if payer.get('is_frozen') or merchant.get('is_frozen'):
                 raise LedgerError('One of the accounts is frozen.')
             description = f'Merchant payment to {merchant.get("username")} (Ref #{request["id"]})'
-            if method == 'balance':
-                debit(data, payer_id, amount, description, payment_method='bank_account')
+            if method == 'qr':
+                target = parse_target((form.get('recipient_qr') if form else '') or '')
+                if target.user_id != merchant['id']:
+                    raise LedgerError('That QR does not belong to this merchant.')
+                charge_source(
+                    data, payer_id, amount, description,
+                    (form.get('qr_source_type') if form else '') or 'balance',
+                    (form.get('qr_card_number') if form else '') or '',
+                    (form.get('qr_pin') if form else '') or '',
+                    idempotency_key=f'payreq:{request["id"]}:payer',
+                )
+                pay_target(data, target, amount, description,
+                           idempotency_key=f'payreq:{request["id"]}:target')
             else:
-                expected_type = {'prepaid_card': 'prepaid', 'credit_card': 'credit',
-                                 'debit_card': 'debit'}[method]
-                if card_type != expected_type:
-                    raise LedgerError('Invalid payment method selected.')
-                charge_card(data, payer_id, card_type, card_number, amount, description,
-                            pin=card_pin,
-                            idempotency_key=f'payreq:{request["id"]}:payer')
-            credit(data, merchant['id'], amount,
-                   f'Payment received from {payer.get("username")} (Ref #{request["id"]})',
-                   payment_method=method)
+                if method == 'balance':
+                    debit(data, payer_id, amount, description, payment_method='bank_account')
+                else:
+                    expected_type = {'prepaid_card': 'prepaid', 'credit_card': 'credit',
+                                     'debit_card': 'debit'}[method]
+                    if card_type != expected_type:
+                        raise LedgerError('Invalid payment method selected.')
+                    charge_card(data, payer_id, card_type, card_number, amount, description,
+                                pin=card_pin,
+                                idempotency_key=f'payreq:{request["id"]}:payer')
+                credit(data, merchant['id'], amount,
+                       f'Payment received from {payer.get("username")} (Ref #{request["id"]})',
+                       payment_method=method)
             request['status'] = 'paid'
             request['paid_by_user_id'] = payer_id
             request['paid_at'] = datetime.utcnow().isoformat()

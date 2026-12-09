@@ -88,6 +88,7 @@
                             <div class="small mt-2">{{ card.card_holder_name }}</div>
                             <div class="d-flex flex-wrap gap-2 mt-3">
                                 <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.card_pdf', card_type='debit', card_number=card.card_number) }}"><i class="bi bi-printer"></i> Print PDF</a>
+                                <button class="btn btn-sm btn-outline-warning" type="button" onclick="printCardWithPin('debit','{{ card.card_number }}')"><i class="bi bi-shield-lock"></i> Print with PIN</button>
                                 <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.change_card_pin', card_type='debit', card_number=card.card_number) }}"><i class="bi bi-shield-lock"></i> PIN</a>
                                 {% if card.card_token %}<a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.card_qr_image', card_type='debit', card_number=card.card_number) }}" target="_blank"><i class="bi bi-qr-code"></i> QR</a>{% endif %}
                             </div>
@@ -155,6 +156,7 @@
                                 <div class="d-flex flex-wrap gap-2 mt-3">
                                     <button class="btn btn-sm btn-outline-light" onclick="showCardDetails('{{ card.card_number }}')"><i class="bi bi-eye"></i> Details</button>
                                     <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.card_pdf', card_type='prepaid', card_number=card.card_number) }}"><i class="bi bi-printer"></i> Print</a>
+                                    <button class="btn btn-sm btn-outline-warning" type="button" onclick="printCardWithPin('prepaid','{{ card.card_number }}')"><i class="bi bi-shield-lock"></i> Print with PIN</button>
                                     <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.change_card_pin', card_type='prepaid', card_number=card.card_number) }}"><i class="bi bi-shield-lock"></i> PIN</a>
                                 </div>
                                 {% if card.card_token %}<div class="text-center mt-2"><img src="{{ card_qr.get(card.card_number, '') }}" alt="Card QR" style="max-width:90px;background:#fff;padding:3px;"></div>{% endif %}
@@ -234,6 +236,7 @@
                                 <div class="d-flex flex-wrap gap-2 mt-3">
                                     <button class="btn btn-sm btn-outline-light" onclick="showCardDetails('{{ card.card_number }}')"><i class="bi bi-eye"></i> Details</button>
                                     <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.card_pdf', card_type='credit', card_number=card.card_number) }}"><i class="bi bi-printer"></i> Print</a>
+                                    <button class="btn btn-sm btn-outline-warning" type="button" onclick="printCardWithPin('credit','{{ card.card_number }}')"><i class="bi bi-shield-lock"></i> Print with PIN</button>
                                     <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.change_card_pin', card_type='credit', card_number=card.card_number) }}"><i class="bi bi-shield-lock"></i> PIN</a>
                                 </div>
                                 {% if card.card_token %}<div class="text-center mt-2"><img src="{{ card_qr.get(card.card_number, '') }}" alt="Card QR" style="max-width:90px;background:#fff;padding:3px;"></div>{% endif %}
@@ -354,6 +357,19 @@ function showCardDetails(cardNumber) {
             backdrop.remove();
         };
     }
+}
+</script>
+
+<script>
+async function printCardWithPin(cardType, cardNumber) {
+  if (!confirm('This PDF will contain the card PIN. Print it only on a trusted printer and keep it secure. Continue?')) return;
+  const meta = document.querySelector('meta[name="csrf-token"]');
+  const response = await fetch(`/cards/${cardType}/${cardNumber}/pdf/unlock`, {
+    method: 'POST',
+    headers: {'X-CSRF-Token': meta ? meta.content : ''}
+  });
+  if (!response.ok) { alert('Could not confirm PIN printing. Please try again.'); return; }
+  window.location.href = `/cards/${cardType}/${cardNumber}/pdf?include_pin=1`;
 }
 </script>
 {% endblock %}

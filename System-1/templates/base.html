@@ -12,10 +12,13 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/payment-widget.css') }}">
     <!-- Add canvas-confetti library -->
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.5.1/dist/confetti.browser.min.js"></script>
     <!-- jsQR is served locally so QR scanning works on a LAN without internet access -->
     <script src="{{ url_for('static', filename='vendor/jsQR.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/qr-scanner.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/payment-widget.js') }}"></script>
     <style>
         :root {
             --space-bg: #0a0a2a;

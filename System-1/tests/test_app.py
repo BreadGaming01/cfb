@@ -843,13 +843,13 @@ def test_admin_prepaid_adjustment_records_correct_bank_direction(admin_client, m
     assert bank_tx[-1]["type"] == "credit"
 
 
-def test_admin_cannot_issue_duplicate_prepaid_card(admin_client, make_user):
+def test_admin_can_issue_multiple_prepaid_cards(admin_client, make_user):
     user = make_user("cardduplicate", balance=200)
     payload = {"user_id": str(user.id), "initial_balance": "10", "card_holder_name": "Owner"}
     admin_client.post("/admin/cards/prepaid/create", data=payload)
     admin_client.post("/admin/cards/prepaid/create", data=payload)
-    assert len(PrepaidCard.get_user_cards(user.id)) == 1
-    assert User.get_by_id(user.id).balance == pytest.approx(190)
+    assert len(PrepaidCard.get_user_cards(user.id)) == 2
+    assert User.get_by_id(user.id).balance == pytest.approx(180)
 
 
 def test_admin_card_creation_requires_admin(client, make_user):

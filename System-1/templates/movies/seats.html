@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/payment_widget.html" import payment_widget %}
 {% block title %}Choose Seats{% endblock %}
 {% block content %}
 <div class="container py-4">
@@ -27,18 +28,9 @@
       </div>
     </div>
     <div class="card space-card p-3">
-      <div class="row g-3">
-        <div class="col-md-5"><label class="form-label">Pay from</label>
-          <select class="form-select" name="source_type" id="sourceType">
-            <option value="balance">Bank balance ({{ "%.2f"|format(current_user.balance) }} BRAD)</option>
-            {% for card in debit_cards if card.is_active %}<option value="debit" data-card="{{ card.card_number }}">Debit ••••{{ card.card_number[-4:] }}</option>{% endfor %}
-            {% for card in prepaid_cards if card.is_active %}<option value="prepaid" data-card="{{ card.card_number }}">Prepaid ••••{{ card.card_number[-4:] }}</option>{% endfor %}
-            {% for card in credit_cards if card.is_active %}<option value="credit" data-card="{{ card.card_number }}">Credit ••••{{ card.card_number[-4:] }}</option>{% endfor %}
-          </select>
-          <input type="hidden" name="source_id" id="sourceId">
-        </div>
-        <div class="col-md-3"><label class="form-label">Card PIN (if card)</label><input class="form-control" type="password" inputmode="numeric" maxlength="4" name="pin" id="pin"></div>
-        <div class="col-md-4 d-flex align-items-end"><div class="w-100"><div class="small text-muted">Estimated total</div><div class="fs-4 fw-bold" id="bookingTotal">0.00 BRAD</div></div></div>
+      {{ payment_widget(payment_cards, current_user.balance, payment_nonce, allow_qr=False) }}
+      <div class="d-flex justify-content-between align-items-center mt-3">
+        <div><div class="small text-muted">Estimated total</div><div class="fs-4 fw-bold" id="bookingTotal">0.00 BRAD</div></div>
       </div>
       <button class="btn btn-success w-100 mt-3" type="submit"><i class="bi bi-check-circle"></i> Confirm booking</button>
     </div>
@@ -59,9 +51,7 @@
   }
   checks.forEach(c=>c.addEventListener('change',update));
   document.querySelectorAll('.accessory-qty').forEach(i=>i.addEventListener('input',update));
-  const source=document.getElementById('sourceType'),sourceId=document.getElementById('sourceId'),pin=document.getElementById('pin');
-  function sync(){const o=source.options[source.selectedIndex];sourceId.value=o.dataset.card||'';pin.required=source.value!=='balance';}
-  source.addEventListener('change',sync);sync();update();
+  update();
 })();
 </script>
 {% endblock %}

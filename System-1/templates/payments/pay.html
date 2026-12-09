@@ -20,17 +20,9 @@
             <label class="form-label">Recipient QR / card / account</label>
             <div class="input-group">
               <input class="form-control" id="recipient_manual" name="recipient" placeholder="Scan a QR or type username / account / card number" required>
-              <button class="btn btn-outline-info" type="button" id="scanBtn"><i class="bi bi-camera"></i> Scan QR</button>
-              <input type="file" id="qrFile" accept="image/*" capture="environment" class="d-none">
+              <button class="btn btn-outline-info" type="button" id="scanBtn"><i class="bi bi-camera"></i> Open live QR scanner</button>
             </div>
-            <div class="form-text">Camera scanning needs HTTPS or localhost; upload a photo on plain HTTP LAN addresses.</div>
-          </div>
-          <div id="scannerWrap" class="d-none mb-3">
-            <video id="scannerVideo" class="w-100 rounded" style="max-height:320px" muted playsinline></video>
-            <div class="d-flex gap-2 mt-2">
-              <button type="button" class="btn btn-danger btn-sm" id="stopScan">Stop</button>
-              <button type="button" class="btn btn-outline-light btn-sm" id="uploadScan">Upload QR photo</button>
-            </div>
+            <div class="form-text">The scanner uses your camera and also accepts a QR photo when camera access is unavailable.</div>
           </div>
           <div id="recipientInfo" class="alert alert-info d-none"></div>
           <div class="row g-3">
@@ -96,10 +88,6 @@
   const recipientQr = document.getElementById('recipient_qr');
   const manual = document.getElementById('recipient_manual');
   const info = document.getElementById('recipientInfo');
-  const wrap = document.getElementById('scannerWrap');
-  const video = document.getElementById('scannerVideo');
-  const file = document.getElementById('qrFile');
-  let stream = null, scanning = false;
 
   async function resolve(value) {
     if (!value) return;
@@ -142,43 +130,15 @@
     const value = manual.value.trim();
     if (value.startsWith('CFB-')) resolve(value);
   });
-  function stop() {
-    scanning = false; wrap.classList.add('d-none');
-    if (stream) stream.getTracks().forEach(t => t.stop());
-    stream = null; video.srcObject = null;
-  }
-  document.getElementById('scanBtn').addEventListener('click', async function () {
-    if (!window.isSecureContext || !navigator.mediaDevices) { file.click(); return; }
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}}});
-      video.srcObject = stream; await video.play(); wrap.classList.remove('d-none'); scanning = true;
-      const canvas = document.createElement('canvas'); const ctx = canvas.getContext('2d');
-      const tick = () => {
-        if (!scanning) return;
-        if (video.readyState === video.HAVE_ENOUGH_DATA && typeof jsQR === 'function') {
-          canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const code = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
-          if (code && code.data) { stop(); resolve(code.data); return; }
-        }
-        requestAnimationFrame(tick);
-      };
-      tick();
-    } catch (e) { alert('Camera unavailable. Use Upload QR photo.'); file.click(); }
-  });
-  document.getElementById('stopScan').addEventListener('click', stop);
-  document.getElementById('uploadScan').addEventListener('click', () => file.click());
-  file.addEventListener('change', function () {
-    const selected = file.files && file.files[0]; if (!selected) return;
-    const img = new Image(); const url = URL.createObjectURL(selected);
-    img.onload = function () {
-      const canvas = document.createElement('canvas'); canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
-      const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0);
-      const code = typeof jsQR === 'function' ? jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height) : null;
-      URL.revokeObjectURL(url);
-      if (code && code.data) resolve(code.data); else alert('No QR code found in that image.');
-    };
-    img.src = url;
+  document.getElementById('scanBtn').addEventListener('click', function () {
+    if (!window.CFBQRScanner) return;
+    window.CFBQRScanner.open({
+      resolveUrl: '{{ url_for("payments.resolve_payment_qr") }}',
+      onResult: function (value, recipient) {
+        resolve(value);
+        if (recipient) manual.value = recipient.username || value;
+      }
+    });
   });
 })();
 </script>

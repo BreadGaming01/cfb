@@ -14,7 +14,9 @@ from flask_login import current_user, login_required
 from models import (CreditCard, DebitCard, Movie, MovieAccessory, MovieBooking,
                     PrepaidCard, Showtime, _next_id)
 from utils.db import db
-from utils.ledger import LedgerError, charge_card, debit, refund_payment
+from utils.ledger import LedgerError, refund_payment
+from utils.payment_service import cards_for, issue_nonce, pay_from_form, require_nonce
+from utils.payment_targets import reverse_target, target_from_record
 from utils.security import admin_required, audit, rate_limit
 
 movies_bp = Blueprint("movies", __name__)
@@ -88,9 +90,11 @@ def book(showtime_id):
             flash("Duplicate seats are not allowed.", "error")
             return redirect(url_for("movies.book", showtime_id=showtime_id))
         selected_accessories, accessory_total = _accessory_totals(request.form)
-        source_type = (request.form.get("source_type") or "balance").strip().lower()
-        source_id = (request.form.get("source_id") or "").strip()
-        pin = (request.form.get("pin") or "").strip()
+        try:
+            require_nonce(request.form.get("payment_nonce"))
+        except LedgerError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("movies.book", showtime_id=showtime_id))
         seat_total = round(showtime.price * len(selected_labels), 2)
         total = round(seat_total + accessory_total, 2)
 
@@ -109,15 +113,14 @@ def book(showtime_id):
                     raise LedgerError("One or more selected seats are already booked")
                 if total <= 0 or not math.isfinite(total):
                     raise LedgerError("Booking total is invalid")
-                if source_type == "balance":
-                    debit(data, current_user.id, total,
-                          f"Movie booking: {movie.title} seats {', '.join(selected_labels)}",
-                          payment_method="movie")
-                    reference = data["transactions"][-1]["reference"]
-                else:
-                    charged = charge_card(data, current_user.id, source_type, source_id,
-                                          total, f"Movie booking: {movie.title}", pin=pin)
-                    reference = charged["reference"]
+                payment = pay_from_form(
+                    data, current_user.id, total,
+                    f"Movie booking: {movie.title} seats {', '.join(selected_labels)}",
+                    request.form,
+                    idempotency_key=f"movie:{request.form.get('payment_nonce')}",
+                    allow_qr=False,
+                )
+                reference = payment["source_reference"]
                 bookings = data.setdefault("movie_bookings", [])
                 booking_id = _next_id(bookings)
                 booking = {
@@ -125,8 +128,17 @@ def book(showtime_id):
                     "user_id": current_user.id, "showtime_id": showtime_id,
                     "seats": selected_labels, "accessories": selected_accessories,
                     "subtotal": seat_total, "total": total,
-                    "payment_method": source_type, "payment_reference": reference,
-                    "payment_source_id": source_id if source_type != "balance" else None,
+                    "payment_method": payment["method"], "payment_reference": reference,
+                    "payment_source_type": payment.get("source_type"),
+                    "payment_source_id": payment.get("source_card_number"),
+                    "payment_target_kind": (payment.get("target").kind
+                                            if payment.get("target") else None),
+                    "payment_target_user_id": (payment.get("target").user_id
+                                               if payment.get("target") else None),
+                    "payment_target_card_type": (payment.get("target").card_type
+                                                 if payment.get("target") else None),
+                    "payment_target_card_number": (payment.get("target").card.card_number
+                                                   if payment.get("target") else None),
                     "status": "confirmed", "created_at": datetime.utcnow().isoformat(),
                     "qr_token": secrets.token_urlsafe(24), "cancelled_at": None,
                     "checked_in_at": None,
@@ -150,7 +162,9 @@ def book(showtime_id):
                            seats=seats, accessories=accessories,
                            debit_cards=DebitCard.get_user_cards(current_user.id),
                            prepaid_cards=PrepaidCard.get_user_cards(current_user.id),
-                           credit_cards=CreditCard.get_user_cards(current_user.id))
+                           credit_cards=CreditCard.get_user_cards(current_user.id),
+                           payment_cards=cards_for(current_user.id),
+                           payment_nonce=issue_nonce())
 
 
 @movies_bp.route("/movies/bookings")
@@ -187,10 +201,21 @@ def cancel_booking(booking_id):
                 if seat.get("booking_id") == booking_id:
                     seat["status"] = "available"
                     seat["booking_id"] = None
-            refund_payment(data, booking.user_id, booking.payment_method, booking.total,
-                           f"Movie booking refund: {booking.booking_code}",
-                           source_id=booking.payment_source_id,
-                           idempotency_key=f"movie-refund:{booking_id}")
+            if booking.payment_method == "qr":
+                target = target_from_record(
+                    getattr(booking, "payment_target_kind", None),
+                    getattr(booking, "payment_target_user_id", None),
+                    getattr(booking, "payment_target_card_type", None),
+                    getattr(booking, "payment_target_card_number", None))
+                reverse_target(data, target, booking.total,
+                               f"Movie booking QR reversal: {booking.booking_code}")
+            refund_payment(
+                data, booking.user_id,
+                getattr(booking, "payment_source_type", None) or booking.payment_method,
+                booking.total,
+                f"Movie booking refund: {booking.booking_code}",
+                source_id=booking.payment_source_id,
+                idempotency_key=f"movie-refund:{booking_id}")
         audit("movie_booking_cancelled", target=booking_id, total=booking.total)
         flash(f"Booking cancelled. {booking.total:.2f} BRAD refunded to the original payment method.",
               "success")

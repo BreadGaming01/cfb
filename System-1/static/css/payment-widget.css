@@ -1,0 +1,100 @@
+/* Shared payment selector and live QR scanner. */
+.cfb-qr-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(4px);
+}
+.cfb-qr-modal.open { display: flex; }
+body.cfb-qr-lock { overflow: hidden; }
+.cfb-qr-dialog {
+  width: min(520px, 100%);
+  max-height: 94vh;
+  overflow-y: auto;
+  color: #e0e0ff;
+  background: #101530;
+  border: 1px solid #2a4a8a;
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+}
+.cfb-qr-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.cfb-qr-camera-wrap {
+  position: relative;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #050510;
+  aspect-ratio: 4 / 3;
+}
+.cfb-qr-camera-wrap video { width: 100%; height: 100%; object-fit: cover; }
+.cfb-qr-frame {
+  position: absolute;
+  inset: 16%;
+  border: 3px solid #4a90e2;
+  border-radius: 14px;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+.cfb-qr-frame::after {
+  content: "";
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 50%;
+  height: 2px;
+  background: #4a90e2;
+  box-shadow: 0 0 12px #4a90e2;
+}
+.cfb-qr-status {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.65);
+  font-size: 12px;
+  text-align: center;
+}
+.cfb-qr-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+.cfb-qr-controls select { max-width: 190px; }
+.cfb-qr-result {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #2f6b4f;
+  border-radius: 10px;
+  background: rgba(40, 167, 69, 0.12);
+}
+.cfb-qr-recipient { font-size: 1.05rem; font-weight: 700; }
+.cfb-qr-error {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(220, 53, 69, 0.18);
+  border: 1px solid rgba(220, 53, 69, 0.55);
+  font-size: 12px;
+}
+.payment-widget {
+  border: 1px solid #2a4a8a;
+  border-radius: 12px;
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.035);
+}
+.payment-widget .payment-source-row { display: none; }
+.payment-widget .payment-source-row.active { display: block; }
+.payment-widget .qr-recipient-box {
+  display: none;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px dashed #4a90e2;
+  border-radius: 10px;
+  background: rgba(74, 144, 226, 0.08);
+}
+.payment-widget .qr-recipient-box.active { display: block; }
+.payment-widget .qr-recipient-name { font-weight: 700; }

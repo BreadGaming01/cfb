@@ -9,10 +9,10 @@ from flask import (Blueprint, flash, jsonify, redirect, render_template, request
                    session, url_for)
 from flask_login import current_user, login_required
 
-from models import (CreditCard, DebitCard, PrepaidCard, User, find_card_by_number,
-                    find_card_by_token)
+from models import (CreditCard, DebitCard, PrepaidCard, User)
 from utils.db import db
 from utils.ledger import LedgerError, charge_card, credit, debit, pay_to_card
+from utils.payment_targets import parse_target
 from utils.qr_generator import generate_qr_data
 from utils.security import rate_limit
 
@@ -28,31 +28,8 @@ def _cards():
 
 
 def _parse_recipient(raw: str):
-    raw = (raw or "").strip()
-    if raw.startswith("CFB-CARD:"):
-        card_type, card = find_card_by_token(raw.split(":", 1)[1])
-        if card:
-            return "card", card_type, card
-    if raw.startswith("CFB-PAY:"):
-        try:
-            user_id = int(raw.split(":", 3)[1])
-        except (IndexError, TypeError, ValueError):
-            user_id = 0
-        user = User.get_by_id(user_id)
-        if user:
-            return "user", None, user
-    if raw.startswith("CFB-ACCOUNT:"):
-        raw = raw.split(":", 1)[1]
-    user = User.get_by_username(raw)
-    if user:
-        return "user", None, user
-    user_data = db.find_one("users", {"account_number": raw})
-    if user_data:
-        return "user", None, User(**user_data)
-    card_type, card = find_card_by_number(raw)
-    if card:
-        return "card", card_type, card
-    raise LedgerError("Recipient QR, account, or card was not found")
+    target = parse_target(raw)
+    return target.kind, target.card_type, (target.user if target.kind == "user" else target.card)
 
 
 @payments_bp.route("/pay", methods=["GET", "POST"])
@@ -141,6 +118,8 @@ def resolve_payment_qr():
     except LedgerError as exc:
         return jsonify({"success": False, "error": str(exc)}), 404
     if kind == "user":
+        if recipient.id == current_user.id:
+            return jsonify({"success": False, "error": "You cannot pay yourself"}), 400
         return jsonify({"success": True, "recipient": {
             "type": "user", "id": recipient.id, "username": recipient.username,
             "display_name": recipient.username,
@@ -149,9 +128,10 @@ def resolve_payment_qr():
     if recipient.user_id == current_user.id:
         return jsonify({"success": False, "error": "You cannot pay your own card"}), 400
     owner = User.get_by_id(recipient.user_id)
+    holder = getattr(recipient, "card_holder_name", None) or (owner.username if owner else "Cardholder")
     return jsonify({"success": True, "recipient": {
         "type": "card", "card_type": card_type,
         "card_number": "****" + str(recipient.card_number)[-4:],
-        "holder_name": getattr(recipient, "card_holder_name", None) or "Cardholder",
+        "holder_name": holder, "display_name": holder,
         "username": owner.username if owner else "Cardholder",
     }})

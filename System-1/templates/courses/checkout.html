@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/payment_widget.html" import payment_widget %}
 
 {% block content %}
 <div class="container my-5">
@@ -19,25 +20,8 @@
             
             <h4 class="mt-5"><i class="bi bi-credit-card"></i> Payment Method</h4>
             <form method="POST" class="mt-4">
-                <div class="space-card p-4">
-                    <div class="form-check mb-3">
-                        <input class="form-check-input" type="radio" name="payment_method" id="account_balance" value="account_balance" checked>
-                        <label class="form-check-label" for="account_balance">
-                            <strong>Account Balance</strong>
-                            <br>
-                            <small class="text-muted">Current Balance: {{ current_user.balance }} BRAD</small>
-                        </label>
-                    </div>
-                </div>
-                
-                {% if current_user.balance < course.price %}
-                <div class="alert alert-danger mt-4">
-                    ⚠️ <strong>Insufficient Balance</strong><br>
-                    You need {{ course.price - current_user.balance }} more BRAD to purchase this course.
-                </div>
-                <a href="{{ url_for('dashboard') }}" class="btn btn-secondary mt-3">Go Back</a>
-                {% else %}
-                <div class="mt-5">
+                {{ payment_widget(payment_cards, current_user.balance, payment_nonce) }}
+                <div class="mt-4">
                     <button type="submit" class="btn space-button btn-lg w-100">
                         <i class="bi bi-credit-card"></i> Complete Purchase - {{ course.price }} BRAD
                     </button>
@@ -45,7 +29,6 @@
                 <p class="text-muted mt-3 text-center">
                     By completing this purchase, you agree to our terms of service.
                 </p>
-                {% endif %}
             </form>
         </div>
         

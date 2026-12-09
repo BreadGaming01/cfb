@@ -1,9 +1,11 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash
+from flask import (Blueprint, current_app, flash, redirect, render_template, request,
+                   url_for)
 from flask_login import login_required, current_user
-from models import (Course, CourseContent, CourseEnrollment, User,
-                    _append_transaction, _next_id)
+from models import (Course, CourseContent, CourseEnrollment, _next_id)
 from utils.db import db
 from utils.email_sender import send_email
+from utils.ledger import LedgerError, credit
+from utils.payment_service import cards_for, issue_nonce, pay_from_form, require_nonce
 from utils.security import admin_required, safe_redirect_target
 from datetime import datetime
 import logging
@@ -202,7 +204,6 @@ def enroll_course(course_id):
     
     # Send email notification
     try:
-        creator = course.get_creator()
         html_content = f"""
         <html><body style="font-family: Arial, sans-serif; background-color: #0d1117; color: white;">
             <div style="max-width: 600px; margin: 30px auto; padding: 20px; background: linear-gradient(135deg, #101530 0%, #1d2951 100%); border-radius: 10px; border: 1px solid #4a90e2;">
@@ -215,8 +216,8 @@ def enroll_course(course_id):
         </body></html>
         """
         send_email(current_user.email, f"Enrolled in {course.name}", html_content)
-    except Exception as e:
-        pass
+    except Exception:
+        current_app.logger.exception("Course enrollment email failed")
     
     flash('Successfully enrolled in course!', 'success')
     return redirect(url_for('courses.view_course', course_id=course_id))
@@ -232,10 +233,6 @@ def checkout_course(course_id):
         return redirect(url_for('courses.list_courses'))
     
     if request.method == 'POST':
-        payment_method = request.form.get('payment_method')
-        if payment_method != 'account_balance':
-            flash('Card payments are not available for courses yet. Pay from your account balance.', 'error')
-            return render_template('courses/checkout.html', course=course, user_cards=[])
         if course.creator_id == current_user.id:
             flash('You cannot purchase your own course.', 'error')
             return redirect(url_for('courses.view_course', course_id=course_id))
@@ -246,34 +243,35 @@ def checkout_course(course_id):
         price = round(float(course.price or 0), 2)
         if not math.isfinite(price) or price < 0:
             flash('This course has an invalid price.', 'error')
-            return render_template('courses/checkout.html', course=course, user_cards=[])
-        with db.atomic() as data:
-            buyer = next((u for u in data.get('users', []) if u.get('id') == current_user.id), None)
-            creator = next((u for u in data.get('users', []) if u.get('id') == course.creator_id), None)
-            if buyer is None or creator is None or buyer.get('is_frozen'):
-                flash('Account unavailable.', 'error')
-                return render_template('courses/checkout.html', course=course, user_cards=[])
-            buyer_balance = float(buyer.get('balance', 0))
-            creator_balance = float(creator.get('balance', 0))
-            if not math.isfinite(buyer_balance) or not math.isfinite(creator_balance):
-                flash('Account balance is invalid.', 'error')
-                return render_template('courses/checkout.html', course=course, user_cards=[])
-            if price > 0 and buyer_balance < price:
-                flash('Insufficient balance', 'error')
-                return render_template('courses/checkout.html', course=course, user_cards=[])
-            if price > 0:
-                buyer['balance'] = round(buyer_balance - price, 2)
-                creator['balance'] = round(creator_balance + price, 2)
-                _append_transaction(data, buyer['id'], 'debit', price, buyer['balance'],
-                                    f'Course purchase: {course.name}')
-                _append_transaction(data, creator['id'], 'credit', price, creator['balance'],
-                                    f'Course sale earnings: {course.name}')
-            enrollments = data.setdefault('course_enrollments', [])
-            enrollments.append({'id': _next_id(enrollments), 'user_id': buyer['id'],
-                                'course_id': course_id,
-                                'enrolled_at': datetime.utcnow().isoformat(),
-                                'paid': price > 0})
-            current_user.balance = buyer['balance']
+            return redirect(url_for('courses.checkout_course', course_id=course_id))
+        try:
+            require_nonce(request.form.get('payment_nonce'))
+            with db.atomic() as data:
+                buyer = next((u for u in data.get('users', []) if u.get('id') == current_user.id), None)
+                creator = next((u for u in data.get('users', []) if u.get('id') == course.creator_id), None)
+                if buyer is None or creator is None or buyer.get('is_frozen'):
+                    raise LedgerError('Account unavailable.')
+                payment = None
+                if price > 0:
+                    payment = pay_from_form(
+                        data, buyer['id'], price,
+                        f'Course purchase: {course.name}', request.form,
+                        idempotency_key=f"course:{request.form.get('payment_nonce')}",
+                        expected_user_id=course.creator_id,
+                    )
+                    if payment['method'] != 'qr':
+                        credit(data, creator['id'], price,
+                               f'Course sale earnings: {course.name}',
+                               payment_method='course')
+                enrollments = data.setdefault('course_enrollments', [])
+                enrollments.append({'id': _next_id(enrollments), 'user_id': buyer['id'],
+                                    'course_id': course_id,
+                                    'enrolled_at': datetime.utcnow().isoformat(),
+                                    'paid': price > 0})
+                current_user.balance = buyer['balance']
+        except LedgerError as exc:
+            flash(str(exc), 'error')
+            return redirect(url_for('courses.checkout_course', course_id=course_id))
 
         # Send confirmation emails
         try:
@@ -312,7 +310,9 @@ def checkout_course(course_id):
     
     # GET request - show checkout page
     user_cards = []
-    return render_template('courses/checkout.html', course=course, user_cards=user_cards)
+    return render_template('courses/checkout.html', course=course, user_cards=user_cards,
+                           payment_cards=cards_for(current_user.id),
+                           payment_nonce=issue_nonce())
 
 @courses_bp.route('/courses/<int:course_id>/edit', methods=['GET', 'POST'])
 @login_required

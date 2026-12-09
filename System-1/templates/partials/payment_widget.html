@@ -1,0 +1,81 @@
+{% macro payment_widget(cards, balance, nonce=None, allow_qr=True) %}
+<div class="payment-widget" data-payment-widget data-resolve-url="{{ url_for('payments.resolve_payment_qr') }}">
+  <input type="hidden" name="payment_nonce" value="{{ nonce or '' }}">
+  <label class="form-label">Payment method</label>
+  <select class="form-select mb-2" name="payment_method" data-payment-method>
+    <option value="balance">Bank account balance ({{ "%.2f"|format(balance) }} BRAD)</option>
+    {% if cards.debit %}<option value="debit_card">Debit card</option>{% endif %}
+    {% if cards.prepaid %}<option value="prepaid_card">Prepaid card</option>{% endif %}
+    {% if cards.credit %}<option value="credit_card">Credit card</option>{% endif %}
+    {% if allow_qr %}<option value="qr">QR scanner — pay a scanned recipient</option>{% endif %}
+  </select>
+
+  <div class="payment-source-row active" data-source-row="balance">
+    <div class="small text-muted">The amount will be debited from your bank account.</div>
+  </div>
+
+  {% for type, label in [('debit', 'Debit card'), ('prepaid', 'Prepaid card'), ('credit', 'Credit card')] %}
+  {% if cards[type] %}
+  <div class="payment-source-row" data-source-row="{{ type }}_card">
+    <label class="form-label small">{{ label }}</label>
+    <select class="form-select form-select-sm" data-card-picker>
+      {% for card in cards[type] %}
+      <option value="{{ card.card_number }}">
+        •••• {{ card.card_number[-4:] }}
+        {% if type == 'prepaid' %}— {{ "%.2f"|format(card.balance) }} BRAD
+        {% elif type == 'credit' %}— {{ "%.2f"|format(card.available_credit) }} available
+        {% else %}— {{ "%.2f"|format(card.balance) }} BRAD{% endif %}
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+  {% endif %}
+  {% endfor %}
+
+  <div class="d-none mt-2" data-normal-card-fields>
+    <input type="hidden" name="card_number" data-card-value>
+    <label class="form-label small">Card PIN</label>
+    <input type="password" inputmode="numeric" maxlength="4" class="form-control" name="card_pin" data-normal-pin autocomplete="off" placeholder="4-digit card PIN">
+  </div>
+
+  <div class="qr-recipient-box">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div>
+        <div class="small text-muted">Scanned recipient</div>
+        <div class="qr-recipient-name" data-recipient-name>No recipient scanned yet</div>
+        <div class="small text-muted" data-recipient-detail></div>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline-info" data-scan-qr>
+        <i class="bi bi-camera"></i> Open live QR scanner
+      </button>
+    </div>
+    <input type="hidden" name="recipient_qr" data-recipient-qr>
+    <div class="row g-2 mt-2">
+      <div class="col-md-6">
+        <label class="form-label small">Pay from</label>
+        <select class="form-select form-select-sm" name="qr_source_type" data-qr-source>
+          <option value="balance">Bank balance ({{ "%.2f"|format(balance) }} BRAD)</option>
+          {% if cards.debit %}<option value="debit">Debit card</option>{% endif %}
+          {% if cards.prepaid %}<option value="prepaid">Prepaid card</option>{% endif %}
+          {% if cards.credit %}<option value="credit">Credit card</option>{% endif %}
+        </select>
+      </div>
+      <div class="col-md-6 d-none" data-qr-card-row>
+        <label class="form-label small">Your card</label>
+        <select class="form-select form-select-sm" data-qr-card-picker>
+          {% for type, label in [('debit', 'Debit'), ('prepaid', 'Prepaid'), ('credit', 'Credit')] %}
+          {% for card in cards[type] %}
+          <option value="{{ card.card_number }}" data-card-type="{{ type }}">{{ label }} ••••{{ card.card_number[-4:] }}</option>
+          {% endfor %}
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <input type="hidden" name="qr_card_number" data-qr-card-value>
+    <div class="mt-2 d-none" data-qr-pin-row>
+      <label class="form-label small">Card PIN</label>
+      <input type="password" inputmode="numeric" maxlength="4" class="form-control" name="qr_pin" autocomplete="off" placeholder="4-digit card PIN">
+    </div>
+  </div>
+</div>
+{% endmacro %}

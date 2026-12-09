@@ -800,7 +800,8 @@ class Product:
     @staticmethod
     def purchase(product_id: int, buyer_id: int, quantity: int,
                  payment_method: str = "balance", card_number: str = None,
-                 card_pin: str = None) -> tuple:
+                 card_pin: str = None, *, skip_payment: bool = False,
+                 skip_seller_credit: bool = False) -> tuple:
         """Atomically charge the buyer, credit the seller, reduce stock and record the order."""
         try:
             quantity = int(quantity)
@@ -833,18 +834,20 @@ class Product:
 
             from utils.ledger import LedgerError, charge_card, credit, debit
             try:
-                if payment_method == "balance":
-                    debit(data, buyer_id, total, description, payment_method="bank_account")
-                else:
-                    card_type = {"prepaid_card": "prepaid", "debit_card": "debit",
-                                 "credit_card": "credit"}.get(payment_method)
-                    if card_type is None:
-                        return False, 0.0, "Invalid payment method"
-                    charge_card(data, buyer_id, card_type, card_number, total,
-                                description, pin=card_pin)
-                credit(data, seller["id"], total,
-                       f'Sale: {product.get("name")} (x{quantity})',
-                       payment_method=payment_method)
+                if not skip_payment:
+                    if payment_method == "balance":
+                        debit(data, buyer_id, total, description, payment_method="bank_account")
+                    else:
+                        card_type = {"prepaid_card": "prepaid", "debit_card": "debit",
+                                     "credit_card": "credit"}.get(payment_method)
+                        if card_type is None:
+                            return False, 0.0, "Invalid payment method"
+                        charge_card(data, buyer_id, card_type, card_number, total,
+                                    description, pin=card_pin)
+                if not skip_seller_credit:
+                    credit(data, seller["id"], total,
+                           f'Sale: {product.get("name")} (x{quantity})',
+                           payment_method=payment_method)
             except LedgerError as exc:
                 return False, 0.0, str(exc)
             product["quantity"] = int(product.get("quantity", 0)) - quantity
@@ -1949,6 +1952,7 @@ class PrepaidCard:
         self.archived_at = archived_at
         self.pin_hash = pin_hash
         self.pin = str(pin) if pin else None
+        self.pin_print_enc = kwargs.get('pin_print_enc')
         self.expiry_date = expiry_date or self._calculate_expiry()
         self.card_token = kwargs.get('card_token')
 
@@ -1986,6 +1990,7 @@ class PrepaidCard:
             'is_active': True,
             'status': 'active',
             'pin_hash': generate_password_hash(plain_pin),
+            'pin_print_enc': db.fernet.encrypt(plain_pin.encode()).decode(),
             'expiry_date': (datetime.utcnow() + timedelta(days=365 * 3)).strftime("%m/%y"),
             'card_token': secrets.token_urlsafe(24),
         }
@@ -2106,8 +2111,10 @@ class PrepaidCard:
                 if len(pin) != 4 or not pin.isdigit():
                     return False
                 card['pin_hash'] = generate_password_hash(pin)
+                card['pin_print_enc'] = db.fernet.encrypt(pin.encode()).decode()
                 card.pop('pin', None)
                 self.pin_hash = card['pin_hash']
+                self.pin_print_enc = card['pin_print_enc']
                 self.pin = None
             return True
 
@@ -2156,6 +2163,7 @@ class CreditCard:
         self.archived_at = archived_at
         self.pin_hash = pin_hash
         self.pin = str(pin) if pin else None
+        self.pin_print_enc = kwargs.get('pin_print_enc')
         self.expiry_date = expiry_date or self._calculate_expiry()
         self.interest_rate = float(interest_rate or 0)
         self.minimum_payment = float(minimum_payment or 0)
@@ -2206,6 +2214,7 @@ class CreditCard:
             'is_active': True,
             'status': 'active',
             'pin_hash': generate_password_hash(plain_pin),
+            'pin_print_enc': db.fernet.encrypt(plain_pin.encode()).decode(),
             'expiry_date': (datetime.utcnow() + timedelta(days=365 * 5)).strftime("%m/%y"),
             'interest_rate': float(interest_rate or 0),
             'minimum_payment': 0.0,
@@ -2370,8 +2379,10 @@ class CreditCard:
                 if len(pin) != 4 or not pin.isdigit():
                     return False
                 card['pin_hash'] = generate_password_hash(pin)
+                card['pin_print_enc'] = db.fernet.encrypt(pin.encode()).decode()
                 card.pop('pin', None)
                 self.pin_hash = card['pin_hash']
+                self.pin_print_enc = card['pin_print_enc']
                 self.pin = None
             return True
 
@@ -2439,11 +2450,19 @@ class CardRequest:
                 raise ValueError("You already have a pending request for this card type")
             collection = {'debit': 'debit_cards', 'prepaid': 'prepaid_cards',
                           'credit': 'credit_cards'}[card_type]
-            existing = next((c for c in data.get(collection, [])
-                             if c.get('user_id') == user_id
-                             and (c.get('status') or ('active' if c.get('is_active', True) else 'inactive')) != 'archived'), None)
-            if existing:
-                raise ValueError("You already have a card of this type. Contact the bank to replace it.")
+            if card_type == 'prepaid':
+                limit = max(1, int(os.environ.get('MAX_PREPAID_CARDS_PER_USER', '10')))
+                owned = [c for c in data.get('prepaid_cards', [])
+                         if c.get('user_id') == user_id
+                         and (c.get('status') or ('active' if c.get('is_active', True) else 'inactive')) != 'archived']
+                if len(owned) >= limit:
+                    raise ValueError(f"You already have the maximum of {limit} prepaid cards.")
+            else:
+                existing = next((c for c in data.get(collection, [])
+                                 if c.get('user_id') == user_id
+                                 and (c.get('status') or ('active' if c.get('is_active', True) else 'inactive')) != 'archived'), None)
+                if existing:
+                    raise ValueError("You already have a card of this type. Contact the bank to replace it.")
             request_data = {
                 'user_id': user_id,
                 'card_type': card_type,
@@ -2500,11 +2519,19 @@ class CardRequest:
                           'credit': 'credit_cards'}.get(self.card_type)
             if collection is None:
                 return False
-            existing = next((c for c in data.get(collection, [])
-                             if c.get('user_id') == self.user_id
-                             and (c.get('status') or ('active' if c.get('is_active', True) else 'inactive')) != 'archived'), None)
-            if existing:
-                return False
+            if self.card_type == 'prepaid':
+                limit = max(1, int(os.environ.get('MAX_PREPAID_CARDS_PER_USER', '10')))
+                owned = [c for c in data.get('prepaid_cards', [])
+                         if c.get('user_id') == self.user_id
+                         and (c.get('status') or ('active' if c.get('is_active', True) else 'inactive')) != 'archived']
+                if len(owned) >= limit:
+                    return False
+            else:
+                existing = next((c for c in data.get(collection, [])
+                                 if c.get('user_id') == self.user_id
+                                 and (c.get('status') or ('active' if c.get('is_active', True) else 'inactive')) != 'archived'), None)
+                if existing:
+                    return False
 
             if self.card_type == 'prepaid':
                 initial = round(float(self.initial_balance or 0), 2)

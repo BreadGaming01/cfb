@@ -1,7 +1,13 @@
-"""Printable, high-contrast virtual bank card PDFs."""
+"""Printable, high-contrast virtual bank card PDFs.
+
+The PDF contains the card number, status, balances, expiry, and the card QR.
+The PIN is included only when the caller has completed the separate
+confirmation flow; it is decrypted from the encrypted print copy at render time.
+"""
 
 from __future__ import annotations
 
+import logging
 import os
 import tempfile
 
@@ -11,24 +17,56 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
+from utils.db import db
 from utils.qr_generator import card_qr_payload
 
+logger = logging.getLogger(__name__)
 
-def _mask(number: str) -> str:
-    number = str(number)
-    return "**** **** **** " + number[-4:]
+
+def _format_number(number: str) -> str:
+    number = "".join(ch for ch in str(number) if ch.isdigit())
+    return " ".join(number[i:i + 4] for i in range(0, len(number), 4)) or "N/A"
 
 
 def _safe(value, limit=40) -> str:
     return str(value or "N/A").upper()[:limit]
 
 
-def generate_card_pdf(card, card_type: str, destination: str) -> str:
-    """Draw a compact card in the top-left corner of an A4 page.
+def _money(value) -> str:
+    try:
+        return f"{float(value):,.2f} BRAD"
+    except (TypeError, ValueError):
+        return "N/A"
 
-    The design deliberately uses only black, white, and thick strokes so it
-    remains legible on a low-toner laser printer. PINs and CVVs are never drawn.
-    """
+
+def _status(card) -> str:
+    return _safe(getattr(card, "status", None) or ("active" if getattr(card, "is_active", False) else "inactive"), 16)
+
+
+def _pin(card, include_pin: bool) -> str | None:
+    if not include_pin:
+        return None
+    encrypted = getattr(card, "pin_print_enc", None)
+    if not encrypted:
+        return None
+    try:
+        return db.fernet.decrypt(str(encrypted).encode()).decode()
+    except Exception:
+        logger.exception("Could not decrypt the card PIN print copy")
+        return None
+
+
+def _balances(card, card_type: str) -> tuple[str, str]:
+    if card_type == "credit":
+        return ("AVAILABLE CREDIT", _money(getattr(card, "available_credit", 0)))
+    if card_type == "prepaid":
+        return ("BALANCE", _money(getattr(card, "balance", 0)))
+    return ("BANK BALANCE", _money(getattr(card, "balance", 0)))
+
+
+def generate_card_pdf(card, card_type: str, destination: str,
+                      include_pin: bool = False) -> str:
+    """Draw a complete card in the top-left corner of an A4 page."""
     page_w, page_h = A4
     card_w, card_h = 85.6 * mm, 54.0 * mm
     x, y = 12 * mm, page_h - 12 * mm - card_h
@@ -44,34 +82,66 @@ def generate_card_pdf(card, card_type: str, destination: str) -> str:
     c.setLineWidth(1.4)
     c.roundRect(x + 2 * mm, y + 2 * mm, card_w - 4 * mm, card_h - 4 * mm, 3 * mm, fill=0, stroke=1)
 
-    c.setFont("Helvetica-Bold", 12)
-    c.drawString(x + 6 * mm, y + card_h - 9 * mm, "CHADDI FUN BANK")
-    c.setFont("Helvetica-Bold", 6.2)
-    c.drawString(x + 6 * mm, y + card_h - 13 * mm, "REPUBLIC OF LANIA  |  VIRTUAL " + card_type.upper() + " CARD")
-
-    # Chip and contactless marks, all high contrast.
-    c.setLineWidth(1.2)
-    c.rect(x + 6 * mm, y + card_h - 23 * mm, 10 * mm, 7 * mm, fill=0, stroke=1)
-    c.line(x + 6 * mm, y + card_h - 19.5 * mm, x + 16 * mm, y + card_h - 19.5 * mm)
-    c.line(x + 11 * mm, y + card_h - 23 * mm, x + 11 * mm, y + card_h - 16 * mm)
-
-    c.setFont("Helvetica-Bold", 9.2)
-    c.drawString(x + 6 * mm, y + 22 * mm, _mask(card.card_number))
+    c.setFont("Helvetica-Bold", 11)
+    c.drawString(x + 5 * mm, y + card_h - 8 * mm, "CHADDI FUN BANK")
     c.setFont("Helvetica-Bold", 5.4)
-    c.drawString(x + 6 * mm, y + 18.5 * mm, "CARD NUMBER")
+    c.drawString(x + 5 * mm, y + card_h - 12 * mm,
+                 "REPUBLIC OF LANIA  |  VIRTUAL " + card_type.upper() + " CARD")
 
-    c.setFont("Helvetica-Bold", 7.2)
-    c.drawString(x + 6 * mm, y + 11 * mm, _safe(getattr(card, "card_holder_name", None) or "CARDHOLDER", 28))
-    c.setFont("Helvetica-Bold", 5.2)
-    c.drawString(x + 6 * mm, y + 7.7 * mm, "CARDHOLDER")
+    # Chip
+    c.setLineWidth(1.1)
+    c.rect(x + 5 * mm, y + card_h - 21 * mm, 9 * mm, 6 * mm, fill=0, stroke=1)
+    c.line(x + 5 * mm, y + card_h - 18 * mm, x + 14 * mm, y + card_h - 18 * mm)
+    c.line(x + 9.5 * mm, y + card_h - 21 * mm, x + 9.5 * mm, y + card_h - 15 * mm)
 
-    c.setFont("Helvetica-Bold", 7.2)
-    c.drawString(x + 48 * mm, y + 11 * mm, str(getattr(card, "expiry_date", "N/A")))
-    c.setFont("Helvetica-Bold", 5.2)
-    c.drawString(x + 48 * mm, y + 7.7 * mm, "EXPIRES")
+    # Status badge
+    c.setFont("Helvetica-Bold", 5.4)
+    c.drawRightString(x + 54 * mm, y + card_h - 9 * mm, "STATUS: " + _status(card))
 
-    c.setFont("Helvetica-Bold", 6.0)
-    c.drawString(x + 6 * mm, y + 3.2 * mm, f"CARD ID: CFB-{card_type[:3].upper()}-{int(card.id):06d}")
+    c.setFont("Helvetica-Bold", 9.6)
+    c.drawString(x + 5 * mm, y + 23 * mm, _format_number(getattr(card, "card_number", "")))
+    c.setFont("Helvetica-Bold", 4.8)
+    c.drawString(x + 5 * mm, y + 19.8 * mm, "CARD NUMBER")
+
+    c.setFont("Helvetica-Bold", 6.4)
+    c.drawString(x + 5 * mm, y + 13.4 * mm,
+                 _safe(getattr(card, "card_holder_name", None) or "CARDHOLDER", 26))
+    c.setFont("Helvetica-Bold", 4.6)
+    c.drawString(x + 5 * mm, y + 10.6 * mm, "CARDHOLDER")
+
+    c.setFont("Helvetica-Bold", 6.4)
+    c.drawString(x + 36 * mm, y + 13.4 * mm, str(getattr(card, "expiry_date", "N/A")))
+    c.setFont("Helvetica-Bold", 4.6)
+    c.drawString(x + 36 * mm, y + 10.6 * mm, "VALID THRU")
+
+    c.setFont("Helvetica-Bold", 6.4)
+    c.drawString(x + 52 * mm, y + 13.4 * mm, f"CFB-{card_type[:3].upper()}-{int(card.id):06d}")
+    c.setFont("Helvetica-Bold", 4.6)
+    c.drawString(x + 52 * mm, y + 10.6 * mm, "CARD ID")
+
+    label, value = _balances(card, card_type)
+    c.setFont("Helvetica-Bold", 6.4)
+    c.drawString(x + 5 * mm, y + 6.2 * mm, value)
+    c.setFont("Helvetica-Bold", 4.6)
+    c.drawString(x + 5 * mm, y + 3.4 * mm, label)
+
+    if card_type == "credit":
+        c.setFont("Helvetica-Bold", 5.0)
+        c.drawString(x + 36 * mm, y + 6.2 * mm, "LIMIT " + _money(getattr(card, "credit_limit", 0)))
+        c.drawString(x + 36 * mm, y + 3.4 * mm, "OWED " + _money(getattr(card, "outstanding_balance", 0)))
+    else:
+        c.setFont("Helvetica-Bold", 5.0)
+        c.drawString(x + 36 * mm, y + 6.2 * mm, "ACCOUNT " + str(getattr(card, "user_id", "N/A")))
+        c.drawString(x + 36 * mm, y + 3.4 * mm, "CARD " + _status(card))
+
+    pin = _pin(card, include_pin)
+    if include_pin:
+        c.setFont("Helvetica-Bold", 5.4)
+        c.drawString(x + 5 * mm, y + 1.1 * mm,
+                     "PIN: " + (pin or "NOT AVAILABLE (RESET PIN)"))
+    else:
+        c.setFont("Helvetica-Bold", 4.8)
+        c.drawString(x + 5 * mm, y + 1.1 * mm, "PIN NEVER PRINTED WITHOUT CONFIRMATION")
 
     token = getattr(card, "card_token", None)
     if token:
@@ -84,17 +154,17 @@ def generate_card_pdf(card, card_type: str, destination: str) -> str:
         os.close(fd)
         try:
             image.save(qr_path)
-            qr_size = 21 * mm
-            c.drawImage(ImageReader(qr_path), x + card_w - 25 * mm, y + 5 * mm,
+            qr_size = 19 * mm
+            c.drawImage(ImageReader(qr_path), x + card_w - 23 * mm, y + 3 * mm,
                         width=qr_size, height=qr_size, preserveAspectRatio=True, mask="auto")
         finally:
             try:
                 os.unlink(qr_path)
             except OSError:
                 pass
+        c.setFont("Helvetica-Bold", 4.2)
+        c.drawRightString(x + card_w - 3 * mm, y + 1.1 * mm, "SCAN TO PAY")
 
-    c.setFont("Helvetica-Bold", 5.2)
-    c.drawRightString(x + card_w - 3 * mm, y + 2 * mm, "SCAN TO PAY  |  PIN NEVER PRINTED")
     c.showPage()
     c.save()
     return destination

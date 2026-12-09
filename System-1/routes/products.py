@@ -4,9 +4,10 @@ from datetime import datetime
 from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify
 from flask_login import login_required, current_user
 from models import Product, Order, User, CartItem, PrepaidCard, CreditCard, DebitCard
-from utils.email_sender import send_transaction_email, send_product_order_email
+from utils.email_sender import send_product_order_email
 from utils.db import db
-from utils.ledger import LedgerError, charge_card, credit, debit
+from utils.ledger import LedgerError, credit
+from utils.payment_service import cards_for, issue_nonce, pay_from_form, require_nonce
 from utils.security import UploadError, save_upload
 
 products_bp = Blueprint('products', __name__)
@@ -112,9 +113,6 @@ def buy_product(product_id):
         flash('Error processing purchase', 'error')
         return redirect(url_for('products.products_list'))
 
-    # Calculate total price
-    total_price = product.price * quantity
-
     # Redirect to payment confirmation page
     return redirect(url_for('products.buy_confirmation', 
                           product_id=product_id, 
@@ -159,32 +157,28 @@ def buy_confirmation(product_id):
                              debit_cards=user_debit_cards,
                              prepaid_cards=user_prepaid_cards,
                              credit_cards=user_credit_cards,
+                             payment_cards=cards_for(current_user.id),
+                             payment_nonce=issue_nonce(),
                              user_balance=current_user.balance)
-    
-    # POST method - process payment
-    payment_method = request.form.get('payment_method')
-    card_number = (request.form.get('card_number') or '').strip()
-    card_pin = (request.form.get('card_pin') or '').strip()
 
-    if payment_method in ('prepaid_card', 'credit_card', 'debit_card'):
-        models = {'prepaid_card': PrepaidCard, 'credit_card': CreditCard, 'debit_card': DebitCard}
-        card = models[payment_method].get_by_card_number(card_number)
-        if not card or not card.is_active or card.user_id != current_user.id:
-            flash('Invalid card. Use a card that belongs to your account.', 'error')
-            return redirect(url_for('products.buy_confirmation', product_id=product_id, quantity=quantity))
-        if not card_pin or not card.verify_pin(card_pin):
-            flash('Invalid PIN', 'error')
-            return redirect(url_for('products.buy_confirmation', product_id=product_id, quantity=quantity))
-    elif payment_method != 'balance':
-        flash('Invalid payment method', 'error')
-        return redirect(url_for('products.buy_confirmation', product_id=product_id, quantity=quantity))
-
-    ok, total_cost, message = Product.purchase(
-        product_id=product_id, buyer_id=current_user.id, quantity=quantity,
-        payment_method=payment_method, card_number=card_number, card_pin=card_pin,
-    )
-    if not ok:
-        flash(message, 'error')
+    try:
+        require_nonce(request.form.get('payment_nonce'))
+        with db.atomic() as data:
+            payment = pay_from_form(
+                data, current_user.id, total_cost,
+                f"Purchase: {product.name} (x{quantity})", request.form,
+                idempotency_key=f"buy:{request.form.get('payment_nonce')}",
+                expected_user_id=product.seller_id,
+            )
+            ok, total_cost, message = Product.purchase(
+                product_id=product_id, buyer_id=current_user.id, quantity=quantity,
+                payment_method=payment['method'], skip_payment=True,
+                skip_seller_credit=payment['method'] == 'qr',
+            )
+            if not ok:
+                raise LedgerError(message)
+    except LedgerError as exc:
+        flash(str(exc), 'error')
         return redirect(url_for('products.buy_confirmation', product_id=product_id, quantity=quantity))
 
     seller = User.get_by_id(product.seller_id)
@@ -208,7 +202,7 @@ def buy_confirmation(product_id):
             seller_username=seller.username,
         )
 
-    flash(f'Purchase successful! Paid {total_cost:.2f} BRAD with {payment_method.replace("_", " ").title()}', 'success')
+    flash(f'Purchase successful! Paid {total_cost:.2f} BRAD with {payment["method"].replace("_", " ").title()}', 'success')
     return redirect(url_for('products.my_orders'))
 
 
@@ -429,7 +423,6 @@ def remove_from_cart(cart_item_id):
 def checkout():
     """Checkout cart items (products, tickets, and vouchers)"""
     from models import Ticket, UserTicket, Voucher, PrepaidCard, CreditCard
-    from utils.email_sender import send_ticket_email
     from datetime import datetime, timedelta
     
     cart_items = CartItem.get_user_cart(current_user.id)
@@ -472,13 +465,17 @@ def checkout():
                              debit_cards=[card for card in DebitCard.get_user_cards(current_user.id) if card.is_active],
                              prepaid_cards=user_prepaid_cards,
                              credit_cards=user_credit_cards,
+                             payment_cards=cards_for(current_user.id),
+                             payment_nonce=issue_nonce(),
                              user_balance=current_user.balance)
     
     # POST method - process payment
-    payment_method = request.form.get('payment_method')
-    card_number = request.form.get('card_number')
-    card_pin = (request.form.get('card_pin') or '').strip()
-    
+    try:
+        require_nonce(request.form.get('payment_nonce'))
+    except LedgerError as exc:
+        flash(str(exc), 'error')
+        return redirect(url_for('products.checkout'))
+
     if not cart_items:
         flash('Your cart is empty', 'error')
         return redirect(url_for('products.cart'))
@@ -554,16 +551,11 @@ def checkout():
                 raise _CheckoutError('Your cart changed while checking out. Please review it again.')
             description = (f'Cart checkout: {len(items_to_process)} items '
                            '(inc. 18% charges)')
-            if payment_method == 'balance':
-                debit(data, buyer['id'], total_due, description,
-                      payment_method='bank_account')
-            elif payment_method in ('debit_card', 'prepaid_card', 'credit_card'):
-                card_type = {'debit_card': 'debit', 'prepaid_card': 'prepaid',
-                             'credit_card': 'credit'}[payment_method]
-                charge_card(data, buyer['id'], card_type, card_number, total_due,
-                            description, pin=card_pin)
-            else:
-                raise _CheckoutError('Invalid payment method')
+            pay_from_form(
+                data, buyer['id'], total_due, description, request.form,
+                idempotency_key=f"checkout:{request.form.get('payment_nonce')}",
+                allow_qr=False,
+            )
 
             admins = [u for u in users if u.get('is_admin')]
             purchases = []

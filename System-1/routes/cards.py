@@ -488,6 +488,19 @@ def _owned_card(card_type: str, card_number: str):
     return card
 
 
+@cards_bp.route('/cards/<card_type>/<card_number>/pdf/unlock', methods=['POST'])
+@login_required
+def unlock_card_pdf_pin(card_type, card_number):
+    """Grant a one-time PIN-print confirmation for this card."""
+    card = _owned_card(card_type, card_number)
+    if not card:
+        flash('Card not found.', 'error')
+        return redirect(url_for('cards.my_cards'))
+    session['card_pin_print_ok'] = f'{card_type}:{card_number}'
+    audit('card_pdf_pin_unlocked', card_type=card_type, card_number=card_number)
+    return ('', 204)
+
+
 @cards_bp.route('/cards/<card_type>/<card_number>/pdf')
 @login_required
 def card_pdf(card_type, card_number):
@@ -496,11 +509,17 @@ def card_pdf(card_type, card_number):
     if not card:
         flash('Card not found.', 'error')
         return redirect(url_for('cards.my_cards'))
+    include_pin = request.args.get('include_pin') == '1'
+    if include_pin:
+        expected = f'{card_type}:{card_number}'
+        if session.pop('card_pin_print_ok', None) != expected:
+            flash('Confirm the PIN-print warning before downloading that copy.', 'error')
+            return redirect(url_for('cards.my_cards'))
     handle = tempfile.NamedTemporaryFile(prefix='cfb-card-', suffix='.pdf', delete=False)
     path = handle.name
     handle.close()
     try:
-        generate_card_pdf(card, card_type, path)
+        generate_card_pdf(card, card_type, path, include_pin=include_pin)
         if not os.path.exists(path) or os.path.getsize(path) < 100:
             raise ValueError('Generated card PDF is empty')
 
@@ -701,8 +720,11 @@ def admin_create_prepaid():
         if user.is_frozen:
             flash('Cannot issue a card to a frozen account.', 'error')
             return redirect(url_for('cards.admin_create_prepaid'))
-        if _existing_card(user_id, 'prepaid'):
-            flash('This user already has a prepaid card. Archive or replace it first.', 'error')
+        limit = max(1, int(os.environ.get('MAX_PREPAID_CARDS_PER_USER', '10')))
+        owned = [c for c in PrepaidCard.get_user_cards(user_id)
+                 if (c.status or ('active' if c.is_active else 'inactive')) != 'archived']
+        if len(owned) >= limit:
+            flash(f'This user already has the maximum of {limit} prepaid cards.', 'error')
             return redirect(url_for('cards.admin_cards'))
         if initial_balance > user.balance:
             flash('Initial balance cannot exceed the user bank account balance.', 'error')

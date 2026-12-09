@@ -41,6 +41,7 @@ class DebitCard:
             self.status = "inactive"
         self.is_active = self.status == "active"
         self.pin_hash = pin_hash
+        self.pin_print_enc = kwargs.get('pin_print_enc')
         self.expiry_date = expiry_date or (datetime.utcnow() + timedelta(days=365 * 4)).strftime("%m/%y")
         self.archived_at = archived_at
         self.card_token = card_token
@@ -78,6 +79,7 @@ class DebitCard:
             "is_active": True,
             "status": "active",
             "pin_hash": generate_password_hash(pin),
+            "pin_print_enc": db.fernet.encrypt(pin.encode()).decode(),
             "expiry_date": (datetime.utcnow() + timedelta(days=365 * 4)).strftime("%m/%y"),
             "card_token": secrets.token_urlsafe(24),
             "daily_limit": round(float(daily_limit or 0), 2),
@@ -132,7 +134,9 @@ class DebitCard:
                 if len(str(pin)) != 4 or not str(pin).isdigit():
                     return False
                 card["pin_hash"] = generate_password_hash(str(pin))
+                card["pin_print_enc"] = db.fernet.encrypt(str(pin).encode()).decode()
                 self.pin_hash = card["pin_hash"]
+                self.pin_print_enc = card["pin_print_enc"]
             if daily_limit is not None:
                 if not math.isfinite(float(daily_limit)) or float(daily_limit) < 0:
                     return False
@@ -872,7 +876,10 @@ class MovieBooking:
                  payment_method: str = "balance", payment_reference: str = None,
                  status: str = "confirmed", created_at: str = None,
                  qr_token: str = None, cancelled_at: str = None,
-                 payment_source_id: str = None, checked_in_at: str = None, **kwargs):
+                 payment_source_id: str = None, checked_in_at: str = None,
+                 payment_source_type: str = None, payment_target_kind: str = None,
+                 payment_target_user_id: int = None, payment_target_card_type: str = None,
+                 payment_target_card_number: str = None, **kwargs):
         self.id = id
         self.booking_code = booking_code
         self.user_id = user_id
@@ -888,6 +895,11 @@ class MovieBooking:
         self.qr_token = qr_token
         self.cancelled_at = cancelled_at
         self.payment_source_id = payment_source_id
+        self.payment_source_type = payment_source_type
+        self.payment_target_kind = payment_target_kind
+        self.payment_target_user_id = payment_target_user_id
+        self.payment_target_card_type = payment_target_card_type
+        self.payment_target_card_number = payment_target_card_number
         self.checked_in_at = checked_in_at
 
     @staticmethod
