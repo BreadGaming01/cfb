@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
+import secrets
 import tempfile
 from datetime import datetime
 
 import pytz
 
-from flask import (Blueprint, after_this_request, flash, jsonify, redirect,
-                   render_template, request, send_file, url_for)
+from flask import (Blueprint, abort, after_this_request, flash, jsonify, redirect,
+                   render_template, request, send_file, session, url_for)
 from flask_login import current_user, login_required
 
 from models import User, _append_transaction
@@ -29,6 +31,8 @@ def _parse_amount(raw, label="amount"):
         amount = float(raw)
     except (TypeError, ValueError):
         raise ValueError(f"Please enter a valid {label}")
+    if not math.isfinite(amount):
+        raise ValueError(f"Please enter a valid {label}")
     if amount <= 0:
         raise ValueError(f"{label.title()} must be greater than 0")
     if amount > 1_000_000_000:
@@ -36,31 +40,85 @@ def _parse_amount(raw, label="amount"):
     return round(amount, 2)
 
 
+def _parse_payment_qr(qr_data: str):
+    """Parse CFB-PAY QR data. The amount in a QR code is only a hint, never trusted."""
+    qr_data = (qr_data or "").strip()
+    if not qr_data.startswith("CFB-PAY:"):
+        raise ValueError("Invalid QR code format")
+    parts = qr_data.split(":", 3)
+    if len(parts) < 2:
+        raise ValueError("Invalid QR code data format")
+    try:
+        recipient_id = int(parts[1])
+    except (TypeError, ValueError):
+        raise ValueError("Invalid recipient ID in QR code")
+    suggested_amount = 0.0
+    if len(parts) >= 3:
+        try:
+            parsed_amount = float(parts[2])
+            if math.isfinite(parsed_amount):
+                suggested_amount = max(0.0, round(parsed_amount, 2))
+        except (TypeError, ValueError):
+            suggested_amount = 0.0
+    description = parts[3].strip() if len(parts) >= 4 else ""
+    return recipient_id, suggested_amount, description
+
+
+def _mask_account(account_number: str) -> str:
+    account_number = str(account_number or "")
+    return f"****{account_number[-4:]}" if len(account_number) > 4 else account_number
+
+
+def _require_transfer_nonce() -> str:
+    """Return the one-time form nonce, rejecting missing or mismatched values."""
+    expected = session.get("transfer_nonce")
+    provided = (request.form.get("transfer_nonce") or request.form.get("qr_nonce") or "").strip()
+    if not expected or not provided or not secrets.compare_digest(expected, provided):
+        raise ValueError("This transfer form expired. Refresh the page and try again.")
+    return provided
+
+
 def _transfer(sender_id: int, recipient_id: int, amount: float,
-              sender_description: str, recipient_description: str) -> tuple[bool, str]:
-    """Atomically move money between two users."""
+              sender_description: str, recipient_description: str,
+              nonce: str | None = None) -> tuple[bool, str, int | None]:
+    """Atomically move money between two users exactly once per form nonce."""
+    if not math.isfinite(amount) or amount <= 0:
+        return False, "Invalid transfer amount", None
     with db.atomic() as data:
         users = data.get("users", [])
         sender = next((u for u in users if u.get("id") == sender_id), None)
         recipient = next((u for u in users if u.get("id") == recipient_id), None)
         if sender is None or recipient is None:
-            return False, "Account not found"
+            return False, "Account not found", None
         if sender.get("is_frozen"):
-            return False, "Your account is frozen"
+            return False, "Your account is frozen", None
         if recipient.get("is_frozen"):
-            return False, "Recipient account is frozen"
+            return False, "Recipient account is frozen", None
         if sender_id == recipient_id:
-            return False, "Cannot transfer to your own account"
+            return False, "Cannot transfer to your own account", None
+        if nonce:
+            used_nonces = data.setdefault("transfer_nonces", [])
+            if nonce in used_nonces:
+                return False, "This transfer was already processed", None
         sender_balance = float(sender.get("balance", 0))
+        recipient_balance = float(recipient.get("balance", 0))
+        if not math.isfinite(sender_balance) or not math.isfinite(recipient_balance):
+            return False, "Account balance is invalid. Contact bank staff.", None
         if sender_balance < amount:
-            return False, "Insufficient balance for transfer"
+            return False, "Insufficient balance for transfer", None
 
         sender["balance"] = round(sender_balance - amount, 2)
-        recipient["balance"] = round(float(recipient.get("balance", 0)) + amount, 2)
-        _append_transaction(data, sender_id, "debit", amount, sender["balance"], sender_description)
-        _append_transaction(data, recipient_id, "credit", amount, recipient["balance"], recipient_description)
+        recipient["balance"] = round(recipient_balance + amount, 2)
+        transaction_id = _append_transaction(data, sender_id, "debit", amount,
+                                             sender["balance"], sender_description)
+        _append_transaction(data, recipient_id, "credit", amount,
+                            recipient["balance"], recipient_description)
+        if nonce:
+            used_nonces = data.setdefault("transfer_nonces", [])
+            used_nonces.append(nonce)
+            del used_nonces[:-500]
         current_user.balance = sender["balance"]
-    return True, "Transfer successful"
+    return True, "Transfer successful", transaction_id
 
 
 @banking_bp.route("/deposit", methods=["GET", "POST"])
@@ -110,7 +168,10 @@ def transfer():
         recipient_id=current_user.id,
         description=f"Payment to {current_user.username}",
     )
-    return render_template("banking/transfer.html", qr_code=qr_code)
+    transfer_nonce = secrets.token_urlsafe(24)
+    session["transfer_nonce"] = transfer_nonce
+    return render_template("banking/transfer.html", qr_code=qr_code,
+                           qr_nonce=transfer_nonce, transfer_nonce=transfer_nonce)
 
 
 @banking_bp.route("/transfer_by_account", methods=["POST"])
@@ -118,6 +179,7 @@ def transfer():
 @rate_limit("bank_transfer", limit=20, window_seconds=60)
 def transfer_by_account():
     try:
+        nonce = _require_transfer_nonce()
         amount = _parse_amount(request.form.get("amount"))
         recipient_account = (request.form.get("recipient_account") or "").strip()
         if not recipient_account:
@@ -127,12 +189,14 @@ def transfer_by_account():
             flash("Recipient account not found", "error")
             return redirect(url_for("banking.transfer"))
         recipient = User(**recipient_data)
-        ok, message = _transfer(
+        ok, message, transaction_id = _transfer(
             current_user.id, recipient.id, amount,
             f"Transfer of {amount:.2f} BRAD to account {recipient_account} ({recipient.username})",
             f"Received {amount:.2f} BRAD from account {current_user.account_number} ({current_user.username})",
+            nonce=nonce,
         )
         if ok:
+            session.pop("transfer_nonce", None)
             audit("transfer", amount=amount, recipient=recipient.id, method="account")
             flash(f"Successfully transferred {amount:.2f} BRAD to account {recipient_account}", "success")
             return redirect(url_for("dashboard") + f"?transfer_success=true&amount={amount}&recipient={recipient.username}")
@@ -147,6 +211,7 @@ def transfer_by_account():
 @rate_limit("bank_transfer", limit=20, window_seconds=60)
 def transfer_by_username():
     try:
+        nonce = _require_transfer_nonce()
         amount = _parse_amount(request.form.get("amount"))
         recipient_username = (request.form.get("recipient_username") or "").strip()
         if not recipient_username:
@@ -155,12 +220,14 @@ def transfer_by_username():
         if not recipient:
             flash("Recipient username not found", "error")
             return redirect(url_for("banking.transfer"))
-        ok, message = _transfer(
+        ok, message, transaction_id = _transfer(
             current_user.id, recipient.id, amount,
             f"Transfer to {recipient.username}",
             f"Transfer from {current_user.username}",
+            nonce=nonce,
         )
         if ok:
+            session.pop("transfer_nonce", None)
             audit("transfer", amount=amount, recipient=recipient.id, method="username")
             flash(f"Successfully transferred {amount:.2f} BRAD to {recipient.username}", "success")
             return redirect(url_for("dashboard") + f"?transfer_success=true&amount={amount}&recipient={recipient.username}")
@@ -170,39 +237,75 @@ def transfer_by_username():
     return redirect(url_for("banking.transfer"))
 
 
+@banking_bp.route("/qr/resolve", methods=["POST"])
+@login_required
+def resolve_qr():
+    """Resolve a scanned QR code to a verified recipient without moving money."""
+    qr_data = (request.form.get("qr_data") or "").strip()
+    try:
+        recipient_id, suggested_amount, description = _parse_payment_qr(qr_data)
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    recipient = User.get_by_id(recipient_id)
+    if not recipient:
+        return jsonify({"success": False, "error": "Recipient account not found"}), 404
+    if recipient.is_frozen:
+        return jsonify({"success": False, "error": "Recipient account is frozen"}), 400
+    if recipient.id == current_user.id:
+        return jsonify({"success": False, "error": "You cannot pay your own QR code"}), 400
+    return jsonify({
+        "success": True,
+        "recipient": {
+            "id": recipient.id,
+            "username": recipient.username,
+            "display_name": recipient.username,
+            "account_number": _mask_account(recipient.account_number),
+        },
+        "suggested_amount": suggested_amount,
+        "description": description,
+    })
+
+
 @banking_bp.route("/transfer_by_qr", methods=["POST"])
 @login_required
 @rate_limit("bank_transfer", limit=20, window_seconds=60)
 def transfer_by_qr():
     try:
         qr_data = (request.form.get("qr_data") or "").strip()
+        nonce = _require_transfer_nonce()
         amount = _parse_amount(request.form.get("amount"))
-        if not qr_data.startswith("CFB-PAY:"):
-            raise ValueError("Invalid QR code format")
-        parts = qr_data.split(":")
-        if len(parts) < 2:
-            raise ValueError("Invalid QR code data format")
-        try:
-            recipient_id = int(parts[1])
-        except ValueError:
-            raise ValueError("Invalid recipient ID in QR code")
+        recipient_id, _, _ = _parse_payment_qr(qr_data)
         recipient = User.get_by_id(recipient_id)
         if not recipient:
             flash("Recipient not found", "error")
             return redirect(url_for("banking.transfer"))
-        ok, message = _transfer(
+        ok, message, transaction_id = _transfer(
             current_user.id, recipient.id, amount,
             f"Transfer to {recipient.username}",
             f"Transfer from {current_user.username}",
+            nonce=nonce,
         )
         if ok:
-            audit("transfer", amount=amount, recipient=recipient.id, method="qr")
+            session.pop("transfer_nonce", None)
+            audit("transfer", amount=amount, recipient=recipient.id, method="qr",
+                  transaction_id=transaction_id)
             flash(f"Successfully transferred {amount:.2f} BRAD to {recipient.username}", "success")
-            return redirect(url_for("dashboard") + f"?transfer_success=true&amount={amount}&recipient={recipient.username}")
+            if transaction_id:
+                return redirect(url_for("banking.transfer_receipt", transaction_id=transaction_id))
+            return redirect(url_for("dashboard"))
         flash(message, "error")
     except ValueError as exc:
         flash(str(exc), "error")
     return redirect(url_for("banking.transfer"))
+
+
+@banking_bp.route("/receipt/<int:transaction_id>")
+@login_required
+def transfer_receipt(transaction_id):
+    transaction = db.find_one("transactions", {"id": transaction_id})
+    if not transaction or transaction.get("user_id") != current_user.id:
+        abort(404)
+    return render_template("banking/receipt.html", transaction=transaction)
 
 
 @banking_bp.route("/passbook")

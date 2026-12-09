@@ -59,6 +59,11 @@ def login(client, email, password="UserPass123"):
     return client.post("/auth/login", data={"email": email, "password": password})
 
 
+def transfer_nonce(client):
+    page = client.get("/banking/transfer")
+    return page.data.decode().split('name="transfer_nonce" value="', 1)[1].split('"', 1)[0]
+
+
 @pytest.fixture
 def admin_client(client):
     login(client, "admin@bank.com", "TestAdminPass123")

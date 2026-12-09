@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from datetime import datetime
 from io import BytesIO
@@ -53,9 +54,12 @@ CONTENT_WIDTH = PAGE_WIDTH - (2 * MARGIN_X)
 
 def _money(value) -> str:
     try:
-        return f"{float(value):,.2f}"
+        number = float(value)
     except (TypeError, ValueError):
         return "0.00"
+    if not math.isfinite(number):
+        return "0.00"
+    return f"{number:,.2f}"
 
 
 def _safe(value) -> str:

@@ -120,10 +120,10 @@ def create_app(config: dict | None = None) -> Flask:
         SESSION_COOKIE_SAMESITE=os.environ.get("SESSION_COOKIE_SAMESITE", "Lax"),
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "0") == "1",
         SESSION_REFRESH_EACH_REQUEST=True,
-        PERMANENT_SESSION_LIFETIME=timedelta(days=3650),
+        PERMANENT_SESSION_LIFETIME=timedelta(days=30),
         REMEMBER_COOKIE_NAME=os.environ.get("REMEMBER_COOKIE_NAME", "cfb_remember"),
         REMEMBER_COOKIE_DOMAIN=os.environ.get("SESSION_COOKIE_DOMAIN") or None,
-        REMEMBER_COOKIE_DURATION=timedelta(days=3650),
+        REMEMBER_COOKIE_DURATION=timedelta(days=30),
         REMEMBER_COOKIE_HTTPONLY=True,
         REMEMBER_COOKIE_SAMESITE=os.environ.get("SESSION_COOKIE_SAMESITE", "Lax"),
         REMEMBER_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "0") == "1",
@@ -134,7 +134,10 @@ def create_app(config: dict | None = None) -> Flask:
     if config:
         app.config.update(config)
 
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+    # Only trust forwarding headers when the app is actually behind a proxy.
+    # Trusting them on a direct LAN bind lets clients spoof their IP and host.
+    if os.environ.get("TRUST_PROXY", "0") == "1":
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
     app.config["GET_BASE_URL"] = get_base_url
 
     login_manager = LoginManager()
@@ -158,7 +161,7 @@ def create_app(config: dict | None = None) -> Flask:
     # Blueprints
     from routes.admin import admin_bp
     from routes.auth import auth_bp
-    from routes.banking import banking_bp
+    from routes.banking import banking_bp, resolve_qr
     from routes.cards import cards_bp
     from routes.chat import chat_bp
     from routes.courses import courses_bp
@@ -197,6 +200,10 @@ def create_app(config: dict | None = None) -> Flask:
     app.register_blueprint(courses_bp)
     app.register_blueprint(payment_api_bp)
     app.register_blueprint(email_test_bp)
+
+    # Public QR resolver endpoint used by the transfer page camera scanner.
+    app.add_url_rule("/api/qr/resolve", endpoint="resolve_qr",
+                     view_func=resolve_qr, methods=["POST"])
 
     init_csrf(app)
 

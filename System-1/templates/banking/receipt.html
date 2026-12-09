@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Transfer Receipt{% endblock %}
+{% block content %}
+<div class="container py-4" style="max-width: 720px;">
+    <div class="card bg-dark border-success">
+        <div class="card-body p-4">
+            <div class="text-center mb-4">
+                <i class="bi bi-check-circle-fill text-success" style="font-size: 3rem;"></i>
+                <h2 class="mt-2">Payment Successful</h2>
+                <p class="text-muted mb-0">Chaddi Fun Bank transfer receipt</p>
+            </div>
+            <div class="text-center mb-4">
+                <div class="text-muted small">Amount</div>
+                <div class="display-5 fw-bold text-success">{{ "%.2f"|format(transaction.amount) }} BRAD</div>
+            </div>
+            <table class="table table-dark table-borderless">
+                <tbody>
+                    <tr><th>Reference</th><td class="text-end"><code>CFB-TXN-{{ transaction.id }}</code></td></tr>
+                    <tr><th>Type</th><td class="text-end">{{ transaction.type.title() }}</td></tr>
+                    <tr><th>Details</th><td class="text-end">{{ transaction.description }}</td></tr>
+                    <tr><th>Date</th><td class="text-end">{{ transaction.timestamp }}</td></tr>
+                    <tr><th>Balance after</th><td class="text-end">{{ "%.2f"|format(transaction.balance) }} BRAD</td></tr>
+                    <tr><th>Status</th><td class="text-end"><span class="badge bg-success">Completed</span></td></tr>
+                </tbody>
+            </table>
+            <div class="d-flex flex-wrap gap-2 justify-content-center mt-4">
+                <a href="{{ url_for('banking.transfer') }}" class="btn btn-primary"><i class="bi bi-arrow-left"></i> Back to Transfer</a>
+                <a href="{{ url_for('banking.passbook') }}" class="btn btn-outline-info"><i class="bi bi-journal-text"></i> View Passbook</a>
+                <button type="button" class="btn btn-outline-light" onclick="window.print()"><i class="bi bi-printer"></i> Print Receipt</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

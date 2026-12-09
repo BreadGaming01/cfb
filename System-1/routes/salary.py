@@ -1,19 +1,12 @@
+import logging
+import math
+
 from flask import Blueprint, render_template, request, flash, redirect, url_for, jsonify
 from flask_login import login_required, current_user
 from models import User
-import logging
+from utils.security import admin_required
 
 salary_bp = Blueprint('salary', __name__)
-
-def admin_required(f):
-    """Decorator to require admin access"""
-    def decorated_function(*args, **kwargs):
-        if not current_user.is_authenticated or not current_user.is_admin:
-            flash('Admin access required', 'error')
-            return redirect(url_for('auth.login'))
-        return f(*args, **kwargs)
-    decorated_function.__name__ = f.__name__
-    return decorated_function
 
 @salary_bp.route('/admin/salary')
 @login_required
@@ -64,11 +57,11 @@ def enable_salary(user_id):
             return redirect(url_for('salary.admin_salary_dashboard'))
         
         if salary_amount > 1000000:  # 10 lakh limit
-            flash('Salary amount cannot exceed ₹10,00,000', 'error')
+            flash('Salary amount cannot exceed 1,000,000 BRAD', 'error')
             return redirect(url_for('salary.admin_salary_dashboard'))
         
         if user.enable_auto_salary(salary_amount, current_user.id):
-            flash(f'Auto-salary enabled for {user.username}: ₹{salary_amount:,.0f} every 12 hours', 'success')
+            flash(f'Auto-salary enabled for {user.username}: {salary_amount:,.0f} BRAD every 12 hours', 'success')
         else:
             flash('Failed to enable auto-salary', 'error')
             

@@ -11,6 +11,7 @@ Environment variables:
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import socket
@@ -43,16 +44,53 @@ def _lan_addresses() -> list[str]:
     )
 
 
+REQUIRED_MODULES = {
+    "flask": "Flask",
+    "flask_login": "Flask-Login",
+    "cryptography": "cryptography",
+    "reportlab": "reportlab",
+    "PIL": "Pillow",
+    "pytz": "pytz",
+    "qrcode": "qrcode",
+    "waitress": "waitress",
+}
+
+
+def _check_dependencies() -> list[str]:
+    missing = []
+    for module, package in REQUIRED_MODULES.items():
+        if importlib.util.find_spec(module) is None:
+            missing.append(package)
+    return missing
+
+
 def main() -> int:
     if sys.version_info < (3, 9):
         print("Python 3.9 or newer is required.", file=sys.stderr)
         return 1
 
-    host = os.environ.get("HOST", "0.0.0.0")
+    missing = _check_dependencies()
+    if missing:
+        print(
+            "Missing required dependencies: " + ", ".join(missing) +
+            "\nInstall them with: python -m pip install -r requirements.txt",
+            file=sys.stderr,
+        )
+        return 1
+
+    host = os.environ.get("HOST", "0.0.0.0").strip() or "0.0.0.0"
     try:
         port = int(os.environ.get("PORT", "5000"))
     except ValueError:
         print("PORT must be an integer", file=sys.stderr)
+        return 1
+    if not 1 <= port <= 65535:
+        print("PORT must be between 1 and 65535", file=sys.stderr)
+        return 1
+    try:
+        web_threads = max(1, int(os.environ.get("WEB_THREADS", "8")))
+    except ValueError:
+        print("WEB_THREADS must be an integer", file=sys.stderr)
         return 1
 
     try:
@@ -93,7 +131,7 @@ def main() -> int:
         if not use_dev_server:
             try:
                 from waitress import serve
-                serve(app, host=host, port=port, threads=int(os.environ.get("WEB_THREADS", "8")))
+                serve(app, host=host, port=port, threads=web_threads)
                 return 0
             except ImportError:
                 logger.warning("waitress is not installed; falling back to Flask's server")

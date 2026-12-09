@@ -4,29 +4,18 @@ Chaddi Fun Bank, a Flask banking simulator for the Republic of Lania (currency: 
 
 ## Run
 
+From the repository root:
+
 ```bash
 pip install -r System-1/requirements.txt
+python run.py
 ```
 
-### With virtual environment (recommended)
+`run.py` is a one-command launcher for the application in `System-1/`. It binds
+to `0.0.0.0:5000` and prints the local and LAN URLs. You can also start the app
+directly from its directory with `python System-1/run.py`.
 
-```bash
-cd /workspace
-python3 -m venv venv
-. venv/bin/activate
-pip install -r System-1/requirements.txt
-python3 System-1/run.py
-```
-
-### Without virtual environment
-
-```bash
-cd /workspace/System-1
-python3 run.py
-```
-
-The app binds to `0.0.0.0:5000` by default and prints the local and LAN URLs at
-startup. Set `HOST` or `PORT` to override them.
+Set `HOST` or `PORT` to override the bind address or port.
 
 ### First administrator login
 

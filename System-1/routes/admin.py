@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import os
 import re
 from datetime import datetime
 
@@ -20,6 +22,7 @@ logger = logging.getLogger(__name__)
 admin_bp = Blueprint("admin", __name__)
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_ .-]{3,40}$")
 GAME_TYPES = {"business_empire", "bank_tycoon"}
 
 
@@ -32,7 +35,11 @@ def get_recent_notifications():
             notifications.append({
                 "type": "card_request",
                 "title": f"New Card Request - {user.username if user else 'Unknown'}",
-                "message": f"{card_req.card_type.title()} card request ({card_req.initial_balance:.2f} BRAD)",
+                "message": (
+                    f"{card_req.card_type.title()} card request "
+                    f"({'initial' if card_req.card_type == 'prepaid' else 'limit'} "
+                    f"{(card_req.initial_balance if card_req.card_type == 'prepaid' else card_req.credit_limit):.2f} BRAD)"
+                ),
                 "time": card_req.created_at,
                 "priority": "high",
                 "icon": "bi-credit-card",
@@ -83,11 +90,40 @@ def admin_dashboard():
     ai_status = {
         "available": openai_available,
         "key_set": bool(__import__("os").environ.get("OPENAI_API_KEY")),
+        "key_value": "Configured" if openai_available else "Not configured",
+    }
+    card_requests = CardRequest.get_all()
+    payments = db.find_all("payment_requests")
+    audit_entries = db.find_all("audit_log")
+    audit_entries.sort(key=lambda item: item.get("timestamp", ""), reverse=True)
+    stats = {
+        "users": len(users),
+        "prepaid_cards": db.count("prepaid_cards"),
+        "credit_cards": db.count("credit_cards"),
+        "pending_cards": sum(1 for r in card_requests if r.status == "pending"),
+        "approved_cards": sum(1 for r in card_requests if r.status == "approved"),
+        "rejected_cards": sum(1 for r in card_requests if r.status == "rejected"),
+        "payments": len(payments),
+        "paid_payments": sum(1 for p in payments if p.get("status") == "paid"),
+        "pending_payments": sum(1 for p in payments if p.get("status") == "pending"),
+        "failed_payments": sum(1 for p in payments if p.get("status") == "failed"),
+        "game_saves": db.count("game_saves"),
+        "api_tokens": db.count("api_tokens"),
+        "audit_events": len(audit_entries),
+    }
+    api_status = {
+        "internal_payments": True,
+        "external_provider": __import__("os").environ.get("PAYMENT_PROVIDER", "internal"),
+        "openai": bool(__import__("os").environ.get("OPENAI_API_KEY")),
+        "database_encrypted": True,
     }
     return render_template(
         "admin/dashboard.html",
         users=users,
         ai_status=ai_status,
+        stats=stats,
+        api_status=api_status,
+        recent_audit=audit_entries[:8],
         recent_notifications=get_recent_notifications(),
     )
 
@@ -109,6 +145,39 @@ def audit_log():
     entries = db.find_all("audit_log")
     entries.sort(key=lambda item: item.get("timestamp", ""), reverse=True)
     return render_template("admin/audit_log.html", entries=entries[:200])
+
+
+@admin_bp.route("/admin/diagnostics")
+@login_required
+@admin_required
+def diagnostics():
+    """Operational diagnostics without exposing secrets."""
+    entries = db.find_all("audit_log")
+    entries.sort(key=lambda item: item.get("timestamp", ""), reverse=True)
+    errors = [e for e in entries if any(
+        word in str(e.get("action", "")).lower()
+        for word in ("error", "failed", "rejected", "suspended")
+    )][:25]
+    backups = []
+    try:
+        backups = sorted(os.listdir(db.backup_dir), reverse=True)[:10]
+    except OSError:
+        logger.exception("Could not list database backups")
+    status = {
+        "db_path": db.db_path,
+        "key_exists": os.path.exists(db.key_file),
+        "backup_count": len(backups),
+        "users": db.count("users"),
+        "transactions": db.count("transactions"),
+        "cards": db.count("prepaid_cards") + db.count("credit_cards"),
+        "payments": db.count("payment_requests"),
+        "background_tasks": os.environ.get("START_BACKGROUND_TASKS", "1"),
+        "payment_provider": os.environ.get("PAYMENT_PROVIDER", "internal"),
+        "openai": openai_available,
+        "debug": os.environ.get("FLASK_DEBUG", "0"),
+    }
+    return render_template("admin/diagnostics.html", status=status,
+                           backups=backups, errors=errors)
 
 
 @admin_bp.route("/admin/delete_user/<int:user_id>", methods=["POST"])
@@ -142,6 +211,8 @@ def delete_user(user_id):
     }
     with db.atomic() as data:
         data["users"] = [u for u in data.get("users", []) if u.get("id") != user_id]
+        owned_companies = {c.get("id") for c in data.get("companies", [])
+                           if c.get("owner_id") == user_id}
         for collection, field in user_collections.items():
             if collection in data:
                 data[collection] = [item for item in data[collection] if item.get(field) != user_id]
@@ -150,6 +221,13 @@ def delete_user(user_id):
             data["chat_messages"] = [m for m in data["chat_messages"] if m.get("receiver_id") != user_id]
         if "orders" in data:
             data["orders"] = [o for o in data["orders"] if o.get("seller_id") != user_id]
+        if owned_companies:
+            data["companies"] = [c for c in data.get("companies", [])
+                                 if c.get("id") not in owned_companies]
+            data["share_holdings"] = [h for h in data.get("share_holdings", [])
+                                      if h.get("company_id") not in owned_companies]
+            data["sell_orders"] = [o for o in data.get("sell_orders", [])
+                                   if o.get("company_id") not in owned_companies]
 
     audit("user_deleted", target=user_id, username=user.username)
     flash(f'User "{user.username}" and their data were deleted.', "success")
@@ -240,15 +318,29 @@ def update_user(user_id):
     if user_id == current_user.id and is_frozen:
         flash("You cannot freeze your own account.", "error")
         return redirect(url_for("admin.edit_user", user_id=user_id))
+    if username and not USERNAME_RE.match(username):
+        flash("Username must be 3-40 characters and use only letters, numbers, spaces, dots, hyphens or underscores.", "error")
+        return redirect(url_for("admin.edit_user", user_id=user_id))
     if email and not EMAIL_RE.match(email):
         flash("Invalid email address.", "error")
         return redirect(url_for("admin.edit_user", user_id=user_id))
-    if User.get_by_email(email) and User.get_by_email(email).id != user_id:
+    if email and User.get_by_email(email) and User.get_by_email(email).id != user_id:
         flash("Email is already used by another account.", "error")
         return redirect(url_for("admin.edit_user", user_id=user_id))
-    if User.get_by_username(username) and User.get_by_username(username).id != user_id:
+    if username and User.get_by_username(username) and User.get_by_username(username).id != user_id:
         flash("Username is already used by another account.", "error")
         return redirect(url_for("admin.edit_user", user_id=user_id))
+
+    target_balance = None
+    if balance_raw not in (None, ""):
+        try:
+            target_balance = float(balance_raw)
+        except ValueError:
+            flash("Invalid balance amount.", "error")
+            return redirect(url_for("admin.edit_user", user_id=user_id))
+        if not math.isfinite(target_balance) or target_balance < 0:
+            flash("Balance must be a valid non-negative number.", "error")
+            return redirect(url_for("admin.edit_user", user_id=user_id))
 
     db.update_one("users", {"id": user_id}, {
         "username": username or user.username,
@@ -258,15 +350,7 @@ def update_user(user_id):
         "is_frozen": is_frozen,
     })
 
-    if balance_raw not in (None, ""):
-        try:
-            target_balance = float(balance_raw)
-        except ValueError:
-            flash("Invalid balance amount.", "error")
-            return redirect(url_for("admin.edit_user", user_id=user_id))
-        if target_balance < 0:
-            flash("Balance cannot be negative.", "error")
-            return redirect(url_for("admin.edit_user", user_id=user_id))
+    if target_balance is not None:
         fresh = User.get_by_id(user_id)
         delta = round(target_balance - fresh.balance, 2)
         if delta != 0 and not fresh.update_balance(delta, "Administrator balance adjustment"):
@@ -507,7 +591,7 @@ def hidden_money():
             return redirect(url_for("admin.hidden_money"))
         reason = (request.form.get("reason") or "Administrative injection").strip()[:200]
 
-        if amount <= 0 or amount > 10_000_000:
+        if not math.isfinite(amount) or amount <= 0 or amount > 10_000_000:
             flash("Amount must be between 0 and 10,000,000 BRAD.", "error")
             return redirect(url_for("admin.hidden_money"))
 
@@ -521,10 +605,14 @@ def hidden_money():
             if user is None or user.get("is_frozen"):
                 flash("Could not credit the account (it may be frozen).", "error")
                 return redirect(url_for("admin.hidden_money"))
-            user["balance"] = round(float(user.get("balance", 0)) + amount, 2)
+            current_balance = float(user.get("balance", 0))
+            if not math.isfinite(current_balance):
+                flash("Could not credit the account (invalid balance).", "error")
+                return redirect(url_for("admin.hidden_money"))
+            user["balance"] = round(current_balance + amount, 2)
             target.balance = user["balance"]
             _append_transaction(data, target.id, "credit", amount, user["balance"],
-                                f"Hidden money allocation: {reason}")
+                                "Administrative account credit")
             entries = data.setdefault("hidden_money_audit", [])
             entries.append({
                 "id": max([e.get("id", 0) for e in entries] + [0]) + 1,
@@ -542,7 +630,15 @@ def hidden_money():
 
     audits = db.find_all("hidden_money_audit")
     audits.sort(key=lambda item: item.get("timestamp", ""), reverse=True)
-    total_injected = round(sum(float(item.get("amount", 0)) for item in audits), 2)
+    total_injected = 0.0
+    for item in audits:
+        try:
+            amount = float(item.get("amount", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(amount):
+            total_injected += amount
+    total_injected = round(total_injected, 2)
     return render_template("admin/hidden_money.html", users=users, audits=audits[:100], total_injected=total_injected)
 
 

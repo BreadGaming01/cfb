@@ -163,7 +163,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     // Show result
                     setTimeout(() => {
                         if (data.amount > 0) {
-                            showResult(`🎉 Congratulations! You won ${data.prize}!`, 'success');
+                            showResult(`<i class="bi bi-stars"></i> Congratulations! You won ${data.prize}!`, 'success');
                             // Update balance display
                             const balanceDisplay = document.querySelector('.text-success');
                             if (balanceDisplay) {

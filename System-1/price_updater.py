@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import threading
 import time
@@ -28,7 +29,7 @@ def record_price_snapshots(stop_event: threading.Event | None = None, interval: 
                     try:
                         company = Company(**company_data)
                         price = company.current_price
-                        if price >= 0:
+                        if math.isfinite(price) and price >= 0:
                             StockPriceHistory.create(company.id, price)
                     except Exception as exc:
                         logger.error("Error recording price for company %s: %s", company_data.get("id"), exc)

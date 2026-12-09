@@ -1,8 +1,10 @@
+import math
+from datetime import datetime, timedelta
+
 from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_required, current_user
 from models import Voucher
 from routes.admin import admin_required
-from datetime import datetime, timedelta
 
 vouchers_bp = Blueprint('vouchers', __name__)
 
@@ -17,11 +19,17 @@ def redeem_voucher():
             return redirect(url_for('vouchers.redeem_voucher'))
 
         voucher = Voucher.get_by_code(code.upper())
+        expired = False
+        if voucher and voucher.expires_at:
+            try:
+                expired = datetime.fromisoformat(voucher.expires_at) < datetime.utcnow()
+            except (TypeError, ValueError):
+                expired = True
         if not voucher:
             flash('Invalid voucher code', 'error')
         elif voucher.is_redeemed:
             flash('This voucher has already been redeemed', 'error')
-        elif voucher.expires_at and datetime.fromisoformat(voucher.expires_at) < datetime.utcnow():
+        elif expired:
             flash('This voucher has expired', 'error')
         else:
             if voucher.redeem(current_user.id):
@@ -50,8 +58,8 @@ def create_voucher():
             amount = float(request.form.get('amount', 0))
             expires_in_days = int(request.form.get('expires_in_days', 0))
             
-            if amount <= 0:
-                flash('Amount must be greater than 0', 'error')
+            if not math.isfinite(amount) or amount <= 0:
+                flash('Amount must be a valid number greater than 0', 'error')
             else:
                 expires_at = None
                 if expires_in_days > 0:
@@ -86,8 +94,8 @@ def user_create_voucher():
             amount = float(request.form.get('amount', 0))
             expires_days = int(request.form.get('expires_days', 30))
             
-            if amount <= 0:
-                flash('Amount must be greater than 0', 'error')
+            if not math.isfinite(amount) or amount <= 0:
+                flash('Amount must be a valid number greater than 0', 'error')
             else:
                 expires_at = (datetime.utcnow() + timedelta(days=expires_days)).isoformat()
                 voucher = Voucher.create_from_balance(current_user.id, amount, expires_at)
@@ -95,14 +103,16 @@ def user_create_voucher():
                     flash('Insufficient balance to create voucher', 'error')
                 else:
                     from utils.email_sender import send_voucher_email
-                    send_voucher_email(
+                    emailed = send_voucher_email(
                         user_email=current_user.email,
                         username=current_user.username,
                         voucher_code=voucher.code,
                         voucher_amount=voucher.amount,
                         created_date=voucher.created_at[:10] if voucher.created_at else 'Unknown'
                     )
-                    flash(f'Voucher created successfully! Code: {voucher.code} - Email sent to {current_user.email}', 'success')
+                    flash(f'Voucher created successfully! Code: {voucher.code}' +
+                          (f' - Email sent to {current_user.email}' if emailed
+                           else ' - Email delivery is not configured.'), 'success')
                     return redirect(url_for('vouchers.my_vouchers'))
         except ValueError:
             flash('Please enter valid numbers', 'error')
@@ -118,8 +128,8 @@ def add_voucher_to_cart():
     try:
         amount = float(request.form.get('amount', 0))
         
-        if amount <= 0:
-            flash('Amount must be greater than 0', 'error')
+        if not math.isfinite(amount) or amount <= 0:
+            flash('Amount must be a valid number greater than 0', 'error')
             return redirect(url_for('vouchers.user_create_voucher'))
         
         # No balance restriction for cart - users can pay with cards

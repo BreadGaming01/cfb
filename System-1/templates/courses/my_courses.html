@@ -2,11 +2,11 @@
 
 {% block content %}
 <div class="container my-5">
-    <h1 class="space-title mb-5">📚 My Learning</h1>
+    <h1 class="space-title mb-5"><i class="bi bi-book"></i> My Learning</h1>
     
     <ul class="nav nav-tabs mb-4" role="tablist">
         <li class="nav-item" role="presentation">
-            <button class="nav-link active" id="enrolled-tab" data-bs-toggle="tab" data-bs-target="#enrolled" type="button">📖 Enrolled Courses</button>
+            <button class="nav-link active" id="enrolled-tab" data-bs-toggle="tab" data-bs-target="#enrolled" type="button"><i class="bi bi-book"></i> Enrolled Courses</button>
         </li>
         <li class="nav-item" role="presentation">
             <button class="nav-link" id="created-tab" data-bs-toggle="tab" data-bs-target="#created" type="button">✏️ My Created Courses</button>
@@ -77,8 +77,8 @@
                         <div class="card-body">
                             <h5>{{ course.name }}</h5>
                             <p class="text-muted small">
-                                👥 {{ course.get_enrollment_count() }} enrolled
-                                <br>📚 {{ course.get_content()|length }} materials
+                                <i class="bi bi-people"></i> {{ course.get_enrollment_count() }} enrolled
+                                <br><i class="bi bi-book"></i> {{ course.get_content()|length }} materials
                             </p>
                             
                             {% if course.price > 0 %}

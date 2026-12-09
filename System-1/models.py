@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+import math
 import random
 import secrets
 import os
@@ -16,17 +17,23 @@ def _next_id(items) -> int:
 
 
 def _append_transaction(data: dict, user_id: int, transaction_type: str, amount: float,
-                        balance: float, description: str) -> None:
+                        balance: float, description: str) -> int:
+    amount = float(amount)
+    balance = float(balance)
+    if not math.isfinite(amount) or not math.isfinite(balance):
+        raise ValueError("Transaction amount and balance must be finite")
     transactions = data.setdefault('transactions', [])
+    transaction_id = _next_id(transactions)
     transactions.append({
-        'id': _next_id(transactions),
+        'id': transaction_id,
         'user_id': user_id,
         'type': transaction_type,
-        'amount': round(abs(float(amount)), 2),
-        'balance': round(float(balance), 2),
+        'amount': round(abs(amount), 2),
+        'balance': round(balance, 2),
         'description': description,
         'timestamp': datetime.utcnow().isoformat(),
     })
+    return transaction_id
 
 
 class User(UserMixin):
@@ -91,29 +98,30 @@ class User(UserMixin):
         username = (username or '').strip()
         if not username or not email or not password:
             raise ValueError("Username, email and password are required")
-        if User.get_by_email(email):
-            raise ValueError("Email is already registered")
-        if User.get_by_username(username):
-            raise ValueError("Username is already taken")
+        with db.atomic():
+            if User.get_by_email(email):
+                raise ValueError("Email is already registered")
+            if User.get_by_username(username):
+                raise ValueError("Username is already taken")
 
-        user_data = {
-            'username': username,
-            'email': email,
-            'password_hash': generate_password_hash(password),
-            'balance': 0.0,
-            'created_at': datetime.utcnow().isoformat(),
-            'is_admin': is_admin,
-            'account_number': User.generate_unique_account_number(),
-            'cif_number': User.generate_unique_cif_number(),
-            'dob': dob,
-            'profile_photo': profile_photo,
-            'is_frozen': False,
-            'auto_salary_enabled': False,
-            'salary_amount': 0.0,
-            'last_salary_time': None,
-            'last_spin': None,
-        }
-        result = db.insert('users', user_data)
+            user_data = {
+                'username': username,
+                'email': email,
+                'password_hash': generate_password_hash(password),
+                'balance': 0.0,
+                'created_at': datetime.utcnow().isoformat(),
+                'is_admin': is_admin,
+                'account_number': User.generate_unique_account_number(),
+                'cif_number': User.generate_unique_cif_number(),
+                'dob': dob,
+                'profile_photo': profile_photo,
+                'is_frozen': False,
+                'auto_salary_enabled': False,
+                'salary_amount': 0.0,
+                'last_salary_time': None,
+                'last_spin': None,
+            }
+            result = db.insert('users', user_data)
         return User(**result)
 
     @staticmethod
@@ -149,6 +157,8 @@ class User(UserMixin):
             amount = float(amount)
         except (TypeError, ValueError):
             return False
+        if not math.isfinite(amount):
+            return False
         if amount == 0 and not description:
             return False
 
@@ -158,7 +168,10 @@ class User(UserMixin):
             if target is None or target.get('is_frozen', False):
                 return False
 
-            new_balance = float(target.get('balance', 0.0)) + amount
+            current_balance = float(target.get('balance', 0.0))
+            if not math.isfinite(current_balance):
+                return False
+            new_balance = current_balance + amount
             if new_balance < 0:
                 return False
 
@@ -191,21 +204,21 @@ class User(UserMixin):
         user_transactions = []
         
         for trans in transactions:
-            if trans['user_id'] == self.id:
-                # Get transaction category and icon info
-                category_name, category_info = categorize_transaction(trans.get('description', ''))
-                
-                # Add to user transactions with category information
-                user_transactions.append({
-                    **trans, 
-                    'timestamp_ist': utc_to_ist(trans['timestamp']),
-                    'category': category_name,
-                    'icon': category_info['icon'],
-                    'color': category_info['color'],
-                    'animation': category_info['animation']
-                })
-                
-        return sorted(user_transactions, key=lambda x: x['timestamp'], reverse=True)
+            if trans.get('user_id') != self.id:
+                continue
+            # Get transaction category and icon info
+            category_name, category_info = categorize_transaction(trans.get('description', ''))
+
+            # Add to user transactions with category information
+            user_transactions.append({
+                **trans,
+                'timestamp_ist': utc_to_ist(trans.get('timestamp', '')),
+                'category': category_name,
+                'icon': category_info['icon'],
+                'color': category_info['color'],
+                'animation': category_info['animation']
+            })
+        return sorted(user_transactions, key=lambda x: x.get('timestamp', ''), reverse=True)
 
     def is_authenticated(self):
         return True
@@ -285,7 +298,7 @@ class User(UserMixin):
     
     def enable_auto_salary(self, amount: float, admin_id: int) -> bool:
         """Enable auto salary for this user."""
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             return False
         with db.atomic() as data:
             target = next((user for user in data.get('users', []) if user.get('id') == self.id), None)
@@ -336,13 +349,15 @@ class User(UserMixin):
             except (TypeError, ValueError):
                 due = False
             amount = float(target.get('salary_amount', 0) or 0)
-            if not due or amount <= 0:
+            if not due or not math.isfinite(amount) or amount <= 0:
                 return False
-            if float(admin.get('balance', 0)) < amount:
+            admin_balance = float(admin.get('balance', 0))
+            target_balance = float(target.get('balance', 0))
+            if not math.isfinite(admin_balance) or not math.isfinite(target_balance) or admin_balance < amount:
                 return False
 
-            admin['balance'] = round(float(admin.get('balance', 0)) - amount, 2)
-            target['balance'] = round(float(target.get('balance', 0)) + amount, 2)
+            admin['balance'] = round(admin_balance - amount, 2)
+            target['balance'] = round(target_balance + amount, 2)
             target['last_salary_time'] = datetime.utcnow().isoformat()
             _append_transaction(data, admin['id'], 'debit', amount, admin['balance'],
                                 f"Auto-salary payment to {target.get('username')}")
@@ -371,10 +386,10 @@ class User(UserMixin):
                     fresh_user = User.get_by_id(user.id)
                     if fresh_user and fresh_admin and fresh_user.process_salary_payment(fresh_admin):
                         results['processed'] += 1
-                        results['details'].append(f"Paid ₹{user.salary_amount:,.0f} to {user.username}")
+                        results['details'].append(f"Paid {user.salary_amount:,.0f} BRAD to {user.username}")
                     elif fresh_admin and fresh_admin.balance < user.salary_amount:
                         results['insufficient_funds'] += 1
-                        results['details'].append(f"Insufficient funds for {user.username} (₹{user.salary_amount:,.0f})")
+                        results['details'].append(f"Insufficient funds for {user.username} ({user.salary_amount:,.0f} BRAD)")
                     else:
                         results['failed'] += 1
                         results['details'].append(f"Failed to pay {user.username}")
@@ -396,10 +411,13 @@ class Ticket:
 
     @staticmethod
     def create(name: str, description: str, price: float) -> 'Ticket':
+        price = float(price)
+        if not math.isfinite(price) or price <= 0:
+            raise ValueError("Ticket price must be a positive number")
         ticket_data = {
             'name': name,
             'description': description,
-            'price': price,
+            'price': round(price, 2),
             'created_at': datetime.utcnow().isoformat(),
             'is_active': True
         }
@@ -416,33 +434,25 @@ class Ticket:
         ticket_data = db.find_one('tickets', {'id': ticket_id})
         return Ticket(**ticket_data) if ticket_data else None
         
-    def update(self, name: str = None, description: str = None, price: float = None, 
+    def update(self, name: str = None, description: str = None, price: float = None,
                is_active: bool = None) -> bool:
-        """Update ticket details"""
-        data = db._read_encrypted()
-        tickets = data.get('tickets', [])
-        
-        for ticket in tickets:
-            if ticket['id'] == self.id:
-                # Only update fields that are provided
+        """Update ticket details atomically."""
+        if price is not None:
+            price = float(price)
+            if not math.isfinite(price) or price <= 0:
+                return False
+        with db.atomic() as data:
+            for ticket in data.get('tickets', []):
+                if ticket['id'] != self.id:
+                    continue
                 if name is not None:
-                    ticket['name'] = name
-                    self.name = name
-                
+                    ticket['name'] = self.name = name
                 if description is not None:
-                    ticket['description'] = description
-                    self.description = description
-                
+                    ticket['description'] = self.description = description
                 if price is not None:
-                    ticket['price'] = price
-                    self.price = price
-                
+                    ticket['price'] = self.price = round(price, 2)
                 if is_active is not None:
-                    ticket['is_active'] = is_active
-                    self.is_active = is_active
-                
-                data['tickets'] = tickets
-                db._write_encrypted(data)
+                    ticket['is_active'] = self.is_active = is_active
                 return True
         return False
 
@@ -589,9 +599,12 @@ class Voucher:
 
     @staticmethod
     def create(amount: float, created_by: int, expires_at: Optional[str] = None) -> 'Voucher':
+        amount = float(amount)
+        if not math.isfinite(amount) or amount <= 0:
+            raise ValueError("Voucher amount must be a positive number")
         voucher_data = {
             'code': Voucher.generate_voucher_code(),
-            'amount': amount,
+            'amount': round(amount, 2),
             'created_by': created_by,
             'created_at': datetime.utcnow().isoformat(),
             'expires_at': expires_at,
@@ -607,15 +620,16 @@ class Voucher:
                             expires_at: Optional[str] = None) -> Optional['Voucher']:
         """Atomically debit the user and issue a voucher."""
         amount = float(amount)
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             return None
         with db.atomic() as data:
             user = next((item for item in data.get('users', []) if item.get('id') == user_id), None)
             if user is None or user.get('is_frozen', False):
                 return None
-            if float(user.get('balance', 0)) < amount:
+            user_balance = float(user.get('balance', 0))
+            if not math.isfinite(user_balance) or user_balance < amount:
                 return None
-            user['balance'] = round(float(user.get('balance', 0)) - amount, 2)
+            user['balance'] = round(user_balance - amount, 2)
             _append_transaction(data, user_id, 'debit', amount, user['balance'],
                                 f'Created voucher for {amount} BRAD')
             vouchers = data.setdefault('vouchers', [])
@@ -665,10 +679,14 @@ class Voucher:
                 except (TypeError, ValueError):
                     return False
 
+            voucher_amount = float(voucher.get('amount', 0))
+            user_balance = float(user.get('balance', 0))
+            if not math.isfinite(voucher_amount) or voucher_amount <= 0 or not math.isfinite(user_balance):
+                return False
             voucher['is_redeemed'] = True
             voucher['redeemed_by'] = user_id
             voucher['redeemed_at'] = datetime.utcnow().isoformat()
-            user['balance'] = round(float(user.get('balance', 0)) + float(voucher.get('amount', 0)), 2)
+            user['balance'] = round(user_balance + voucher_amount, 2)
             _append_transaction(data, user_id, 'credit', voucher.get('amount', 0), user['balance'],
                                 f'Voucher redemption: {voucher.get("code")}')
 
@@ -685,11 +703,14 @@ class Voucher:
 
 def _append_card_ledger(data, user_id: int, card_number: str, card_type: str,
                         amount: float, direction: str, description: str) -> None:
+    amount = float(amount)
+    if not math.isfinite(amount):
+        raise ValueError("Card transaction amount must be finite")
     transactions = data.setdefault('transactions', [])
     transactions.append({
         'id': _next_id(transactions),
         'user_id': user_id,
-        'amount': round(abs(float(amount)), 2),
+        'amount': round(abs(amount), 2),
         'type': direction,
         'description': description,
         'timestamp': datetime.utcnow().isoformat(),
@@ -716,10 +737,13 @@ class Product:
     @staticmethod
     def create(name: str, description: str, price: float, seller_id: int, quantity: int = 1, 
                image_url: str = None, category: str = 'General') -> 'Product':
+        price = float(price)
+        if not math.isfinite(price) or price <= 0:
+            raise ValueError("Product price must be a positive number")
         product_data = {
             'name': name,
             'description': description,
-            'price': price,
+            'price': round(price, 2),
             'seller_id': seller_id,
             'created_at': datetime.utcnow().isoformat(),
             'is_active': True,
@@ -765,7 +789,10 @@ class Product:
     def purchase(product_id: int, buyer_id: int, quantity: int,
                  payment_method: str = "balance", card_number: str = None) -> tuple:
         """Atomically charge the buyer, credit the seller, reduce stock and record the order."""
-        quantity = int(quantity)
+        try:
+            quantity = int(quantity)
+        except (TypeError, ValueError):
+            return False, 0.0, "Invalid quantity"
         if quantity <= 0:
             return False, 0.0, "Invalid quantity"
         with db.atomic() as data:
@@ -780,37 +807,51 @@ class Product:
                 return False, 0.0, "One of the accounts is frozen"
             if int(product.get("quantity", 0)) < quantity:
                 return False, 0.0, "Not enough stock"
-            total = round(float(product.get("price", 0)) * quantity, 2)
+            price = float(product.get("price", 0))
+            if not math.isfinite(price) or price <= 0:
+                return False, 0.0, "Product price is invalid"
+            total = round(price * quantity, 2)
+            if not math.isfinite(total) or total <= 0:
+                return False, 0.0, "Order total is invalid"
             description = f'Purchase: {product.get("name")} (x{quantity})'
 
             if payment_method == "balance":
-                if float(buyer.get("balance", 0)) < total:
+                buyer_balance = float(buyer.get("balance", 0))
+                if not math.isfinite(buyer_balance) or buyer_balance < total:
                     return False, 0.0, "Insufficient balance"
-                buyer["balance"] = round(float(buyer.get("balance", 0)) - total, 2)
+                buyer["balance"] = round(buyer_balance - total, 2)
                 _append_transaction(data, buyer_id, "debit", total, buyer["balance"], description)
             elif payment_method == "prepaid_card":
                 card = next((c for c in data.get("prepaid_cards", [])
                              if str(c.get("card_number")) == str(card_number)), None)
                 if card is None or card.get("user_id") != buyer_id or not card.get("is_active", True):
                     return False, 0.0, "Invalid prepaid card"
-                if float(card.get("balance", 0)) < total:
+                card_balance = float(card.get("balance", 0))
+                if not math.isfinite(card_balance) or card_balance < total:
                     return False, 0.0, "Insufficient card balance"
-                card["balance"] = round(float(card.get("balance", 0)) - total, 2)
+                card["balance"] = round(card_balance - total, 2)
                 _append_card_ledger(data, buyer_id, card_number, "prepaid", total, "debit", description)
             elif payment_method == "credit_card":
                 card = next((c for c in data.get("credit_cards", [])
                              if str(c.get("card_number")) == str(card_number)), None)
                 if card is None or card.get("user_id") != buyer_id or not card.get("is_active", True):
                     return False, 0.0, "Invalid credit card"
-                if float(card.get("available_credit", 0)) < total:
+                available_credit = float(card.get("available_credit", 0))
+                outstanding = float(card.get("outstanding_balance", 0))
+                if not math.isfinite(available_credit) or not math.isfinite(outstanding):
+                    return False, 0.0, "Card balance is invalid"
+                if available_credit < total:
                     return False, 0.0, "Insufficient available credit"
-                card["available_credit"] = round(float(card.get("available_credit", 0)) - total, 2)
-                card["outstanding_balance"] = round(float(card.get("outstanding_balance", 0)) + total, 2)
+                card["available_credit"] = round(available_credit - total, 2)
+                card["outstanding_balance"] = round(outstanding + total, 2)
                 _append_card_ledger(data, buyer_id, card_number, "credit", total, "debit", description)
             else:
                 return False, 0.0, "Invalid payment method"
 
-            seller["balance"] = round(float(seller.get("balance", 0)) + total, 2)
+            seller_balance = float(seller.get("balance", 0))
+            if not math.isfinite(seller_balance):
+                return False, 0.0, "Seller balance is invalid"
+            seller["balance"] = round(seller_balance + total, 2)
             _append_transaction(data, seller["id"], "credit", total, seller["balance"],
                                 f'Sale: {product.get("name")} (x{quantity})')
             product["quantity"] = int(product.get("quantity", 0)) - quantity
@@ -840,45 +881,35 @@ class Product:
             self.quantity = new_quantity
             return True
 
-    def update(self, name: str = None, description: str = None, 
-               price: float = None, quantity: int = None, image_url: str = None, 
+    def update(self, name: str = None, description: str = None,
+               price: float = None, quantity: int = None, image_url: str = None,
                category: str = None) -> bool:
-        """Update product details"""
-        data = db._read_encrypted()
-        products = data.get('products', [])
-        
-        for product in products:
-            if product['id'] == self.id:
-                # Only update fields that are provided
+        """Update product details atomically."""
+        if price is not None:
+            price = float(price)
+            if not math.isfinite(price) or price <= 0:
+                return False
+        if quantity is not None and int(quantity) < 0:
+            return False
+        with db.atomic() as data:
+            for product in data.get('products', []):
+                if product['id'] != self.id:
+                    continue
                 if name is not None:
-                    product['name'] = name
-                    self.name = name
-                
+                    product['name'] = self.name = name
                 if description is not None:
-                    product['description'] = description
-                    self.description = description
-                
+                    product['description'] = self.description = description
                 if price is not None:
-                    product['price'] = price
-                    self.price = price
-                
+                    product['price'] = self.price = round(price, 2)
                 if quantity is not None:
-                    product['quantity'] = quantity
-                    self.quantity = quantity
-                
+                    product['quantity'] = self.quantity = int(quantity)
                 if image_url is not None:
-                    product['image_url'] = image_url
-                    self.image_url = image_url
-                
+                    product['image_url'] = self.image_url = image_url
                 if category is not None:
-                    product['category'] = category
-                    self.category = category
-                
-                data['products'] = products
-                db._write_encrypted(data)
+                    product['category'] = self.category = category
                 return True
         return False
-    
+
     def get_seller(self) -> Optional['User']:
         """Get the seller information for this product"""
         return User.get_by_id(self.seller_id)
@@ -1228,6 +1259,9 @@ class PiggyBank:
 
     @staticmethod
     def create(user_id: int, name: str, target_amount: float, target_date: str = None) -> 'PiggyBank':
+        target_amount = float(target_amount)
+        if not math.isfinite(target_amount) or target_amount <= 0:
+            raise ValueError("Target amount must be a positive number")
         piggy_data = {
             'user_id': user_id,
             'name': name,
@@ -1251,7 +1285,7 @@ class PiggyBank:
             amount = float(amount)
         except (TypeError, ValueError):
             return False
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             return False
 
         with db.atomic() as data:
@@ -1259,11 +1293,15 @@ class PiggyBank:
             user = next((item for item in data.get('users', []) if item.get('id') == self.user_id), None)
             if bank is None or user is None or user.get('is_frozen', False):
                 return False
-            if float(user.get('balance', 0)) < amount:
+            user_balance = float(user.get('balance', 0))
+            bank_amount = float(bank.get('current_amount', 0))
+            if not math.isfinite(user_balance) or not math.isfinite(bank_amount):
+                return False
+            if user_balance < amount:
                 return False
 
-            user['balance'] = round(float(user.get('balance', 0)) - amount, 2)
-            bank['current_amount'] = round(float(bank.get('current_amount', 0)) + amount, 2)
+            user['balance'] = round(user_balance - amount, 2)
+            bank['current_amount'] = round(bank_amount + amount, 2)
             if bank['current_amount'] >= float(bank.get('target_amount', 0)):
                 bank['is_completed'] = True
                 self.is_completed = True
@@ -1646,7 +1684,7 @@ class LoanApplication:
                 approved_rate: float = None, admin_notes: str = None) -> bool:
         """Approve a pending application, disburse funds and create the loan."""
         amount = float(approved_amount or self.amount)
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             return False
 
         with db.atomic() as data:
@@ -1659,6 +1697,8 @@ class LoanApplication:
                 return False
 
             rate = float(approved_rate) if approved_rate is not None else float(loan_type.get('interest_rate', 0))
+            if not math.isfinite(rate) or rate < 0:
+                return False
             now = datetime.utcnow().isoformat()
             app.update({
                 'status': 'approved',
@@ -1679,7 +1719,10 @@ class LoanApplication:
                 term_days=self.term_days,
             )
 
-            user['balance'] = round(float(user.get('balance', 0)) + amount, 2)
+            user_balance = float(user.get('balance', 0))
+            if not math.isfinite(user_balance):
+                return False
+            user['balance'] = round(user_balance + amount, 2)
             _append_transaction(data, user['id'], 'credit', amount, user['balance'],
                                 f'Loan disbursement - {loan_type.get("name")} (Loan #{loan.id})')
 
@@ -1765,13 +1808,17 @@ class Loan:
     @staticmethod
     def create(user_id: int, loan_type_id: int, amount: float, term_months: int,
                interest_rate: float, application_id: int, term_days: int = None) -> 'Loan':
+        amount = float(amount)
+        interest_rate = float(interest_rate or 0)
+        if not math.isfinite(amount) or amount <= 0 or not math.isfinite(interest_rate) or interest_rate < 0:
+            raise ValueError("Loan amount and interest rate must be valid positive numbers")
         loan_data = {
             'user_id': user_id,
             'loan_type_id': loan_type_id,
             'amount': float(amount),
             'term_months': max(1, int(term_months or 1)),
             'term_days': int(term_days) if term_days else None,
-            'interest_rate': float(interest_rate or 0),
+            'interest_rate': round(interest_rate, 2),
             'application_id': application_id,
             'created_at': datetime.utcnow().isoformat(),
             'status': 'active',
@@ -1804,7 +1851,7 @@ class Loan:
             amount = float(amount)
         except (TypeError, ValueError):
             return False
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             return False
 
         with db.atomic() as data:
@@ -1883,25 +1930,35 @@ class Loan:
 
 
 class PrepaidCard:
+    VALID_STATUSES = {"active", "inactive", "suspended", "archived"}
+
     def __init__(self, id: int, card_number: str, user_id: int, balance: float = 0.0,
                  card_holder_name: str = None, created_at: str = None,
                  is_active: bool = True, pin: str = None, expiry_date: str = None,
-                 pin_hash: str = None, **kwargs):
+                 pin_hash: str = None, status: str = None, archived_at: str = None,
+                 **kwargs):
         self.id = id
         self.card_number = str(card_number)
         self.user_id = user_id
         self.balance = float(balance or 0)
         self.card_holder_name = card_holder_name
         self.created_at = created_at or datetime.utcnow().isoformat()
-        self.is_active = is_active
+        self.status = self._normalise_status(status, is_active)
+        self.is_active = self.status == "active"
+        self.archived_at = archived_at
         self.pin_hash = pin_hash
         self.pin = str(pin) if pin else None
         self.expiry_date = expiry_date or self._calculate_expiry()
 
+    @classmethod
+    def _normalise_status(cls, status: str | None, is_active: bool) -> str:
+        value = (status or ("active" if is_active else "inactive")).lower()
+        return value if value in cls.VALID_STATUSES else "inactive"
+
     @staticmethod
     def generate_card_number() -> str:
         for _ in range(200):
-            card_number = str(random.randint(100000, 999999))
+            card_number = str(random.randint(4_000_000_000_000_000, 4_999_999_999_999_999))
             if not PrepaidCard.get_by_card_number(card_number) and not CreditCard.get_by_card_number(card_number):
                 return card_number
         raise RuntimeError("Unable to allocate a unique card number")
@@ -1914,8 +1971,9 @@ class PrepaidCard:
 
     @staticmethod
     def create(user_id: int, initial_balance: float = 0.0, card_holder_name: str = None) -> 'PrepaidCard':
-        if float(initial_balance or 0) < 0:
-            raise ValueError("Initial balance cannot be negative")
+        initial_balance = float(initial_balance or 0)
+        if not math.isfinite(initial_balance) or initial_balance < 0:
+            raise ValueError("Initial balance must be a non-negative number")
         plain_pin = f"{random.randint(1000, 9999)}"
         card_data = {
             'card_number': PrepaidCard.generate_card_number(),
@@ -1924,6 +1982,7 @@ class PrepaidCard:
             'card_holder_name': card_holder_name,
             'created_at': datetime.utcnow().isoformat(),
             'is_active': True,
+            'status': 'active',
             'pin_hash': generate_password_hash(plain_pin),
             'expiry_date': (datetime.utcnow() + timedelta(days=365 * 3)).strftime("%m/%y"),
         }
@@ -1950,13 +2009,16 @@ class PrepaidCard:
             amount = float(amount)
         except (TypeError, ValueError):
             return False
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             return False
         with db.atomic() as data:
             card = next((c for c in data.get('prepaid_cards', []) if str(c.get('card_number')) == self.card_number), None)
             if card is None or not card.get('is_active', True):
                 return False
-            card['balance'] = round(float(card.get('balance', 0)) + amount, 2)
+            card_balance = float(card.get('balance', 0))
+            if not math.isfinite(card_balance):
+                return False
+            card['balance'] = round(card_balance + amount, 2)
             self.balance = card['balance']
             self._append_card_transaction(data, amount, 'credit', description or f'Balance added to prepaid card {self.card_number}')
             return True
@@ -1966,15 +2028,16 @@ class PrepaidCard:
             amount = float(amount)
         except (TypeError, ValueError):
             return False
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             return False
         with db.atomic() as data:
             card = next((c for c in data.get('prepaid_cards', []) if str(c.get('card_number')) == self.card_number), None)
             if card is None or not card.get('is_active', True):
                 return False
-            if float(card.get('balance', 0)) < amount:
+            card_balance = float(card.get('balance', 0))
+            if not math.isfinite(card_balance) or card_balance < amount:
                 return False
-            card['balance'] = round(float(card.get('balance', 0)) - amount, 2)
+            card['balance'] = round(card_balance - amount, 2)
             self.balance = card['balance']
             self._append_card_transaction(data, amount, 'debit', description or f'Payment from prepaid card {self.card_number}')
             return True
@@ -1992,14 +2055,33 @@ class PrepaidCard:
             'card_type': 'prepaid',
         })
 
-    def deactivate(self) -> bool:
+    def _set_status(self, status: str) -> bool:
+        if status not in self.VALID_STATUSES:
+            return False
         with db.atomic() as data:
             card = next((c for c in data.get('prepaid_cards', []) if str(c.get('card_number')) == self.card_number), None)
             if card is None:
                 return False
-            card['is_active'] = False
-            self.is_active = False
+            card['status'] = status
+            card['is_active'] = status == 'active'
+            if status == 'archived':
+                card['archived_at'] = datetime.utcnow().isoformat()
+                self.archived_at = card['archived_at']
+            self.status = status
+            self.is_active = status == 'active'
             return True
+
+    def activate(self) -> bool:
+        return self._set_status('active')
+
+    def deactivate(self) -> bool:
+        return self._set_status('inactive')
+
+    def suspend(self) -> bool:
+        return self._set_status('suspended')
+
+    def archive(self) -> bool:
+        return self._set_status('archived')
 
     def update_details(self, card_holder_name: str = None, pin: str = None) -> bool:
         with db.atomic() as data:
@@ -2042,13 +2124,16 @@ class PrepaidCard:
 
 
 class CreditCard:
+    VALID_STATUSES = {"active", "inactive", "suspended", "archived"}
+
     def __init__(self, id: int, card_number: str, user_id: int, credit_limit: float,
                  available_credit: float = None, card_holder_name: str = None,
                  created_at: str = None, is_active: bool = True, pin: str = None,
                  expiry_date: str = None, interest_rate: float = 18.0,
                  minimum_payment: float = 0.0, outstanding_balance: float = 0.0,
                  last_statement_date: str = None, due_date: str = None,
-                 pin_hash: str = None, **kwargs):
+                 pin_hash: str = None, status: str = None, archived_at: str = None,
+                 **kwargs):
         self.id = id
         self.card_number = str(card_number)
         self.user_id = user_id
@@ -2056,7 +2141,9 @@ class CreditCard:
         self.available_credit = float(available_credit) if available_credit is not None else self.credit_limit
         self.card_holder_name = card_holder_name
         self.created_at = created_at or datetime.utcnow().isoformat()
-        self.is_active = is_active
+        self.status = self._normalise_status(status, is_active)
+        self.is_active = self.status == "active"
+        self.archived_at = archived_at
         self.pin_hash = pin_hash
         self.pin = str(pin) if pin else None
         self.expiry_date = expiry_date or self._calculate_expiry()
@@ -2066,10 +2153,15 @@ class CreditCard:
         self.last_statement_date = last_statement_date
         self.due_date = due_date or self._calculate_due_date()
 
+    @classmethod
+    def _normalise_status(cls, status: str | None, is_active: bool) -> str:
+        value = (status or ("active" if is_active else "inactive")).lower()
+        return value if value in cls.VALID_STATUSES else "inactive"
+
     @staticmethod
     def generate_card_number() -> str:
         for _ in range(200):
-            card_number = str(random.randint(100000, 999999))
+            card_number = str(random.randint(4_000_000_000_000_000, 4_999_999_999_999_999))
             if not PrepaidCard.get_by_card_number(card_number) and not CreditCard.get_by_card_number(card_number):
                 return card_number
         raise RuntimeError("Unable to allocate a unique card number")
@@ -2087,8 +2179,11 @@ class CreditCard:
     def create(user_id: int, credit_limit: float, card_holder_name: str = None,
                interest_rate: float = 18.0) -> 'CreditCard':
         limit = float(credit_limit or 0)
-        if limit <= 0:
-            raise ValueError("Credit limit must be positive")
+        interest_rate = float(interest_rate or 0)
+        if not math.isfinite(limit) or limit <= 0:
+            raise ValueError("Credit limit must be a positive number")
+        if not math.isfinite(interest_rate) or interest_rate < 0:
+            raise ValueError("Interest rate must be a non-negative number")
         plain_pin = f"{random.randint(1000, 9999)}"
         card_data = {
             'card_number': CreditCard.generate_card_number(),
@@ -2098,6 +2193,7 @@ class CreditCard:
             'card_holder_name': card_holder_name,
             'created_at': datetime.utcnow().isoformat(),
             'is_active': True,
+            'status': 'active',
             'pin_hash': generate_password_hash(plain_pin),
             'expiry_date': (datetime.utcnow() + timedelta(days=365 * 5)).strftime("%m/%y"),
             'interest_rate': float(interest_rate or 0),
@@ -2129,16 +2225,18 @@ class CreditCard:
             amount = float(amount)
         except (TypeError, ValueError):
             return False
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             return False
         with db.atomic() as data:
             card = next((c for c in data.get('credit_cards', []) if str(c.get('card_number')) == self.card_number), None)
             if card is None or not card.get('is_active', True):
                 return False
-            if float(card.get('available_credit', 0)) < amount:
+            available_credit = float(card.get('available_credit', 0))
+            outstanding = float(card.get('outstanding_balance', 0))
+            if not math.isfinite(available_credit) or not math.isfinite(outstanding) or available_credit < amount:
                 return False
-            card['available_credit'] = round(float(card.get('available_credit', 0)) - amount, 2)
-            card['outstanding_balance'] = round(float(card.get('outstanding_balance', 0)) + amount, 2)
+            card['available_credit'] = round(available_credit - amount, 2)
+            card['outstanding_balance'] = round(outstanding + amount, 2)
             self.available_credit = card['available_credit']
             self.outstanding_balance = card['outstanding_balance']
             self._append_card_transaction(data, amount, 'purchase', description or f'Purchase with credit card {self.card_number}')
@@ -2149,19 +2247,22 @@ class CreditCard:
             amount = float(amount)
         except (TypeError, ValueError):
             return False
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             return False
         with db.atomic() as data:
             card = next((c for c in data.get('credit_cards', []) if str(c.get('card_number')) == self.card_number), None)
             if card is None or not card.get('is_active', True):
                 return False
             outstanding = float(card.get('outstanding_balance', 0))
+            available_credit = float(card.get('available_credit', 0))
+            if not math.isfinite(outstanding) or not math.isfinite(available_credit):
+                return False
             if amount > outstanding:
                 amount = outstanding
             if amount <= 0:
                 return False
             card['outstanding_balance'] = round(outstanding - amount, 2)
-            card['available_credit'] = round(float(card.get('available_credit', 0)) + amount, 2)
+            card['available_credit'] = round(available_credit + amount, 2)
             self.outstanding_balance = card['outstanding_balance']
             self.available_credit = card['available_credit']
             self._append_card_transaction(data, amount, 'payment', description or f'Payment to credit card {self.card_number}')
@@ -2182,23 +2283,24 @@ class CreditCard:
 
     def update_limit(self, new_limit: float) -> bool:
         new_limit = float(new_limit or 0)
+        if not math.isfinite(new_limit):
+            return False
         with db.atomic() as data:
             card = next((c for c in data.get('credit_cards', []) if str(c.get('card_number')) == self.card_number), None)
             if card is None:
                 return False
             outstanding = float(card.get('outstanding_balance', 0))
-            if new_limit < outstanding or new_limit <= 0:
+            if not math.isfinite(outstanding) or new_limit < outstanding or new_limit <= 0:
                 return False
-            delta = new_limit - float(card.get('credit_limit', 0))
             card['credit_limit'] = round(new_limit, 2)
-            card['available_credit'] = round(max(0, float(card.get('available_credit', 0)) + delta), 2)
+            card['available_credit'] = round(new_limit - outstanding, 2)
             self.credit_limit = card['credit_limit']
             self.available_credit = card['available_credit']
             return True
 
     def update_interest_rate(self, new_rate: float) -> bool:
         new_rate = float(new_rate or 0)
-        if new_rate < 0:
+        if not math.isfinite(new_rate) or new_rate < 0:
             return False
         with db.atomic() as data:
             card = next((c for c in data.get('credit_cards', []) if str(c.get('card_number')) == self.card_number), None)
@@ -2208,14 +2310,33 @@ class CreditCard:
             self.interest_rate = new_rate
             return True
 
-    def deactivate(self) -> bool:
+    def _set_status(self, status: str) -> bool:
+        if status not in self.VALID_STATUSES:
+            return False
         with db.atomic() as data:
             card = next((c for c in data.get('credit_cards', []) if str(c.get('card_number')) == self.card_number), None)
             if card is None:
                 return False
-            card['is_active'] = False
-            self.is_active = False
+            card['status'] = status
+            card['is_active'] = status == 'active'
+            if status == 'archived':
+                card['archived_at'] = datetime.utcnow().isoformat()
+                self.archived_at = card['archived_at']
+            self.status = status
+            self.is_active = status == 'active'
             return True
+
+    def activate(self) -> bool:
+        return self._set_status('active')
+
+    def deactivate(self) -> bool:
+        return self._set_status('inactive')
+
+    def suspend(self) -> bool:
+        return self._set_status('suspended')
+
+    def archive(self) -> bool:
+        return self._set_status('archived')
 
     def update_details(self, card_holder_name: str = None, pin: str = None) -> bool:
         with db.atomic() as data:
@@ -2280,16 +2401,38 @@ class CardRequest:
 
     @staticmethod
     def create(user_id: int, card_type: str, initial_balance: float = 0.0, credit_limit: float = 0.0) -> 'CardRequest':
-        """Create a new card request"""
-        request_data = {
-            'user_id': user_id,
-            'card_type': card_type,
-            'created_at': datetime.utcnow().isoformat(),
-            'status': 'pending',
-            'initial_balance': initial_balance,
-            'credit_limit': credit_limit
-        }
-        result = db.insert('card_requests', request_data)
+        """Create a new card request after checking for duplicates."""
+        if card_type not in {'prepaid', 'credit'}:
+            raise ValueError("Unsupported card type")
+        initial_balance = float(initial_balance or 0)
+        credit_limit = float(credit_limit or 0)
+        if not math.isfinite(initial_balance) or not math.isfinite(credit_limit):
+            raise ValueError("Card amounts must be valid numbers")
+        initial_balance = round(initial_balance, 2)
+        credit_limit = round(credit_limit, 2)
+        if initial_balance < 0 or credit_limit < 0:
+            raise ValueError("Card amounts cannot be negative")
+        with db.atomic() as data:
+            pending = next((r for r in data.get('card_requests', [])
+                            if r.get('user_id') == user_id and r.get('card_type') == card_type
+                            and r.get('status') == 'pending'), None)
+            if pending:
+                raise ValueError("You already have a pending request for this card type")
+            collection = 'prepaid_cards' if card_type == 'prepaid' else 'credit_cards'
+            existing = next((c for c in data.get(collection, [])
+                             if c.get('user_id') == user_id
+                             and (c.get('status') or ('active' if c.get('is_active', True) else 'inactive')) != 'archived'), None)
+            if existing:
+                raise ValueError("You already have a card of this type. Contact the bank to replace it.")
+            request_data = {
+                'user_id': user_id,
+                'card_type': card_type,
+                'created_at': datetime.utcnow().isoformat(),
+                'status': 'pending',
+                'initial_balance': initial_balance,
+                'credit_limit': credit_limit
+            }
+            result = db.insert('card_requests', request_data)
         return CardRequest(**result)
 
     @staticmethod
@@ -2330,32 +2473,51 @@ class CardRequest:
             user = next((u for u in data.get('users', []) if u.get('id') == self.user_id), None)
             if request is None or user is None or request.get('status') != 'pending':
                 return False
+            if user.get('is_frozen'):
+                return False
 
+            collection = 'prepaid_cards' if self.card_type == 'prepaid' else 'credit_cards'
+            existing = next((c for c in data.get(collection, [])
+                             if c.get('user_id') == self.user_id
+                             and (c.get('status') or ('active' if c.get('is_active', True) else 'inactive')) != 'archived'), None)
+            if existing:
+                return False
+
+            if self.card_type == 'prepaid':
+                initial = round(float(self.initial_balance or 0), 2)
+                user_balance = float(user.get('balance', 0))
+                if not math.isfinite(initial) or initial < 0 or not math.isfinite(user_balance) or user_balance < initial:
+                    return False
+            elif self.card_type == 'credit':
+                credit_limit = float(self.credit_limit or 0)
+                if not math.isfinite(credit_limit) or credit_limit <= 0:
+                    return False
+            else:
+                return False
+
+            approved_at = datetime.utcnow().isoformat()
             request.update({
                 'status': 'approved',
                 'approved_by': admin_id,
-                'approved_at': datetime.utcnow().isoformat(),
+                'approved_at': approved_at,
                 'admin_notes': admin_notes,
             })
             self.status = 'approved'
             self.approved_by = admin_id
-            self.approved_at = request['approved_at']
+            self.approved_at = approved_at
             self.admin_notes = admin_notes
 
             if self.card_type == 'prepaid':
                 initial = round(float(self.initial_balance or 0), 2)
-                if initial < 0 or float(user.get('balance', 0)) < initial:
-                    return False
                 if initial > 0:
-                    user['balance'] = round(float(user.get('balance', 0)) - initial, 2)
+                    user['balance'] = round(user_balance - initial, 2)
                     _append_transaction(data, self.user_id, 'debit', initial, user['balance'],
                                         'Initial prepaid card balance')
                 card = PrepaidCard.create(self.user_id, initial, user.get('username'))
                 self.plain_pin = getattr(card, 'plain_pin', None)
-            elif self.card_type == 'credit':
-                CreditCard.create(self.user_id, float(self.credit_limit or 5000.0), user.get('username'))
             else:
-                return False
+                card = CreditCard.create(self.user_id, float(self.credit_limit), user.get('username'))
+                self.plain_pin = getattr(card, 'plain_pin', None)
             return True
 
     def reject(self, admin_id: int, admin_notes: str = None) -> bool:
@@ -2434,22 +2596,18 @@ class PasswordResetToken:
         try:
             expires_at = datetime.fromisoformat(self.expires_at)
             return datetime.utcnow() < expires_at
-        except:
+        except (TypeError, ValueError):
             return False
 
     def mark_used(self) -> bool:
-        """Mark the token as used"""
-        data = db._read_encrypted()
-        tokens = data.get('password_reset_tokens', [])
-        
-        for token in tokens:
-            if token['id'] == self.id:
-                token['used'] = True
-                self.used = True
-                break
-        
-        data['password_reset_tokens'] = tokens
-        db._write_encrypted(data)
+        """Mark the token as used atomically."""
+        with db.atomic() as data:
+            token = next((item for item in data.get('password_reset_tokens', [])
+                          if item.get('id') == self.id), None)
+            if token is None or token.get('used'):
+                return False
+            token['used'] = True
+            self.used = True
         return True
 
     def get_user(self) -> Optional[User]:
@@ -2458,21 +2616,17 @@ class PasswordResetToken:
 
     @staticmethod
     def cleanup_expired():
-        """Clean up expired tokens"""
-        data = db._read_encrypted()
-        tokens = data.get('password_reset_tokens', [])
-        
-        valid_tokens = []
-        for token in tokens:
-            try:
-                expires_at = datetime.fromisoformat(token['expires_at'])
+        """Remove expired and used password reset tokens atomically."""
+        with db.atomic() as data:
+            valid_tokens = []
+            for token in data.get('password_reset_tokens', []):
+                try:
+                    expires_at = datetime.fromisoformat(token.get('expires_at', ''))
+                except (TypeError, ValueError):
+                    continue
                 if datetime.utcnow() < expires_at and not token.get('used', False):
                     valid_tokens.append(token)
-            except:
-                pass
-        
-        data['password_reset_tokens'] = valid_tokens
-        db._write_encrypted(data)
+            data['password_reset_tokens'] = valid_tokens
 
 
 class Course:
@@ -2541,25 +2695,23 @@ class Course:
     
     def update(self, name: str = None, description: str = None, price: float = None, 
                thumbnail: str = None) -> bool:
-        """Update course details"""
-        data = db._read_encrypted()
-        courses = data.get('courses', [])
-        for course in courses:
-            if course['id'] == self.id:
+        """Update course details atomically."""
+        if price is not None:
+            price = float(price)
+            if not math.isfinite(price) or price < 0:
+                return False
+        with db.atomic() as data:
+            for course in data.get('courses', []):
+                if course['id'] != self.id:
+                    continue
                 if name:
-                    course['name'] = name
-                    self.name = name
+                    course['name'] = self.name = name
                 if description:
-                    course['description'] = description
-                    self.description = description
+                    course['description'] = self.description = description
                 if price is not None:
-                    course['price'] = price
-                    self.price = price
+                    course['price'] = self.price = round(price, 2)
                 if thumbnail:
-                    course['thumbnail'] = thumbnail
-                    self.thumbnail = thumbnail
-                data['courses'] = courses
-                db._write_encrypted(data)
+                    course['thumbnail'] = self.thumbnail = thumbnail
                 return True
         return False
     
@@ -2762,7 +2914,7 @@ class APIToken:
 class PaymentRequest:
     def __init__(self, id: int, merchant_user_id: int, amount: float,
                  final_url: str, txn_code: str, session_key: str = None,
-                 merchant_name: str = None,
+                 merchant_name: str = None, idempotency_key: str = None,
                  status: str = 'pending', paid_by_user_id: int = None,
                  paid_at: str = None, created_at: str = None, **kwargs):
         self.id = id
@@ -2772,6 +2924,7 @@ class PaymentRequest:
         self.txn_code = txn_code
         self.session_key = session_key or ''
         self.merchant_name = merchant_name or ''
+        self.idempotency_key = idempotency_key or ''
         self.status = status
         self.paid_by_user_id = paid_by_user_id
         self.paid_at = paid_at
@@ -2783,20 +2936,37 @@ class PaymentRequest:
 
     @staticmethod
     def create(merchant_user_id: int, amount: float, final_url: str,
-               session_key: str = None, merchant_name: str = None) -> 'PaymentRequest':
-        data = {
-            'merchant_user_id': merchant_user_id,
-            'amount': float(amount),
-            'final_url': final_url,
-            'session_key': session_key or '',
-            'merchant_name': merchant_name or '',
-            'txn_code': PaymentRequest.generate_txn_code(),
-            'status': 'pending',
-            'paid_by_user_id': None,
-            'paid_at': None,
-            'created_at': datetime.utcnow().isoformat()
-        }
-        result = db.insert('payment_requests', data)
+               session_key: str = None, merchant_name: str = None,
+               idempotency_key: str = None) -> 'PaymentRequest':
+        session_key = (session_key or '').strip()
+        idempotency_key = (idempotency_key or '').strip()
+        try:
+            amount = float(amount)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Payment amount must be a positive number") from exc
+        if not math.isfinite(amount) or amount <= 0:
+            raise ValueError("Payment amount must be a positive number")
+        with db.atomic() as data:
+            existing = next((r for r in data.get('payment_requests', [])
+                             if r.get('merchant_user_id') == merchant_user_id
+                             and ((session_key and r.get('session_key') == session_key)
+                                  or (idempotency_key and r.get('idempotency_key') == idempotency_key))), None)
+            if existing:
+                return PaymentRequest(**existing)
+            document = {
+                'merchant_user_id': merchant_user_id,
+                'amount': float(amount),
+                'final_url': final_url,
+                'session_key': session_key,
+                'merchant_name': merchant_name or '',
+                'idempotency_key': idempotency_key,
+                'txn_code': PaymentRequest.generate_txn_code(),
+                'status': 'pending',
+                'paid_by_user_id': None,
+                'paid_at': None,
+                'created_at': datetime.utcnow().isoformat()
+            }
+            result = db.insert('payment_requests', document)
         return PaymentRequest(**result)
 
     @staticmethod

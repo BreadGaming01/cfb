@@ -262,7 +262,7 @@ function displayBudgetDetails() {
     html += `
         <div class="col-md-6 mb-2">
             <div class="d-flex justify-content-between">
-                <span>💰 Savings:</span>
+                <span><i class="bi bi-cash-coin"></i> Savings:</span>
                 <span class="text-success">${currentBudget.savings.toFixed(2)} BRAD</span>
             </div>
         </div>
@@ -291,11 +291,11 @@ function getCategoryIcon(category) {
         housing: '🏠',
         food: '🍽️',
         transport: '🚗',
-        entertainment: '🎬',
+        entertainment: '<i class="bi bi-film"></i>',
         healthcare: '🏥',
-        other: '📦'
+        other: '<i class="bi bi-box-seam"></i>'
     };
-    return icons[category] || '📦';
+    return icons[category] || '<i class="bi bi-box-seam"></i>';
 }
 
 function simulateSpending() {

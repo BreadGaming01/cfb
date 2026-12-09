@@ -4,7 +4,7 @@ import time
 import pytest
 
 from models import PrepaidCard, User
-from tests.conftest import login
+from tests.conftest import login, transfer_nonce
 from utils.db import db
 
 
@@ -49,6 +49,7 @@ def test_transfer_moves_money_atomically(client, make_user):
 
     response = client.post("/banking/transfer_by_username", data={
         "amount": "125.50", "recipient_username": "recipient",
+        "transfer_nonce": transfer_nonce(client),
     }, follow_redirects=False)
     assert response.status_code == 302
 
@@ -64,11 +65,17 @@ def test_transfer_rejects_insufficient_and_self(client, make_user):
     make_user("other", balance=0)
     login(client, "poor@example.com")
 
-    client.post("/banking/transfer_by_username", data={"amount": "100", "recipient_username": "other"})
+    client.post("/banking/transfer_by_username", data={
+        "amount": "100", "recipient_username": "other",
+        "transfer_nonce": transfer_nonce(client),
+    })
     assert User.get_by_username("poor").balance == pytest.approx(10)
     assert User.get_by_username("other").balance == pytest.approx(0)
 
-    client.post("/banking/transfer_by_username", data={"amount": "5", "recipient_username": "poor"})
+    client.post("/banking/transfer_by_username", data={
+        "amount": "5", "recipient_username": "poor",
+        "transfer_nonce": transfer_nonce(client),
+    })
     assert User.get_by_username("poor").balance == pytest.approx(10)
 
 
@@ -107,6 +114,8 @@ def test_hidden_money_requires_admin_and_is_audited(client, admin_client, make_u
     audits = db.find_all("hidden_money_audit")
     assert len(audits) == 1
     assert audits[0]["amount"] == pytest.approx(750)
+    assert not any("hidden money" in str(tx.get("description", "")).lower()
+                   for tx in db.find_all("transactions", {"user_id": target.id}))
 
 
 def test_database_reset_requires_confirmation_and_password(client, admin_client, make_user):
@@ -267,6 +276,60 @@ def test_stock_buy_and_sell_are_atomic(client, make_user):
     assert ShareHolding.get_holding(buyer.id, company.id).shares == 0
 
 
+def test_stock_sell_order_purchase_is_atomic(client, make_user):
+    from models import Company, ShareHolding, SellOrder
+
+    owner = make_user("orderowner", balance=1000)
+    buyer = make_user("orderbuyer", balance=500)
+    company = Company.create("Order Corp", "ORD", "Order company", owner.id, 100)
+    order = SellOrder.create(owner.id, company.id, 10, 10.0)
+    login(client, "orderbuyer@example.com")
+
+    client.post(f"/stocks/order/{order.id}/buy", data={"shares": "4"})
+    assert User.get_by_id(buyer.id).balance == pytest.approx(460)
+    assert User.get_by_id(owner.id).balance == pytest.approx(1040)
+    assert ShareHolding.get_holding(buyer.id, company.id).shares == 4
+    assert ShareHolding.get_holding(owner.id, company.id).shares == 96
+    assert SellOrder.get_by_id(order.id).shares == 6
+
+    # A buyer without enough funds must not move money or shares.
+    poor = make_user("orderpoor", balance=5)
+    client.get("/auth/logout")
+    login(client, "orderpoor@example.com")
+    client.post(f"/stocks/order/{order.id}/buy", data={"shares": "6"})
+    assert User.get_by_id(poor.id).balance == pytest.approx(5)
+    assert ShareHolding.get_holding(poor.id, company.id) is None
+    assert SellOrder.get_by_id(order.id).shares == 6
+
+
+def test_password_reset_token_is_single_use(client, make_user):
+    from models import PasswordResetToken
+
+    user = make_user("resetuser")
+    reset = PasswordResetToken.create(user.id)
+    first = client.post(f"/auth/reset-password/{reset.token}", data={
+        "new_password": "FirstNewPass123", "confirm_password": "FirstNewPass123",
+    })
+    assert first.status_code == 302
+    assert User.get_by_id(user.id).check_password("FirstNewPass123")
+
+    second = client.post(f"/auth/reset-password/{reset.token}", data={
+        "new_password": "SecondNewPass123", "confirm_password": "SecondNewPass123",
+    }, follow_redirects=True)
+    assert second.status_code == 200
+    assert PasswordResetToken.get_by_token(reset.token).used is True
+    assert not User.get_by_id(user.id).check_password("SecondNewPass123")
+
+
+def test_ticket_and_voucher_models_reject_non_finite_amounts():
+    from models import Ticket, Voucher
+
+    with pytest.raises(ValueError):
+        Ticket.create("Bad Ticket", "NaN price", float("nan"))
+    with pytest.raises(ValueError):
+        Voucher.create(float("inf"), created_by=1)
+
+
 def test_coin_flip_only_changes_balance_by_bet(client, make_user):
     make_user("flipper", balance=100)
     login(client, "flipper@example.com")
@@ -288,7 +351,10 @@ def test_frozen_user_cannot_login_or_transfer(client, make_user):
     db.update_one("users", {"id": user.id}, {"is_frozen": False})
     login(client, "frozen@example.com")
     db.update_one("users", {"id": user.id}, {"is_frozen": True})
-    client.post("/banking/transfer_by_username", data={"amount": "10", "recipient_username": "friend"})
+    client.post("/banking/transfer_by_username", data={
+        "amount": "10", "recipient_username": "friend",
+        "transfer_nonce": transfer_nonce(client),
+    })
     assert User.get_by_id(user.id).balance == pytest.approx(100)
     assert User.get_by_username("friend").balance == pytest.approx(0)
 
@@ -369,6 +435,22 @@ def test_card_validation_is_owner_only(client, make_user):
     assert response.get_json()["valid"] is True
 
 
+def test_card_transfer_lookup_does_not_leak_balance(client, make_user):
+    from models import PrepaidCard
+
+    sender = make_user("lookupsender", balance=0)
+    recipient = make_user("lookuprecipient", balance=0)
+    sender_card = PrepaidCard.create(sender.id, 10, "Sender")
+    recipient_card = PrepaidCard.create(recipient.id, 90, "Recipient")
+    login(client, "lookupsender@example.com")
+
+    assert client.get(f"/api/cards/validate/{recipient_card.card_number}").status_code == 403
+    payload = client.get(f"/api/cards/lookup/{recipient_card.card_number}").get_json()
+    assert payload["valid"] is True and payload["type"] == "prepaid"
+    assert "balance" not in payload
+    assert client.get(f"/api/cards/lookup/{sender_card.card_number}").status_code == 200
+
+
 def test_card_load_and_transfer_are_atomic(client, make_user):
     sender = make_user("cardsender", balance=100)
     recipient = make_user("cardrecipient", balance=0)
@@ -396,6 +478,46 @@ def test_card_load_and_transfer_are_atomic(client, make_user):
         "amount": "1000",
     })
     assert PrepaidCard.get_by_card_number(sender_card.card_number).balance == pytest.approx(25)
+
+
+def test_prepaid_card_withdraw_is_atomic(client, make_user):
+    from models import PrepaidCard
+
+    user = make_user("cardwithdrawer", balance=10)
+    card = PrepaidCard.create(user.id, 50, "Withdrawer")
+    login(client, "cardwithdrawer@example.com")
+
+    client.post("/cards/withdraw", data={"card_number": card.card_number, "amount": "20"})
+    assert User.get_by_id(user.id).balance == pytest.approx(30)
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(30)
+
+    client.post("/cards/withdraw", data={"card_number": card.card_number, "amount": "1000"})
+    assert User.get_by_id(user.id).balance == pytest.approx(30)
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(30)
+
+
+def test_credit_card_bill_payment_is_atomic_and_capped(client, make_user):
+    from models import CreditCard
+
+    user = make_user("creditpayer", balance=100)
+    card = CreditCard.create(user.id, 200, "Payer")
+    assert card.make_purchase(50, "Test purchase")
+    login(client, "creditpayer@example.com")
+
+    client.post("/cards/pay-credit", data={"card_number": card.card_number, "amount": "30"})
+    assert User.get_by_id(user.id).balance == pytest.approx(70)
+    refreshed = CreditCard.get_by_card_number(card.card_number)
+    assert refreshed.outstanding_balance == pytest.approx(20)
+    assert refreshed.available_credit == pytest.approx(180)
+
+    client.post("/cards/pay-credit", data={"card_number": card.card_number, "amount": "100"})
+    assert User.get_by_id(user.id).balance == pytest.approx(50)
+    refreshed = CreditCard.get_by_card_number(card.card_number)
+    assert refreshed.outstanding_balance == pytest.approx(0)
+    assert refreshed.available_credit == pytest.approx(200)
+
+    client.post("/cards/pay-credit", data={"card_number": card.card_number, "amount": "10"})
+    assert User.get_by_id(user.id).balance == pytest.approx(50)
 
 
 def test_card_request_approval_debits_balance(admin_client, make_user):
@@ -504,7 +626,7 @@ def test_trivia_rewards_require_server_attempt(client, make_user):
     assert replay.status_code == 400
 
 
-def test_login_uses_long_lived_named_session_and_remember_cookies(client, make_user):
+def test_login_uses_named_session_and_remember_cookies(client, make_user):
     from datetime import timedelta
 
     make_user("sessionuser", balance=0)
@@ -512,8 +634,8 @@ def test_login_uses_long_lived_named_session_and_remember_cookies(client, make_u
     cookies = response.headers.getlist("Set-Cookie")
     assert any(cookie.startswith("cfb_session=") for cookie in cookies)
     assert any(cookie.startswith("cfb_remember=") for cookie in cookies)
-    assert client.application.config["PERMANENT_SESSION_LIFETIME"] >= timedelta(days=3650)
-    assert client.application.config["REMEMBER_COOKIE_DURATION"] >= timedelta(days=3650)
+    assert client.application.config["PERMANENT_SESSION_LIFETIME"] >= timedelta(days=30)
+    assert client.application.config["REMEMBER_COOKIE_DURATION"] >= timedelta(days=30)
     assert client.get("/dashboard").status_code == 200
 
 
@@ -572,13 +694,52 @@ def test_qr_transfer_moves_money_atomically(client, make_user):
     sender = make_user("qrsender", balance=100)
     recipient = make_user("qrrecipient", balance=0)
     login(client, "qrsender@example.com")
+    page = client.get("/banking/transfer")
+    assert page.status_code == 200
+    nonce = page.data.decode().split('name="qr_nonce" value="', 1)[1].split('"', 1)[0]
     response = client.post("/banking/transfer_by_qr", data={
         "qr_data": f"CFB-PAY:{recipient.id}:25.50:Test payment",
         "amount": "25.50",
+        "qr_nonce": nonce,
     }, follow_redirects=False)
     assert response.status_code == 302
     assert User.get_by_id(sender.id).balance == pytest.approx(74.50)
     assert User.get_by_id(recipient.id).balance == pytest.approx(25.50)
+    location = response.headers["Location"]
+    assert "/banking/receipt/" in location
+    receipt = client.get(location)
+    assert receipt.status_code == 200
+    assert b"Payment Successful" in receipt.data
+    client.post("/auth/logout")
+    login(client, "qrrecipient@example.com")
+    assert client.get(location).status_code == 404
+
+
+def test_qr_transfer_rejects_replayed_nonce(client, make_user):
+    sender = make_user("qrreplay", balance=100)
+    recipient = make_user("qrreplaytarget", balance=0)
+    login(client, "qrreplay@example.com")
+    page = client.get("/banking/transfer")
+    nonce = page.data.decode().split('name="qr_nonce" value="', 1)[1].split('"', 1)[0]
+    payload = {"qr_data": f"CFB-PAY:{recipient.id}:10:Test", "amount": "10", "qr_nonce": nonce}
+    assert client.post("/banking/transfer_by_qr", data=payload).status_code == 302
+    assert User.get_by_id(sender.id).balance == pytest.approx(90)
+    assert client.post("/banking/transfer_by_qr", data=payload).status_code == 302
+    assert User.get_by_id(sender.id).balance == pytest.approx(90)
+
+
+def test_qr_resolve_returns_verified_recipient(client, make_user):
+    make_user("qrresolver", balance=10)
+    recipient = make_user("qrresolved", balance=0)
+    login(client, "qrresolver@example.com")
+    response = client.post("/api/qr/resolve", data={
+        "qr_data": f"CFB-PAY:{recipient.id}:0:Payment",
+    })
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["success"] is True
+    assert payload["recipient"]["username"] == "qrresolved"
+    assert "account_number" in payload["recipient"]
 
 
 def test_passbook_page_renders_realistic_statement(client, make_user):
@@ -619,3 +780,471 @@ def test_passbook_date_filter_and_pdf_download(client, make_user):
     filtered_pdf = client.get("/banking/download_passbook?start=2099-01-01&end=2099-12-31")
     assert filtered_pdf.status_code == 200
     assert filtered_pdf.data.startswith(b"%PDF-")
+
+
+# ─── Card system and admin controls ─────────────────────────────────────────
+
+def test_admin_delete_user_cascades_owned_records(admin_client, make_user):
+    from models import Company, Product, ShareHolding
+
+    owner = make_user("deleteowner", balance=100)
+    company = Company.create("Delete Corp", "DEL", "Delete test", owner.id, 10)
+    ShareHolding.create(owner.id, company.id, 10)
+    product = Product.create("Delete Product", "Disposable", 10, owner.id, quantity=1)
+
+    response = admin_client.post(f"/admin/delete_user/{owner.id}", follow_redirects=True)
+    assert response.status_code == 200
+    assert User.get_by_id(owner.id) is None
+    assert db.find_one("companies", {"id": company.id}) is None
+    assert db.find_one("share_holdings", {"company_id": company.id}) is None
+    assert db.find_one("products", {"id": product.id}) is None
+    assert User.get_by_email("admin@bank.com") is not None
+
+
+def test_admin_creates_prepaid_card_and_debits_owner(admin_client, make_user):
+    user = make_user("cardcreated", balance=200)
+    response = admin_client.post("/admin/cards/prepaid/create", data={
+        "user_id": str(user.id), "initial_balance": "50",
+        "card_holder_name": "Card Created",
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    cards = PrepaidCard.get_user_cards(user.id)
+    assert len(cards) == 1
+    assert cards[0].balance == pytest.approx(50)
+    assert cards[0].card_holder_name == "Card Created"
+    assert User.get_by_id(user.id).balance == pytest.approx(150)
+    assert any(t["user_id"] == user.id and t["type"] == "debit"
+               for t in db.find_all("transactions"))
+
+
+def test_admin_prepaid_adjustment_records_correct_bank_direction(admin_client, make_user):
+    user = make_user("cardadjust", balance=100)
+    admin_client.post("/admin/cards/prepaid/create", data={
+        "user_id": str(user.id), "initial_balance": "20", "card_holder_name": "Adjust",
+    })
+    card = PrepaidCard.get_user_cards(user.id)[0]
+
+    admin_client.post(f"/admin/cards/prepaid/{card.card_number}/edit", data={
+        "card_holder_name": "Adjust", "balance_change": "10",
+    })
+    assert User.get_by_id(user.id).balance == pytest.approx(70)
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(30)
+    bank_tx = [item for item in db.find_all("transactions")
+               if item["description"] == "Admin prepaid card balance adjustment"]
+    assert bank_tx[-1]["type"] == "debit"
+
+    admin_client.post(f"/admin/cards/prepaid/{card.card_number}/edit", data={
+        "card_holder_name": "Adjust", "balance_change": "-5",
+    })
+    assert User.get_by_id(user.id).balance == pytest.approx(75)
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(25)
+    bank_tx = [item for item in db.find_all("transactions")
+               if item["description"] == "Admin prepaid card balance adjustment"]
+    assert bank_tx[-1]["type"] == "credit"
+
+
+def test_admin_cannot_issue_duplicate_prepaid_card(admin_client, make_user):
+    user = make_user("cardduplicate", balance=200)
+    payload = {"user_id": str(user.id), "initial_balance": "10", "card_holder_name": "Owner"}
+    admin_client.post("/admin/cards/prepaid/create", data=payload)
+    admin_client.post("/admin/cards/prepaid/create", data=payload)
+    assert len(PrepaidCard.get_user_cards(user.id)) == 1
+    assert User.get_by_id(user.id).balance == pytest.approx(190)
+
+
+def test_admin_card_creation_requires_admin(client, make_user):
+    user = make_user("notadmin", balance=100)
+    login(client, "notadmin@example.com")
+    client.post("/admin/cards/prepaid/create", data={
+        "user_id": str(user.id), "initial_balance": "10", "card_holder_name": "Nope",
+    })
+    assert PrepaidCard.get_user_cards(user.id) == []
+
+
+def test_admin_can_suspend_activate_and_archive_card(admin_client, make_user):
+    user = make_user("cardlifecycle", balance=100)
+    admin_client.post("/admin/cards/prepaid/create", data={
+        "user_id": str(user.id), "initial_balance": "40", "card_holder_name": "Lifecycle",
+    })
+    card = PrepaidCard.get_user_cards(user.id)[0]
+
+    admin_client.post(f"/admin/cards/prepaid/{card.card_number}/suspend")
+    assert PrepaidCard.get_by_card_number(card.card_number).status == "suspended"
+    assert PrepaidCard.get_by_card_number(card.card_number).is_active is False
+
+    admin_client.post(f"/admin/cards/prepaid/{card.card_number}/activate")
+    assert PrepaidCard.get_by_card_number(card.card_number).status == "active"
+
+    admin_client.post(f"/admin/cards/prepaid/{card.card_number}/archive")
+    archived = PrepaidCard.get_by_card_number(card.card_number)
+    assert archived.status == "archived"
+    assert archived.balance == pytest.approx(0)
+    assert User.get_by_id(user.id).balance == pytest.approx(100)
+
+
+def test_card_request_approval_rolls_back_when_funds_missing(admin_client, make_user):
+    from models import CardRequest
+    user = make_user("poorrequester", balance=10)
+    request = CardRequest.create(user.id, "prepaid", 50, 0)
+    admin_client.post(f"/admin/cards/requests/{request.id}/approve", data={"admin_notes": "no"})
+    assert CardRequest.get_by_id(request.id).status == "pending"
+    assert PrepaidCard.get_user_cards(user.id) == []
+    assert User.get_by_id(user.id).balance == pytest.approx(10)
+
+
+def test_user_card_request_rejects_duplicate_pending(client, make_user):
+    user = make_user("requestduplicate", balance=100)
+    login(client, "requestduplicate@example.com")
+    payload = {"card_type": "prepaid", "initial_balance": "10"}
+    client.post("/cards/request", data=payload)
+    client.post("/cards/request", data=payload)
+    assert len([r for r in __import__("models").CardRequest.get_user_requests(user.id)
+                if r.status == "pending"]) == 1
+
+
+def test_admin_credit_card_creation_and_limit_validation(admin_client, make_user):
+    from models import CreditCard
+    user = make_user("creditowner", balance=0)
+    response = admin_client.post("/admin/cards/credit/create", data={
+        "user_id": str(user.id), "credit_limit": "500", "interest_rate": "18",
+        "card_holder_name": "Credit Owner",
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    cards = CreditCard.get_user_cards(user.id)
+    assert len(cards) == 1 and cards[0].credit_limit == pytest.approx(500)
+    admin_client.post(f"/admin/cards/credit/{cards[0].card_number}/archive")
+    assert CreditCard.get_by_card_number(cards[0].card_number).status == "archived"
+
+
+def test_admin_dashboard_contains_card_and_payment_metrics(admin_client, make_user):
+    make_user("metricuser", balance=50)
+    response = admin_client.get("/admin")
+    assert response.status_code == 200
+    body = response.data.decode()
+    assert "Issued Cards" in body
+    assert "Paid Payments" in body
+    assert "API Integration Status" in body
+
+
+# ─── Games ─────────────────────────────────────────────────────────────────
+
+def test_every_game_page_opens(client, make_user):
+    make_user("allgames", balance=100)
+    login(client, "allgames@example.com")
+    paths = [
+        "/games", "/games/coin-flip", "/games/dice-roll", "/games/card-draw",
+        "/games/lucky-number", "/games/slot-machine", "/games/mystery-box",
+        "/games/lightning-strike", "/games/fast-typer", "/games/pattern-match",
+        "/games/color-match", "/games/reaction-time", "/games/word-scramble",
+        "/games/number-memory", "/games/math-quiz", "/games/business-empire",
+        "/games/bank-tycoon", "/games/spin-wheel", "/games/calculator",
+        "/games/investment-simulator", "/games/budget-challenge", "/games/trivia",
+    ]
+    for path in paths:
+        response = client.get(path)
+        assert response.status_code == 200, path
+
+
+def test_luck_games_are_server_authoritative(client, make_user):
+    user = make_user("luckgames", balance=1000)
+    login(client, "luckgames@example.com")
+    for path, payload in [
+        ("/games/coin-flip/play", {"bet": "10", "choice": "heads"}),
+        ("/games/dice-roll/play", {"bet": "10", "guess": "3"}),
+        ("/games/card-draw/play", {"bet": "10"}),
+        ("/games/lucky-number/play", {"bet": "10", "guess": "5"}),
+        ("/games/slot-machine/play", {"bet": "10"}),
+        ("/games/lightning-strike/play", {"bet": "10"}),
+    ]:
+        response = client.post(path, data=payload)
+        assert response.status_code == 200, path
+        assert response.get_json()["success"] is True, path
+    assert User.get_by_id(user.id).balance >= 0
+    # A card-draw tie is a push and intentionally writes no ledger entry.
+    assert len(db.find_all("transactions")) >= 5
+
+
+def test_reaction_time_completion_after_real_elapsed_time(client, make_user):
+    user = make_user("reactgamer", balance=0)
+    login(client, "reactgamer@example.com")
+    client.get("/games/reaction-time")
+    with client.session_transaction() as sess:
+        sess["game_start_reaction_time"] = time.time() - 10
+    response = client.post("/games/reaction-time/complete", data={"avg_time": "250"})
+    assert response.status_code == 200
+    assert response.get_json()["success"] is True
+    assert User.get_by_id(user.id).balance > 0
+
+    # Client-submitted timing cannot mint another payout on the same day.
+    balance = User.get_by_id(user.id).balance
+    client.get("/games/reaction-time")
+    with client.session_transaction() as sess:
+        sess["game_start_reaction_time"] = time.time() - 10
+    replay = client.post("/games/reaction-time/complete", data={"avg_time": "120"})
+    assert replay.get_json()["reward"] == 0
+    assert User.get_by_id(user.id).balance == pytest.approx(balance)
+
+
+def test_spin_wheel_can_only_pay_once_per_day(client, make_user):
+    user = make_user("spinner", balance=0)
+    login(client, "spinner@example.com")
+    first = client.post("/games/spin-wheel/spin")
+    assert first.status_code == 200
+    balance_after_first = User.get_by_id(user.id).balance
+    second = client.post("/games/spin-wheel/spin")
+    assert second.status_code == 400
+    assert User.get_by_id(user.id).balance == pytest.approx(balance_after_first)
+
+
+def test_payment_api_is_idempotent_for_same_session(client, make_user):
+    from models import APIToken, PaymentRequest
+    merchant = make_user("idempotentmerchant", balance=0)
+    token = APIToken.create(merchant.id, "shop", "Shop")
+    params = {
+        "token": token.token, "requiredamount": "75", "session_key": "same-session",
+        "final_url": "https://example.com/done", "idempotency_key": "same-idempotency",
+    }
+    first = client.get("/api/pay/initiate", query_string=params)
+    second = client.get("/api/pay/initiate", query_string=params)
+    assert first.status_code == 200 and second.status_code == 200
+    assert first.get_json()["txn"] == second.get_json()["txn"]
+    assert len(PaymentRequest.get_by_merchant(merchant.id)) == 1
+
+    conflict = client.get("/api/pay/initiate", query_string={
+        **params, "requiredamount": "99",
+    })
+    assert conflict.status_code == 409
+
+
+def test_qr_transfer_creates_receipt_for_sender(client, make_user):
+    sender = make_user("receiptsender", balance=100)
+    recipient = make_user("receiptrecipient", balance=0)
+    login(client, "receiptsender@example.com")
+    page = client.get("/banking/transfer")
+    nonce = page.data.decode().split('name="qr_nonce" value="', 1)[1].split('"', 1)[0]
+    response = client.post("/banking/transfer_by_qr", data={
+        "qr_data": f"CFB-PAY:{recipient.id}:0:Receipt test", "amount": "12.50",
+        "qr_nonce": nonce,
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    assert "/banking/receipt/" in response.headers["Location"]
+    assert "/banking/banking/" not in response.headers["Location"]
+    receipt = client.get(response.headers["Location"])
+    assert receipt.status_code == 200
+    assert b"Payment Successful" in receipt.data
+    assert b"12.50" in receipt.data
+    assert User.get_by_id(sender.id).balance == pytest.approx(87.50)
+
+
+def test_qr_transfer_requires_nonce(client, make_user):
+    sender = make_user("noncesender", balance=100)
+    recipient = make_user("noncerecipient", balance=0)
+    login(client, "noncesender@example.com")
+    client.post("/banking/transfer_by_qr", data={
+        "qr_data": f"CFB-PAY:{recipient.id}:0:No nonce", "amount": "5",
+    })
+    assert User.get_by_id(sender.id).balance == pytest.approx(100)
+    assert User.get_by_id(recipient.id).balance == pytest.approx(0)
+
+
+def test_user_card_page_shows_card_activity_after_load(client, admin_client, make_user):
+    user = make_user("activityowner", balance=100)
+    admin_client.post("/admin/cards/prepaid/create", data={
+        "user_id": str(user.id), "initial_balance": "10", "card_holder_name": "Activity",
+    })
+    card = PrepaidCard.get_user_cards(user.id)[0]
+    admin_client.post("/auth/logout")
+    login(client, "activityowner@example.com")
+    response = client.post("/cards/load_balance", data={
+        "card_number": card.card_number, "amount": "5",
+    })
+    assert response.status_code == 302
+    page = client.get("/cards")
+    assert page.status_code == 200
+    assert b"Recent Card Activity" in page.data
+    assert card.card_number.encode() in page.data
+    assert b"Balance loaded from bank account" in page.data
+
+
+def test_user_can_request_and_admin_can_approve_credit_card(client, make_user):
+    from models import CreditCard
+    user = make_user("creditrequester", balance=0)
+    login(client, "creditrequester@example.com")
+    response = client.post("/cards/request", data={
+        "card_type": "credit", "credit_limit": "750", "initial_balance": "0",
+    })
+    assert response.status_code == 302
+    pending = __import__("models").CardRequest.get_pending()
+    assert len(pending) == 1 and pending[0].card_type == "credit"
+    client.post("/auth/logout")
+    login(client, "admin@bank.com", "TestAdminPass123")
+    client.post(f"/admin/cards/requests/{pending[0].id}/approve", data={"admin_notes": "ok"})
+    cards = CreditCard.get_user_cards(user.id)
+    assert len(cards) == 1
+    assert cards[0].credit_limit == pytest.approx(750)
+
+
+def test_payment_api_charges_prepaid_card_atomically(client, make_user):
+    from models import PaymentRequest, PrepaidCard
+    merchant = make_user("cardmerchant", balance=0)
+    payer = make_user("cardpayer", balance=0)
+    card = PrepaidCard.create(payer.id, 100, "Card Payer")
+    payment = PaymentRequest.create(merchant.id, 40, "https://example.com/done",
+                                    "sess-card", "Card Shop")
+    login(client, "cardpayer@example.com")
+    response = client.post(f"/pay?q={payment.txn_code}", data={
+        "payment_method": "prepaid_card", "card_number": card.card_number,
+        "card_pin": card.plain_pin,
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(60)
+    assert User.get_by_id(merchant.id).balance == pytest.approx(40)
+    assert PaymentRequest.get_by_txn(payment.txn_code).status == "paid"
+
+    client.post(f"/pay?q={payment.txn_code}", data={
+        "payment_method": "prepaid_card", "card_number": card.card_number,
+        "card_pin": card.plain_pin,
+    }, follow_redirects=False)
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(60)
+    assert User.get_by_id(merchant.id).balance == pytest.approx(40)
+
+
+def test_transfer_form_nonce_prevents_duplicate_submission(client, make_user):
+    sender = make_user("dupsender", balance=100)
+    recipient = make_user("duprecipient", balance=0)
+    login(client, "dupsender@example.com")
+    nonce = transfer_nonce(client)
+    payload = {"amount": "30", "recipient_username": "duprecipient",
+               "transfer_nonce": nonce}
+    assert client.post("/banking/transfer_by_username", data=payload).status_code == 302
+    assert User.get_by_id(sender.id).balance == pytest.approx(70)
+    assert User.get_by_id(recipient.id).balance == pytest.approx(30)
+    assert client.post("/banking/transfer_by_username", data=payload).status_code == 302
+    assert User.get_by_id(sender.id).balance == pytest.approx(70)
+    assert User.get_by_id(recipient.id).balance == pytest.approx(30)
+
+
+def test_transfer_without_form_nonce_is_rejected(client, make_user):
+    sender = make_user("noncesender", balance=100)
+    recipient = make_user("noncerecipient", balance=0)
+    login(client, "noncesender@example.com")
+    client.post("/banking/transfer_by_username", data={
+        "amount": "30", "recipient_username": "noncerecipient",
+    })
+    assert User.get_by_id(sender.id).balance == pytest.approx(100)
+    assert User.get_by_id(recipient.id).balance == pytest.approx(0)
+
+
+def test_card_checkout_rolls_back_all_items_on_failure(client, make_user):
+    from models import CartItem, PrepaidCard, Product
+    seller = make_user("checkoutseller", balance=0)
+    buyer = make_user("checkoutbuyer", balance=0)
+    card = PrepaidCard.create(buyer.id, 100, "Checkout Buyer")
+    first = Product.create("First", "Available", 10, seller.id, quantity=1)
+    second = Product.create("Second", "Out of stock", 10, seller.id, quantity=0)
+    CartItem.create(buyer.id, "product", first.id, 1)
+    CartItem.create(buyer.id, "product", second.id, 1)
+    login(client, "checkoutbuyer@example.com")
+    response = client.post("/cards/checkout", data={
+        "card_number": card.card_number, "card_type": "prepaid",
+        "card_pin": card.plain_pin,
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(100)
+    assert Product.get_by_id(first.id).quantity == 1
+    assert Product.get_by_id(second.id).quantity == 0
+    assert len(CartItem.get_user_cart(buyer.id)) == 2
+    assert db.find_all("orders") == []
+
+
+def test_cart_checkout_rolls_back_after_partial_failure(client, make_user):
+    from models import CartItem, Product
+
+    seller_one = make_user("rollbackseller1", balance=0)
+    seller_two = make_user("rollbackseller2", balance=0)
+    buyer = make_user("rollbackbuyer", balance=200)
+    first = Product.create("Rollback One", "Available", 10, seller_one.id, quantity=1)
+    second = Product.create("Rollback Two", "Seller removed", 10, seller_two.id, quantity=1)
+    CartItem.create(buyer.id, "product", first.id, 1)
+    CartItem.create(buyer.id, "product", second.id, 1)
+    with db.atomic() as data:
+        data["users"] = [u for u in data.get("users", []) if u.get("id") != seller_two.id]
+    login(client, "rollbackbuyer@example.com")
+
+    response = client.post("/cart/checkout", data={"payment_method": "balance"},
+                           follow_redirects=False)
+    assert response.status_code == 302
+    assert User.get_by_id(buyer.id).balance == pytest.approx(200)
+    assert User.get_by_id(seller_one.id).balance == pytest.approx(0)
+    assert Product.get_by_id(first.id).quantity == 1
+    assert Product.get_by_id(second.id).quantity == 1
+    assert len(CartItem.get_user_cart(buyer.id)) == 2
+    assert db.find_all("orders") == []
+
+
+def test_non_finite_transfer_amount_is_rejected(client, make_user):
+    sender = make_user("nansender", balance=100)
+    make_user("nanrecipient", balance=0)
+    login(client, "nansender@example.com")
+    client.post("/banking/transfer_by_username", data={
+        "amount": "nan", "recipient_username": "nanrecipient",
+        "transfer_nonce": transfer_nonce(client),
+    })
+    assert User.get_by_id(sender.id).balance == pytest.approx(100)
+    assert User.get_by_username("nanrecipient").balance == pytest.approx(0)
+
+
+def test_payment_page_accepts_its_prefixed_card_fields(client, make_user):
+    from models import PaymentRequest, PrepaidCard
+    merchant = make_user("uimerchant", balance=0)
+    payer = make_user("uipayer", balance=0)
+    card = PrepaidCard.create(payer.id, 80, "UI Payer")
+    payment = PaymentRequest.create(merchant.id, 25, "https://example.com/done",
+                                    "sess-ui", "UI Shop")
+    login(client, "uipayer@example.com")
+    response = client.post(f"/pay?q={payment.txn_code}", data={
+        "payment_method": "prepaid_card",
+        "card_number_prepaid": card.card_number,
+        "card_pin_prepaid": card.plain_pin,
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    assert "example.com/done" in response.headers["Location"]
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(55)
+    assert User.get_by_id(merchant.id).balance == pytest.approx(25)
+
+
+def test_admin_card_approval_works_with_csrf_enabled(admin_client, make_user):
+    from models import CardRequest
+    user = make_user("csrfrequester", balance=0)
+    request = CardRequest.create(user.id, "credit", 0, 500)
+    app = admin_client.application
+    app.config["CSRF_ENABLED"] = True
+    try:
+        page = admin_client.get("/admin/cards")
+        token = page.data.decode().split('name="csrf-token" content="', 1)[1].split('"', 1)[0]
+        response = admin_client.post(
+            f"/admin/cards/requests/{request.id}/approve",
+            data={"admin_notes": "csrf ok", "csrf_token": token},
+            follow_redirects=False,
+        )
+        assert response.status_code == 302
+        assert CardRequest.get_by_id(request.id).status == "approved"
+    finally:
+        app.config["CSRF_ENABLED"] = False
+
+
+def test_payment_initiation_api_accepts_post_without_browser_csrf(client, make_user):
+    from models import APIToken
+    merchant = make_user("postmerchant", balance=0)
+    token = APIToken.create(merchant.id, "post-key", "POST Shop")
+    app = client.application
+    app.config["CSRF_ENABLED"] = True
+    try:
+        response = client.post("/api/pay/initiate", data={
+            "token": token.token, "requiredamount": "12.50",
+            "session_key": "post-session", "final_url": "https://example.com/done",
+        })
+        assert response.status_code == 200
+        assert response.get_json()["status"] == "pending"
+    finally:
+        app.config["CSRF_ENABLED"] = False

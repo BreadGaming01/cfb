@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Withdraw from Card - Chaddi Fun Bank{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-7">
+        <div class="space-card p-4">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h3 class="mb-0"><i class="bi bi-cash-stack"></i> Withdraw from Card</h3>
+                <a href="{{ url_for('cards.my_cards') }}" class="btn btn-outline-light btn-sm">Back to Cards</a>
+            </div>
+            <p class="text-muted">Move money from a prepaid card back into your bank account.</p>
+            {% if prepaid_cards %}
+            <form method="POST" action="{{ url_for('cards.withdraw_balance') }}">
+                <div class="mb-3">
+                    <label class="form-label" for="card_number">Prepaid Card</label>
+                    <select class="form-select" id="card_number" name="card_number" required>
+                        <option value="">Choose a card</option>
+                        {% for card in prepaid_cards if card.is_active %}
+                        <option value="{{ card.card_number }}">{{ card.card_number }} — {{ "%.2f"|format(card.balance) }} BRAD</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="amount">Amount (BRAD)</label>
+                    <input class="form-control" id="amount" name="amount" type="number" min="0.01" step="0.01" required>
+                </div>
+                <button type="submit" class="btn btn-success"><i class="bi bi-arrow-down-circle"></i> Withdraw to Bank Account</button>
+            </form>
+            {% else %}
+            <div class="alert alert-info mb-0">You do not have an active prepaid card. Request one from the Cards page.</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

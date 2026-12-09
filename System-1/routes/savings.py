@@ -1,7 +1,9 @@
+import math
+from datetime import datetime
+
 from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_required, current_user
 from models import PiggyBank, Budget
-from datetime import datetime
 from utils.email_sender import send_piggy_bank_email
 
 savings_bp = Blueprint('savings', __name__)
@@ -21,7 +23,7 @@ def create_piggy_bank():
             target_amount = float(request.form.get('target_amount', 0))
             target_date = request.form.get('target_date')
             
-            if target_amount <= 0:
+            if not math.isfinite(target_amount) or target_amount <= 0:
                 flash('Please enter a valid target amount', 'error')
             else:
                 piggy_bank = PiggyBank.create(current_user.id, name, target_amount, target_date)
@@ -48,7 +50,7 @@ def create_piggy_bank():
 def add_to_piggy_bank(bank_id):
     try:
         amount = float(request.form.get('amount', 0))
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             flash('Please enter a valid amount', 'error')
         else:
             piggy_banks = PiggyBank.get_user_piggy_banks(current_user.id)
@@ -92,7 +94,7 @@ def create_budget():
     if request.method == 'POST':
         try:
             total_budget = float(request.form.get('total_budget', 0))
-            if total_budget <= 0:
+            if not math.isfinite(total_budget) or total_budget <= 0:
                 flash('Please enter a valid budget amount', 'error')
             else:
                 categories = {

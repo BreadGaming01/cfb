@@ -1,15 +1,19 @@
 
+import logging
+
 from flask import Blueprint, render_template, request, jsonify, flash, redirect, url_for, session
 from flask_login import login_required, current_user
 from models import User
 from utils.db import db
 import json
+import math
 import random
 import secrets
 from datetime import datetime, timedelta
 
 from utils.security import rate_limit
 
+logger = logging.getLogger(__name__)
 gamification_bp = Blueprint('gamification', __name__)
 
 # Import mini game routes
@@ -32,8 +36,8 @@ class GameFeatures:
             transactions = data.get('transactions', [])
             user_transactions = [t for t in transactions if t.get('user_id') == user.id]
             points += len(user_transactions) * 10  # 10 points per transaction
-        except:
-            pass
+        except Exception:
+            logger.exception("Could not calculate transaction points for user %s", user.id)
         
         # Calculate level (every 1000 points = 1 level)
         level = max(1, points // 1000)
@@ -91,16 +95,9 @@ def spin_wheel():
 
 @gamification_bp.route('/games/spin-wheel/spin', methods=['POST'])
 @login_required
+@rate_limit('spin_wheel', limit=5, window_seconds=60)
 def spin_wheel_action():
-    """Process spin wheel action"""
-    # Check if user has spun today
-    last_spin = getattr(current_user, 'last_spin', None)
-    today = datetime.now().date()
-    
-    if last_spin and last_spin == today.isoformat():
-        return jsonify({'error': 'You can only spin once per day!'}), 400
-    
-    # Define prizes
+    """Process the once-per-day spin atomically."""
     prizes = [
         {'name': '50 BRAD', 'amount': 50, 'probability': 30},
         {'name': '100 BRAD', 'amount': 100, 'probability': 20},
@@ -108,34 +105,35 @@ def spin_wheel_action():
         {'name': '500 BRAD', 'amount': 500, 'probability': 10},
         {'name': 'Better Luck!', 'amount': 0, 'probability': 25}
     ]
-    
-    # Select random prize based on probability
     rand_num = random.randint(1, 100)
     cumulative = 0
-    selected_prize = prizes[-1]  # Default to last prize
-    
+    selected_prize = prizes[-1]
     for prize in prizes:
         cumulative += prize['probability']
         if rand_num <= cumulative:
             selected_prize = prize
             break
-    
-    # Award prize
-    if selected_prize['amount'] > 0:
-        current_user.update_balance(selected_prize['amount'], f"Lucky spin reward: {selected_prize['name']}")
-    
-    # Update last spin date
-    try:
-        data = db._read_encrypted()
-        users = data.get('users', [])
-        for user in users:
-            if user.get('id') == current_user.id:
-                user['last_spin'] = today.isoformat()
-                break
-        db._write_encrypted(data)
-    except:
-        pass
-    
+
+    today = datetime.now().date().isoformat()
+    with db.atomic() as data:
+        user = next((u for u in data.get('users', []) if u.get('id') == current_user.id), None)
+        if user is None:
+            return jsonify({'error': 'Account not found'}), 404
+        if user.get('is_frozen'):
+            return jsonify({'error': 'Your account is frozen'}), 403
+        if user.get('last_spin') == today:
+            return jsonify({'error': 'You can only spin once per day!'}), 400
+        current_balance = float(user.get('balance', 0))
+        if not math.isfinite(current_balance):
+            return jsonify({'error': 'Account balance is invalid. Contact support.'}), 400
+        user['last_spin'] = today
+        if selected_prize['amount'] > 0:
+            user['balance'] = round(current_balance + selected_prize['amount'], 2)
+            current_user.balance = user['balance']
+            from models import _append_transaction
+            _append_transaction(data, current_user.id, 'credit', selected_prize['amount'],
+                                user['balance'], f"Lucky spin reward: {selected_prize['name']}")
+
     return jsonify({
         'prize': selected_prize['name'],
         'amount': selected_prize['amount'],

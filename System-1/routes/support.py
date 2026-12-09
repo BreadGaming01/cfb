@@ -13,9 +13,12 @@ def support_chat():
 @support_bp.route('/ask', methods=['POST'])
 @login_required
 def ask_support():
-    query = request.json.get('query')
+    payload = request.get_json(silent=True) or {}
+    query = str(payload.get('query') or '').strip()
     if not query:
         return jsonify({'error': 'No query provided'}), 400
+    if len(query) > 4000:
+        return jsonify({'error': 'Query is too long'}), 400
         
     # Check if OpenAI API key is available in environment
     openai_api_key = os.environ.get('OPENAI_API_KEY')

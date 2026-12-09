@@ -1,3 +1,5 @@
+import math
+
 from flask import Blueprint, request, jsonify, render_template, redirect, url_for, flash
 from flask_login import login_required, current_user
 from urllib.parse import urlencode
@@ -45,39 +47,43 @@ def revoke_token(token_id):
 
 # ─── Payment Initiation API ──────────────────────────────────────────────────
 
-@payment_api_bp.route('/api/pay/initiate')
+@payment_api_bp.route('/api/pay/initiate', methods=['GET', 'POST'])
 def initiate_payment():
     """
-    GET /api/pay/initiate
-        ?token=API_KEY
-        &requiredamount=50
-        &session_key=MERCHANT_GENERATED_KEY
-        &final_url=https://yoursite.com/done
+    Initiate a payment request.
 
-    Returns a JSON with a payment_url to redirect the customer to.
-    After payment, CFB redirects the customer to final_url with session_key appended.
+    GET/POST /api/pay/initiate
+        token=API_KEY
+        requiredamount=50
+        session_key=MERCHANT_GENERATED_KEY
+        final_url=https://yoursite.com/done
+        idempotency_key=optional-unique-key
+
+    Reusing session_key or idempotency_key returns the original request instead
+    of creating a duplicate payment.
     """
-    token_str      = request.args.get('token', '').strip()
-    required_amount = request.args.get('requiredamount', '').strip()
-    session_key    = request.args.get('session_key', '').strip()
-    final_url      = request.args.get('final_url', '').strip()
+    payload = request.form if request.form else (request.get_json(silent=True) or {})
+    token_str = str(payload.get('token') or request.args.get('token') or '').strip()
+    required_amount = str(payload.get('requiredamount') or request.args.get('requiredamount') or '').strip()
+    session_key = str(payload.get('session_key') or request.args.get('session_key') or '').strip()
+    final_url = str(payload.get('final_url') or request.args.get('final_url') or '').strip()
+    idempotency_key = str(payload.get('idempotency_key') or request.args.get('idempotency_key') or '').strip()
 
     missing = []
-    if not token_str:      missing.append('token')
+    if not token_str: missing.append('token')
     if not required_amount: missing.append('requiredamount')
-    if not session_key:    missing.append('session_key')
-    if not final_url:      missing.append('final_url')
-
+    if not session_key: missing.append('session_key')
+    if not final_url: missing.append('final_url')
     if missing:
-        return jsonify({
-            'error': 'Missing required parameters',
-            'missing': missing
-        }), 400
+        return jsonify({'error': 'Missing required parameters', 'missing': missing}), 400
+    if len(session_key) > 128 or len(idempotency_key) > 128:
+        return jsonify({'error': 'session_key and idempotency_key must be 128 characters or fewer'}), 400
 
     try:
         amount = float(required_amount)
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0 or amount > 1_000_000_000:
             raise ValueError
+        amount = round(amount, 2)
     except ValueError:
         return jsonify({'error': 'requiredamount must be a positive number'}), 400
     final_url = safe_external_url(final_url)
@@ -93,8 +99,11 @@ def initiate_payment():
         amount=amount,
         final_url=final_url,
         session_key=session_key,
-        merchant_name=api_token.merchant_name
+        merchant_name=api_token.merchant_name,
+        idempotency_key=idempotency_key,
     )
+    if round(float(payment_req.amount), 2) != amount:
+        return jsonify({'error': 'This session_key or idempotency_key was already used with a different amount'}), 409
 
     from app import get_base_url
     base_url = get_base_url()
@@ -103,10 +112,11 @@ def initiate_payment():
     return jsonify({
         'payment_url': payment_url,
         'txn': payment_req.txn_code,
-        'amount': amount,
+        'amount': payment_req.amount,
         'ref': payment_req.id,
-        'session_key': session_key,
-        'status': 'pending'
+        'session_key': payment_req.session_key,
+        'status': payment_req.status,
+        'idempotent_reuse': payment_req.status != 'pending' or bool(payment_req.idempotency_key),
     })
 
 
@@ -151,11 +161,20 @@ def pay_merchant():
             return redirect(url_for('payment_api.pay_merchant', q=txn_code))
 
         payment_method = request.form.get('payment_method', 'balance')
-        card_number = (request.form.get('card_number') or '').strip()
-        card_pin = (request.form.get('card_pin') or '').strip()
+        card_suffix = {'prepaid_card': 'prepaid', 'credit_card': 'credit'}.get(payment_method)
+        card_number = (
+            request.form.get(f'card_number_{card_suffix}') if card_suffix else None
+        ) or request.form.get('card_number') or ''
+        card_number = card_number.strip()
+        card_pin = (
+            request.form.get(f'card_pin_{card_suffix}') if card_suffix else None
+        ) or request.form.get('card_pin') or ''
+        card_pin = card_pin.strip()
         try:
             amount = float(payment_req.amount)
         except (TypeError, ValueError):
+            amount = 0.0
+        if not math.isfinite(amount) or amount <= 0:
             flash('This payment request has an invalid amount.', 'error')
             return redirect(url_for('payment_api.pay_merchant', q=txn_code))
 
@@ -215,6 +234,8 @@ def pay_merchant():
 def _settle_payment(payment_req, payer_id: int, amount: float, payment_method: str,
                     card_number: str, card_type: str) -> tuple[bool, str]:
     """Debit the payer and credit the merchant in one atomic transaction."""
+    if not math.isfinite(amount) or amount <= 0:
+        return False, 'Invalid payment amount.'
     with db.atomic() as data:
         users = data.get('users', [])
         payer = next((u for u in users if u.get('id') == payer_id), None)
@@ -226,10 +247,14 @@ def _settle_payment(payment_req, payer_id: int, amount: float, payment_method: s
             return False, 'Account not found.'
         if payer.get('is_frozen') or merchant.get('is_frozen'):
             return False, 'One of the accounts is frozen.'
-        if float(payer.get('balance', 0)) < amount and payment_method == 'balance':
+        payer_balance = float(payer.get('balance', 0))
+        merchant_balance = float(merchant.get('balance', 0))
+        if not math.isfinite(payer_balance) or not math.isfinite(merchant_balance):
+            return False, 'Account balance is invalid.'
+        if payer_balance < amount and payment_method == 'balance':
             return False, 'Insufficient account balance.'
         if payment_method == 'balance':
-            payer['balance'] = round(float(payer.get('balance', 0)) - amount, 2)
+            payer['balance'] = round(payer_balance - amount, 2)
             _append_transaction(data, payer_id, 'debit', amount, payer['balance'],
                                 f'Merchant payment to {merchant.get("username")} (Ref #{request["id"]})')
         elif payment_method == 'prepaid_card':
@@ -237,9 +262,10 @@ def _settle_payment(payment_req, payer_id: int, amount: float, payment_method: s
                          if str(c.get('card_number')) == str(card_number)), None)
             if card is None or card.get('user_id') != payer_id or not card.get('is_active', True):
                 return False, 'Invalid prepaid card.'
-            if float(card.get('balance', 0)) < amount:
+            card_balance = float(card.get('balance', 0))
+            if not math.isfinite(card_balance) or card_balance < amount:
                 return False, 'Insufficient card balance.'
-            card['balance'] = round(float(card.get('balance', 0)) - amount, 2)
+            card['balance'] = round(card_balance - amount, 2)
             _append_card_ledger(data, payer_id, card_number, 'prepaid', amount, 'debit',
                                 f'Merchant payment to {merchant.get("username")} (Ref #{request["id"]})')
         elif payment_method == 'credit_card':
@@ -247,16 +273,20 @@ def _settle_payment(payment_req, payer_id: int, amount: float, payment_method: s
                          if str(c.get('card_number')) == str(card_number)), None)
             if card is None or card.get('user_id') != payer_id or not card.get('is_active', True):
                 return False, 'Invalid credit card.'
-            if float(card.get('available_credit', 0)) < amount:
+            available_credit = float(card.get('available_credit', 0))
+            outstanding = float(card.get('outstanding_balance', 0))
+            if not math.isfinite(available_credit) or not math.isfinite(outstanding):
+                return False, 'Card balance is invalid.'
+            if available_credit < amount:
                 return False, 'Insufficient available credit.'
-            card['available_credit'] = round(float(card.get('available_credit', 0)) - amount, 2)
-            card['outstanding_balance'] = round(float(card.get('outstanding_balance', 0)) + amount, 2)
+            card['available_credit'] = round(available_credit - amount, 2)
+            card['outstanding_balance'] = round(outstanding + amount, 2)
             _append_card_ledger(data, payer_id, card_number, 'credit', amount, 'debit',
                                 f'Merchant payment to {merchant.get("username")} (Ref #{request["id"]})')
         else:
             return False, 'Invalid payment method selected.'
 
-        merchant['balance'] = round(float(merchant.get('balance', 0)) + amount, 2)
+        merchant['balance'] = round(merchant_balance + amount, 2)
         _append_transaction(data, merchant['id'], 'credit', amount, merchant['balance'],
                             f'Payment received from {payer.get("username")} (Ref #{request["id"]})')
         request['status'] = 'paid'

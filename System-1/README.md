@@ -56,7 +56,7 @@ set `PUBLIC_BASE_URL` to the public URL.
 
 Logins are persistent by design:
 
-- Session and remember-me cookies last 10 years and refresh on every request.
+- Session and remember-me cookies last 30 days and refresh on every request.
 - The cookies use app-specific names (`cfb_session`, `cfb_remember`) so they do not
   collide with another Flask app on the same host but a different port.
 - The signing secret is stored under `data/`, so sessions survive application restarts.
@@ -91,6 +91,27 @@ The transfer page supports two camera paths:
 If you need live video scanning from another device, serve the app over HTTPS with a
 reverse proxy (or a self-signed certificate) and open the HTTPS URL on that device.
 
+## Cards
+
+Users can request prepaid or credit cards from **Cards → Request a Card**.
+Prepaid requests may include an initial balance funded from the bank account; credit
+requests include the desired limit. An administrator approves or rejects each request
+in **Admin → Cards**.
+
+The card system supports:
+
+- One-time PIN display at issuance, with only a Werkzeug hash stored.
+- Load, withdraw and card-to-card transfer for prepaid cards.
+- Credit-card spending with available-credit and outstanding-balance tracking.
+- Credit-card bill payments from the bank account at **Cards -> Pay Credit Card**.
+- Server-side card status checks (`active`, `inactive`, `suspended`, `archived`).
+- Admin creation, limit/balance adjustment, activation, suspension and archiving.
+- Refunding a prepaid card balance to the owner's bank account when it is archived.
+- A recent card-activity table on the user's cards page.
+
+Card payments made through the merchant payment API are PIN-protected and settle in
+the same atomic transaction as the merchant credit.
+
 ## Passbook
 
 The passbook page is a print-friendly statement of account with the customer photo,
@@ -124,6 +145,17 @@ See `.env.example` for all supported variables. The important ones are:
 | `ADMIN_EMAIL` / `ADMIN_USERNAME` / `ADMIN_PASSWORD` | Initial administrator account |
 | `CSRF_ENABLED` | Set to `0` only for automated tests |
 | `PUBLIC_BASE_URL` | Absolute base URL used in QR codes and password-reset links |
+| `TRUST_PROXY` | Set to `1` only behind a trusted reverse proxy |
+| `SMTP_HOST` / `SMTP_PORT` | Optional SMTP server; email is disabled when unset |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | Optional SMTP credentials and sender |
+| `SMTP_USE_TLS` / `SMTP_USE_SSL` | SMTP transport security (defaults: TLS on, SSL off) |
+
+### Email
+
+Email delivery is optional. Configure `SMTP_HOST` and the related variables to send
+welcome, password-reset, voucher, loan and receipt messages. If SMTP is not configured,
+the application logs the skipped delivery and the admin **Test Email** page reports a
+failure instead of pretending the message was sent.
 
 ## Data and backups
 
@@ -133,6 +165,11 @@ be decrypted without its matching key. `data/` is excluded from version control.
 
 The administrator console can create a backup before a full reset. Backups are written
 to `data/backups/`.
+
+If the database cannot be decrypted at startup, the application preserves the
+unreadable file in `data/backups/`, restores the newest readable backup when one
+exists, and otherwise starts with an empty database. This keeps startup working while
+never silently deleting the unreadable file.
 
 ## Tests
 
@@ -149,3 +186,5 @@ The suite uses a temporary database and never touches production data.
   and same-origin `fetch` calls).
 - Financial operations are executed inside `db.atomic()` transactions.
 - Administrative routes are protected on the server, not only in the UI.
+- Admin diagnostics at **Admin → Diagnostics** show database health, record counts,
+  recent failures and backups without exposing secrets.

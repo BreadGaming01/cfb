@@ -1,34 +1,26 @@
+import math
 from datetime import datetime
-import os
-from werkzeug.utils import secure_filename
+
 from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify
 from flask_login import login_required, current_user
 from models import Product, Order, User, CartItem, PrepaidCard, CreditCard
 from utils.email_sender import send_transaction_email, send_product_order_email
 from utils.db import db
+from utils.security import UploadError, save_upload
 
 products_bp = Blueprint('products', __name__)
 
-# File upload configuration
-ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'webp'}
-UPLOAD_FOLDER = 'static/product_images'
-
-def allowed_file(filename):
-    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+class _CheckoutError(Exception):
+    """Raised to roll back a cart checkout after a partial failure."""
 
 def save_product_image(file):
-    """Save uploaded product image and return the filename"""
-    if file and allowed_file(file.filename):
-        filename = secure_filename(file.filename)
-        # Add timestamp to prevent naming conflicts
-        import time
-        timestamp = str(int(time.time()))
-        name, ext = os.path.splitext(filename)
-        filename = f"{name}_{timestamp}{ext}"
-        filepath = os.path.join(UPLOAD_FOLDER, filename)
-        file.save(filepath)
-        return f"product_images/{filename}"
-    return None
+    """Validate and save a product image, returning its relative static path."""
+    if not file or not file.filename:
+        return None
+    try:
+        return save_upload(file, "product_images")
+    except UploadError:
+        return None
 
 @products_bp.route('/products')
 def products_list():
@@ -58,8 +50,8 @@ def add_product():
             
             if not name or not description:
                 flash('Name and description are required', 'error')
-            elif price <= 0:
-                flash('Price must be greater than 0', 'error')
+            elif not math.isfinite(price) or price <= 0:
+                flash('Price must be a valid number greater than 0', 'error')
             elif quantity <= 0:
                 flash('Quantity must be greater than 0', 'error')
             else:
@@ -242,8 +234,8 @@ def edit_product(product_id):
             
             if not name or not description:
                 flash('Name and description are required', 'error')
-            elif price <= 0:
-                flash('Price must be greater than 0', 'error')
+            elif not math.isfinite(price) or price <= 0:
+                flash('Price must be a valid number greater than 0', 'error')
             elif quantity < 0:
                 flash('Quantity cannot be negative', 'error')
             else:
@@ -542,112 +534,122 @@ def checkout():
     # Process payment and all items in one atomic transaction
     from models import _append_transaction, _append_card_ledger, _next_id
 
-    with db.atomic() as data:
-        users = data.get('users', [])
-        buyer = next((u for u in users if u.get('id') == current_user.id), None)
-        if buyer is None or buyer.get('is_frozen'):
-            flash('Your account cannot complete this purchase.', 'error')
-            return redirect(url_for('products.checkout'))
+    try:
+        with db.atomic() as data:
+            users = data.get('users', [])
+            buyer = next((u for u in users if u.get('id') == current_user.id), None)
+            if buyer is None or buyer.get('is_frozen'):
+                raise _CheckoutError('Your account cannot complete this purchase.')
 
-        total_due = round(total_with_charges, 2)
-        if payment_method == 'balance':
-            if float(buyer.get('balance', 0)) < total_due:
-                flash(f'Insufficient balance. Need {total_due:.2f} BRAD (including 18% shopping charges)', 'error')
-                return redirect(url_for('products.checkout'))
-            buyer['balance'] = round(float(buyer.get('balance', 0)) - total_due, 2)
-            _append_transaction(data, buyer['id'], 'debit', total_due, buyer['balance'],
-                                f'Cart checkout: {len(items_to_process)} items (inc. 18% charges)')
-        elif payment_method == 'prepaid_card':
-            card = next((c for c in data.get('prepaid_cards', [])
-                         if str(c.get('card_number')) == str(card_number)), None)
-            if card is None or card.get('user_id') != buyer['id'] or not card.get('is_active', True):
-                flash('Invalid or inactive prepaid card', 'error')
-                return redirect(url_for('products.checkout'))
-            if float(card.get('balance', 0)) < total_due:
-                flash('Insufficient card balance.', 'error')
-                return redirect(url_for('products.checkout'))
-            card['balance'] = round(float(card.get('balance', 0)) - total_due, 2)
-            _append_card_ledger(data, buyer['id'], card_number, 'prepaid', total_due, 'debit',
-                                f'Cart checkout: {len(items_to_process)} items')
-        elif payment_method == 'credit_card':
-            card = next((c for c in data.get('credit_cards', [])
-                         if str(c.get('card_number')) == str(card_number)), None)
-            if card is None or card.get('user_id') != buyer['id'] or not card.get('is_active', True):
-                flash('Invalid or inactive credit card', 'error')
-                return redirect(url_for('products.checkout'))
-            if float(card.get('available_credit', 0)) < total_due:
-                flash('Insufficient credit limit.', 'error')
-                return redirect(url_for('products.checkout'))
-            card['available_credit'] = round(float(card.get('available_credit', 0)) - total_due, 2)
-            card['outstanding_balance'] = round(float(card.get('outstanding_balance', 0)) + total_due, 2)
-            _append_card_ledger(data, buyer['id'], card_number, 'credit', total_due, 'debit',
-                                f'Cart checkout: {len(items_to_process)} items')
-        else:
-            flash('Invalid payment method', 'error')
-            return redirect(url_for('products.checkout'))
+            total_due = round(total_with_charges, 2)
+            if not math.isfinite(total_due) or total_due <= 0:
+                raise _CheckoutError('The cart total is invalid.')
+            buyer_balance = float(buyer.get('balance', 0))
+            if payment_method == 'balance':
+                if not math.isfinite(buyer_balance) or buyer_balance < total_due:
+                    raise _CheckoutError(f'Insufficient balance. Need {total_due:.2f} BRAD (including 18% shopping charges)')
+                buyer['balance'] = round(buyer_balance - total_due, 2)
+                _append_transaction(data, buyer['id'], 'debit', total_due, buyer['balance'],
+                                    f'Cart checkout: {len(items_to_process)} items (inc. 18% charges)')
+            elif payment_method == 'prepaid_card':
+                card = next((c for c in data.get('prepaid_cards', [])
+                             if str(c.get('card_number')) == str(card_number)), None)
+                if card is None or card.get('user_id') != buyer['id'] or not card.get('is_active', True):
+                    raise _CheckoutError('Invalid or inactive prepaid card')
+                card_balance = float(card.get('balance', 0))
+                if not math.isfinite(card_balance) or card_balance < total_due:
+                    raise _CheckoutError('Insufficient card balance.')
+                card['balance'] = round(card_balance - total_due, 2)
+                _append_card_ledger(data, buyer['id'], card_number, 'prepaid', total_due, 'debit',
+                                    f'Cart checkout: {len(items_to_process)} items')
+            elif payment_method == 'credit_card':
+                card = next((c for c in data.get('credit_cards', [])
+                             if str(c.get('card_number')) == str(card_number)), None)
+                if card is None or card.get('user_id') != buyer['id'] or not card.get('is_active', True):
+                    raise _CheckoutError('Invalid or inactive credit card')
+                available_credit = float(card.get('available_credit', 0))
+                outstanding = float(card.get('outstanding_balance', 0))
+                if not math.isfinite(available_credit) or not math.isfinite(outstanding) or available_credit < total_due:
+                    raise _CheckoutError('Insufficient credit limit.')
+                card['available_credit'] = round(available_credit - total_due, 2)
+                card['outstanding_balance'] = round(outstanding + total_due, 2)
+                _append_card_ledger(data, buyer['id'], card_number, 'credit', total_due, 'debit',
+                                    f'Cart checkout: {len(items_to_process)} items')
+            else:
+                raise _CheckoutError('Invalid payment method')
 
-        admins = [u for u in users if u.get('is_admin')]
-        purchases = []
-        for item_data in items_to_process:
-            if item_data['type'] == 'product':
-                product = next((p for p in data.get('products', []) if p.get('id') == item_data['product'].id), None)
-                item = item_data['item']
-                if product is None or not product.get('is_active', True) or int(product.get('quantity', 0)) < item.quantity:
-                    flash(f'Product {item_data["product"].name} is no longer available in the requested quantity.', 'error')
-                    return redirect(url_for('products.cart'))
-                seller = next((u for u in users if u.get('id') == product.get('seller_id')), None)
-                if seller is None:
-                    flash('Seller not found.', 'error')
-                    return redirect(url_for('products.cart'))
-                seller['balance'] = round(float(seller.get('balance', 0)) + item_data['total'], 2)
-                _append_transaction(data, seller['id'], 'credit', item_data['total'], seller['balance'],
-                                    f'Sale: {product.get("name")} (x{item.quantity})')
-                product['quantity'] = int(product.get('quantity', 0)) - item.quantity
-                orders = data.setdefault('orders', [])
-                orders.append({'id': _next_id(orders), 'product_id': product['id'],
-                               'buyer_id': buyer['id'], 'seller_id': seller['id'],
-                               'amount': item_data['total'],
-                               'order_date': datetime.utcnow().isoformat(),
-                               'status': 'completed', 'quantity': item.quantity})
-                purchases.append((product.get('name'), seller.get('username'), item.quantity, item_data['total']))
-            elif item_data['type'] == 'ticket':
-                ticket = item_data['ticket']
-                item = item_data['item']
-                if admins and item_data['total'] > 0:
-                    share = round(item_data['total'] / len(admins), 2)
-                    for admin in admins:
-                        admin['balance'] = round(float(admin.get('balance', 0)) + share, 2)
-                        _append_transaction(data, admin['id'], 'credit', share, admin['balance'],
-                                            f'Ticket revenue share: {ticket.name}')
-                user_tickets = data.setdefault('user_tickets', [])
-                for _ in range(item.quantity):
-                    user_tickets.append({'id': _next_id(user_tickets), 'user_id': buyer['id'],
-                                         'ticket_id': ticket.id,
-                                         'ticket_code': UserTicket.generate_ticket_code(),
-                                         'purchase_date': datetime.utcnow().isoformat(),
-                                         'is_used': False, 'attendee_name': '', 'attendee_details': ''})
-            elif item_data['type'] == 'voucher':
-                item = item_data['item']
-                amount = round(float(item_data['amount'] or 0), 2)
-                vouchers = data.setdefault('vouchers', [])
-                for _ in range(item.quantity):
-                    vouchers.append({'id': _next_id(vouchers),
-                                     'code': Voucher.generate_voucher_code(),
-                                     'amount': amount, 'created_by': buyer['id'],
-                                     'created_at': datetime.utcnow().isoformat(),
-                                     'expires_at': (datetime.utcnow() + timedelta(days=30)).isoformat(),
-                                     'is_redeemed': False, 'redeemed_by': None,
-                                     'redeemed_at': None})
+            admins = [u for u in users if u.get('is_admin')]
+            purchases = []
+            for item_data in items_to_process:
+                if item_data['type'] == 'product':
+                    product = next((p for p in data.get('products', []) if p.get('id') == item_data['product'].id), None)
+                    item = item_data['item']
+                    if product is None or not product.get('is_active', True) or int(product.get('quantity', 0)) < item.quantity:
+                        raise _CheckoutError(f'Product {item_data["product"].name} is no longer available in the requested quantity.')
+                    seller = next((u for u in users if u.get('id') == product.get('seller_id')), None)
+                    if seller is None:
+                        raise _CheckoutError('Seller not found.')
+                    seller_balance = float(seller.get('balance', 0))
+                    if not math.isfinite(seller_balance):
+                        raise _CheckoutError('Seller balance is invalid.')
+                    seller['balance'] = round(seller_balance + item_data['total'], 2)
+                    _append_transaction(data, seller['id'], 'credit', item_data['total'], seller['balance'],
+                                        f'Sale: {product.get("name")} (x{item.quantity})')
+                    product['quantity'] = int(product.get('quantity', 0)) - item.quantity
+                    orders = data.setdefault('orders', [])
+                    orders.append({'id': _next_id(orders), 'product_id': product['id'],
+                                   'buyer_id': buyer['id'], 'seller_id': seller['id'],
+                                   'amount': item_data['total'],
+                                   'order_date': datetime.utcnow().isoformat(),
+                                   'status': 'completed', 'quantity': item.quantity})
+                    purchases.append((product.get('name'), seller.get('username'), item.quantity, item_data['total']))
+                elif item_data['type'] == 'ticket':
+                    ticket = item_data['ticket']
+                    item = item_data['item']
+                    if admins and item_data['total'] > 0:
+                        share = round(item_data['total'] / len(admins), 2)
+                        for admin in admins:
+                            admin_balance = float(admin.get('balance', 0))
+                            if not math.isfinite(admin_balance):
+                                continue
+                            admin['balance'] = round(admin_balance + share, 2)
+                            _append_transaction(data, admin['id'], 'credit', share, admin['balance'],
+                                                f'Ticket revenue share: {ticket.name}')
+                    user_tickets = data.setdefault('user_tickets', [])
+                    for _ in range(item.quantity):
+                        user_tickets.append({'id': _next_id(user_tickets), 'user_id': buyer['id'],
+                                             'ticket_id': ticket.id,
+                                             'ticket_code': UserTicket.generate_ticket_code(),
+                                             'purchase_date': datetime.utcnow().isoformat(),
+                                             'is_used': False, 'attendee_name': '', 'attendee_details': ''})
+                elif item_data['type'] == 'voucher':
+                    item = item_data['item']
+                    amount = round(float(item_data['amount'] or 0), 2)
+                    vouchers = data.setdefault('vouchers', [])
+                    for _ in range(item.quantity):
+                        vouchers.append({'id': _next_id(vouchers),
+                                         'code': Voucher.generate_voucher_code(),
+                                         'amount': amount, 'created_by': buyer['id'],
+                                         'created_at': datetime.utcnow().isoformat(),
+                                         'expires_at': (datetime.utcnow() + timedelta(days=30)).isoformat(),
+                                         'is_redeemed': False, 'redeemed_by': None,
+                                         'redeemed_at': None})
 
-        if admins and shopping_charge > 0:
-            share = round(shopping_charge / len(admins), 2)
-            for admin in admins:
-                admin['balance'] = round(float(admin.get('balance', 0)) + share, 2)
-                _append_transaction(data, admin['id'], 'credit', share, admin['balance'],
-                                    f'Shopping charges revenue share (18% of {total_cost:.2f} BRAD)')
+            if admins and shopping_charge > 0:
+                share = round(shopping_charge / len(admins), 2)
+                for admin in admins:
+                    admin_balance = float(admin.get('balance', 0))
+                    if not math.isfinite(admin_balance):
+                        continue
+                    admin['balance'] = round(admin_balance + share, 2)
+                    _append_transaction(data, admin['id'], 'credit', share, admin['balance'],
+                                        f'Shopping charges revenue share (18% of {total_cost:.2f} BRAD)')
 
-        data['cart_items'] = [c for c in data.get('cart_items', []) if c.get('user_id') != buyer['id']]
-        current_user.balance = buyer['balance']
+            data['cart_items'] = [c for c in data.get('cart_items', []) if c.get('user_id') != buyer['id']]
+            current_user.balance = buyer['balance']
+    except _CheckoutError as exc:
+        flash(str(exc), 'error')
+        return redirect(url_for('products.checkout'))
 
     for product_name, seller_name, quantity, amount in purchases:
         send_product_order_email(

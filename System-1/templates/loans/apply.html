@@ -8,7 +8,7 @@
         <div class="col-md-8">
             <div class="card">
                 <div class="card-header bg-primary text-white">
-                    <h4 class="mb-0">💰 Apply for {{ loan_type.name }}</h4>
+                    <h4 class="mb-0"><i class="bi bi-cash-coin"></i> Apply for {{ loan_type.name }}</h4>
                 </div>
                 <div class="card-body">
                     <!-- Loan Type Information -->
@@ -17,7 +17,7 @@
                         <p class="mb-2">{{ loan_type.description }}</p>
                         <div class="row">
                             <div class="col-md-6">
-                                <strong>Amount Range:</strong> ₹{{ "{:,.0f}".format(loan_type.min_amount) }} - ₹{{ "{:,.0f}".format(loan_type.max_amount) }}
+                                <strong>Amount Range:</strong> {{ "{:,.0f} BRAD".format(loan_type.min_amount) }} - {{ "{:,.0f} BRAD".format(loan_type.max_amount) }}
                             </div>
                             <div class="col-md-6">
                                 {% if loan_type.term_type == 'days' %}
@@ -42,11 +42,11 @@
                     <form method="POST">
                         <div class="row mb-3">
                             <div class="col-md-6">
-                                <label for="amount" class="form-label">Loan Amount (₹)</label>
+                                <label for="amount" class="form-label">Loan Amount (BRAD)</label>
                                 <input type="number" class="form-control" id="amount" name="amount" 
                                        min="{{ loan_type.min_amount }}" max="{{ loan_type.max_amount }}" 
                                        step="1000" required>
-                                <div class="form-text">Between ₹{{ "{:,.0f}".format(loan_type.min_amount) }} and ₹{{ "{:,.0f}".format(loan_type.max_amount) }}</div>
+                                <div class="form-text">Between {{ "{:,.0f} BRAD".format(loan_type.min_amount) }} and {{ "{:,.0f} BRAD".format(loan_type.max_amount) }}</div>
                             </div>
                             <div class="col-md-6">
                                 {% if loan_type.term_type == 'days' %}
@@ -77,7 +77,7 @@
 
                         <div class="row mb-3">
                             <div class="col-md-6">
-                                <label for="monthly_income" class="form-label">Monthly Income (₹)</label>
+                                <label for="monthly_income" class="form-label">Monthly Income (BRAD)</label>
                                 <input type="number" class="form-control" id="monthly_income" name="monthly_income" 
                                        min="1000" step="1000" required>
                                 <div class="form-text">Your gross monthly income</div>
@@ -101,10 +101,10 @@
                             <h6>Estimated Monthly EMI</h6>
                             <div class="row">
                                 <div class="col-md-6">
-                                    <strong>Monthly EMI:</strong> <span id="emi-amount">₹0</span>
+                                    <strong>Monthly EMI:</strong> <span id="emi-amount">BRAD 0</span>
                                 </div>
                                 <div class="col-md-6">
-                                    <strong>Total Amount:</strong> <span id="total-amount">₹0</span>
+                                    <strong>Total Amount:</strong> <span id="total-amount">BRAD 0</span>
                                 </div>
                             </div>
                         </div>
@@ -142,8 +142,8 @@ function calculateEMI() {
         const totalAmount = amount + totalInterest;
         const monthlyEMI = totalAmount / termMonths;
         
-        document.getElementById('emi-amount').textContent = '₹' + monthlyEMI.toLocaleString('en-IN', {maximumFractionDigits: 2});
-        document.getElementById('total-amount').textContent = '₹' + totalAmount.toLocaleString('en-IN', {maximumFractionDigits: 2});
+        document.getElementById('emi-amount').textContent = 'BRAD ' + monthlyEMI.toLocaleString('en-IN', {maximumFractionDigits: 2});
+        document.getElementById('total-amount').textContent = 'BRAD ' + totalAmount.toLocaleString('en-IN', {maximumFractionDigits: 2});
         document.getElementById('emi-preview').style.display = 'block';
     } else {
         document.getElementById('emi-preview').style.display = 'none';

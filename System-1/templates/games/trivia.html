@@ -213,13 +213,13 @@ function endGame() {
     
     let message = '';
     if (accuracy >= 80) {
-        message = '🌟 Excellent! You really know your finances!';
+        message = '<i class="bi bi-star"></i> Excellent! You really know your finances!';
     } else if (accuracy >= 60) {
-        message = '👍 Good job! Keep learning about money management.';
+        message = '<i class="bi bi-hand-thumbs-up"></i> Good job! Keep learning about money management.';
     } else if (accuracy >= 40) {
-        message = '📚 Not bad! Consider reading more about personal finance.';
+        message = '<i class="bi bi-book"></i> Not bad! Consider reading more about personal finance.';
     } else {
-        message = '💡 Keep practicing! Financial literacy is a journey.';
+        message = '<i class="bi bi-lightbulb"></i> Keep practicing! Financial literacy is a journey.';
     }
     
     document.getElementById('performanceMessage').innerHTML = `

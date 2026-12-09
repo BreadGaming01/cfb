@@ -1,8 +1,10 @@
+import math
 from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_required, current_user
 from models import (Company, ShareHolding, SellOrder, StockPriceHistory, User,
                     _append_transaction, _next_id)
 from utils.db import db
+from utils.security import admin_required
 
 stocks_bp = Blueprint('stocks', __name__)
 
@@ -178,7 +180,13 @@ def buy_shares(company_id):
         return redirect(url_for('stocks.company_detail', company_id=company_id))
 
     price = float(company.current_price)
+    if not math.isfinite(price) or price <= 0:
+        flash('This company has no valid market price right now.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
     total_cost = round(shares * price, 2)
+    if not math.isfinite(total_cost) or total_cost <= 0:
+        flash('Invalid order total.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
     with db.atomic() as data:
         users = data.get('users', [])
         buyer = next((u for u in users if u.get('id') == current_user.id), None)
@@ -186,7 +194,12 @@ def buy_shares(company_id):
         if buyer is None or owner is None or buyer.get('is_frozen') or owner.get('is_frozen'):
             flash('One of the accounts is unavailable.', 'error')
             return redirect(url_for('stocks.company_detail', company_id=company_id))
-        if float(buyer.get('balance', 0)) < total_cost:
+        buyer_balance = float(buyer.get('balance', 0))
+        owner_balance = float(owner.get('balance', 0))
+        if not math.isfinite(buyer_balance) or not math.isfinite(owner_balance):
+            flash('Account balance is invalid.', 'error')
+            return redirect(url_for('stocks.company_detail', company_id=company_id))
+        if buyer_balance < total_cost:
             flash(f'Insufficient balance. Need {total_cost:.2f} BRAD.', 'error')
             return redirect(url_for('stocks.company_detail', company_id=company_id))
         holdings = data.setdefault('share_holdings', [])
@@ -196,8 +209,8 @@ def buy_shares(company_id):
             flash(f'Owner only has {available} shares available for sale.', 'error')
             return redirect(url_for('stocks.company_detail', company_id=company_id))
 
-        buyer['balance'] = round(float(buyer.get('balance', 0)) - total_cost, 2)
-        owner['balance'] = round(float(owner.get('balance', 0)) + total_cost, 2)
+        buyer['balance'] = round(buyer_balance - total_cost, 2)
+        owner['balance'] = round(owner_balance + total_cost, 2)
         _append_transaction(data, buyer['id'], 'debit', total_cost, buyer['balance'],
                             f'Bought {shares} shares of {company.symbol} at {price:.4f} BRAD/share')
         _append_transaction(data, owner['id'], 'credit', total_cost, owner['balance'],
@@ -241,7 +254,13 @@ def sell_shares(company_id):
         return redirect(url_for('stocks.company_detail', company_id=company_id))
 
     price = float(company.current_price)
+    if not math.isfinite(price) or price <= 0:
+        flash('This company has no valid market price right now.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
     total_value = round(shares * price, 2)
+    if not math.isfinite(total_value) or total_value <= 0:
+        flash('Invalid order total.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
     with db.atomic() as data:
         users = data.get('users', [])
         seller = next((u for u in users if u.get('id') == current_user.id), None)
@@ -249,7 +268,12 @@ def sell_shares(company_id):
         if seller is None or owner is None or seller.get('is_frozen') or owner.get('is_frozen'):
             flash('One of the accounts is unavailable.', 'error')
             return redirect(url_for('stocks.company_detail', company_id=company_id))
-        if float(owner.get('balance', 0)) < total_value:
+        owner_balance = float(owner.get('balance', 0))
+        seller_balance = float(seller.get('balance', 0))
+        if not math.isfinite(owner_balance) or not math.isfinite(seller_balance):
+            flash('Account balance is invalid.', 'error')
+            return redirect(url_for('stocks.company_detail', company_id=company_id))
+        if owner_balance < total_value:
             flash("The company owner doesn't have enough balance to buy back shares right now.", 'warning')
             return redirect(url_for('stocks.company_detail', company_id=company_id))
         holdings = data.setdefault('share_holdings', [])
@@ -258,8 +282,8 @@ def sell_shares(company_id):
             flash("You don't have enough shares.", 'error')
             return redirect(url_for('stocks.company_detail', company_id=company_id))
 
-        owner['balance'] = round(float(owner.get('balance', 0)) - total_value, 2)
-        seller['balance'] = round(float(seller.get('balance', 0)) + total_value, 2)
+        owner['balance'] = round(owner_balance - total_value, 2)
+        seller['balance'] = round(seller_balance + total_value, 2)
         _append_transaction(data, owner['id'], 'debit', total_value, owner['balance'],
                             f'Bought back {shares} shares of {company.symbol} from {seller.get("username")}')
         _append_transaction(data, seller['id'], 'credit', total_value, seller['balance'],
@@ -298,6 +322,9 @@ def list_for_sale(company_id):
     if shares <= 0:
         flash('Enter a valid number of shares.', 'error')
         return redirect(url_for('stocks.company_detail', company_id=company_id))
+    if not math.isfinite(price_per_share) or price_per_share <= 0:
+        flash('Enter a valid positive asking price.', 'error')
+        return redirect(url_for('stocks.company_detail', company_id=company_id))
 
     holding = ShareHolding.get_holding(current_user.id, company_id)
     if not holding or holding.shares < shares:
@@ -332,38 +359,81 @@ def buy_sell_order(order_id):
         return redirect(url_for('stocks.market'))
 
     try:
-        shares = int(request.form.get('shares', order.shares))
-    except ValueError:
-        shares = order.shares
-
-    shares = min(shares, order.shares)
-    if shares <= 0:
-        flash('Invalid shares.', 'error')
+        requested_shares = int(request.form.get('shares', order.shares))
+        price = float(order.price_per_share)
+    except (TypeError, ValueError):
+        flash('Invalid order values.', 'error')
         return redirect(url_for('stocks.company_detail', company_id=order.company_id))
 
-    total_cost = round(shares * order.price_per_share, 2)
-    if current_user.balance < total_cost:
-        flash(f'Insufficient balance. Need {total_cost:.2f} BRAD.', 'error')
+    if not math.isfinite(price) or price <= 0:
+        flash('This sell order has an invalid price.', 'error')
         return redirect(url_for('stocks.company_detail', company_id=order.company_id))
 
-    buyer = User.get_by_id(current_user.id)
-    seller = User.get_by_id(order.seller_id)
+    with db.atomic() as data:
+        live_order = next((item for item in data.get('sell_orders', []) if item.get('id') == order_id), None)
+        if live_order is None or not live_order.get('is_active', True):
+            flash('Order is no longer available.', 'error')
+            return redirect(url_for('stocks.company_detail', company_id=order.company_id))
+        shares = min(max(0, requested_shares), int(live_order.get('shares', 0)))
+        if shares <= 0:
+            flash('Invalid shares.', 'error')
+            return redirect(url_for('stocks.company_detail', company_id=order.company_id))
 
-    buyer.update_balance(-total_cost, f'Bought {shares} shares of {company.symbol} from {seller.username}')
-    seller.update_balance(total_cost, f'Sold {shares} shares of {company.symbol} to {buyer.username}')
+        total_cost = round(shares * price, 2)
+        if not math.isfinite(total_cost) or total_cost <= 0:
+            flash('Invalid order total.', 'error')
+            return redirect(url_for('stocks.company_detail', company_id=order.company_id))
 
-    seller_holding = ShareHolding.get_holding(order.seller_id, order.company_id)
-    if seller_holding:
-        seller_holding.update_shares(-shares)
+        users = data.get('users', [])
+        buyer = next((item for item in users if item.get('id') == current_user.id), None)
+        seller = next((item for item in users if item.get('id') == live_order.get('seller_id')), None)
+        if buyer is None or seller is None or buyer.get('is_frozen') or seller.get('is_frozen'):
+            flash('One of the accounts is unavailable.', 'error')
+            return redirect(url_for('stocks.company_detail', company_id=order.company_id))
+        buyer_balance = float(buyer.get('balance', 0))
+        seller_balance = float(seller.get('balance', 0))
+        if not math.isfinite(buyer_balance) or not math.isfinite(seller_balance):
+            flash('Account balance is invalid.', 'error')
+            return redirect(url_for('stocks.company_detail', company_id=order.company_id))
+        if buyer_balance < total_cost:
+            flash(f'Insufficient balance. Need {total_cost:.2f} BRAD.', 'error')
+            return redirect(url_for('stocks.company_detail', company_id=order.company_id))
 
-    buyer_holding = ShareHolding.get_holding(current_user.id, order.company_id)
-    if buyer_holding:
-        buyer_holding.update_shares(shares, order.price_per_share)
-    else:
-        ShareHolding.create(current_user.id, order.company_id, shares, order.price_per_share)
+        holdings = data.setdefault('share_holdings', [])
+        seller_holding = next((item for item in holdings
+                               if item.get('user_id') == seller['id'] and item.get('company_id') == order.company_id), None)
+        if seller_holding is None or int(seller_holding.get('shares', 0)) < shares:
+            flash("The seller no longer has enough shares.", 'error')
+            return redirect(url_for('stocks.company_detail', company_id=order.company_id))
 
-    order.execute_partial(shares)
+        buyer['balance'] = round(buyer_balance - total_cost, 2)
+        seller['balance'] = round(seller_balance + total_cost, 2)
+        _append_transaction(data, buyer['id'], 'debit', total_cost, buyer['balance'],
+                            f'Bought {shares} shares of {company.symbol} from {seller.get("username")}')
+        _append_transaction(data, seller['id'], 'credit', total_cost, seller['balance'],
+                            f'Sold {shares} shares of {company.symbol} to {buyer.get("username")}')
 
+        seller_holding['shares'] = int(seller_holding.get('shares', 0)) - shares
+        buyer_holding = next((item for item in holdings
+                              if item.get('user_id') == buyer['id'] and item.get('company_id') == order.company_id), None)
+        if buyer_holding is None:
+            holdings.append({'id': _next_id(holdings), 'user_id': buyer['id'],
+                             'company_id': order.company_id, 'shares': shares,
+                             'avg_buy_price': price})
+        else:
+            old_shares = int(buyer_holding.get('shares', 0))
+            old_cost = old_shares * float(buyer_holding.get('avg_buy_price', 0) or 0)
+            new_shares = old_shares + shares
+            buyer_holding['avg_buy_price'] = round((old_cost + shares * price) / new_shares, 6)
+            buyer_holding['shares'] = new_shares
+
+        remaining = int(live_order.get('shares', 0)) - shares
+        live_order['shares'] = max(0, remaining)
+        if remaining <= 0:
+            live_order['is_active'] = False
+        current_user.balance = buyer['balance']
+
+    company.record_price_history()
     flash(f'Bought {shares} shares of {company.symbol} for {total_cost:.2f} BRAD!', 'success')
     return redirect(url_for('stocks.company_detail', company_id=order.company_id))
 
@@ -469,11 +539,8 @@ def my_company():
 # Keep admin route stubs for nav compatibility
 @stocks_bp.route('/admin/stocks')
 @login_required
+@admin_required
 def admin_stocks():
-    from routes.admin import admin_required
-    if not current_user.is_admin:
-        flash('Access denied. Administrator privileges required.', 'error')
-        return redirect(url_for('dashboard'))
     companies = Company.get_all()
     return render_template('stocks/market.html',
                            company_data=[{'company': c, 'price': c.current_price,

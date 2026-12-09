@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import glob
 import json
 import logging
 import os
@@ -67,8 +68,10 @@ class SecureJSONDB:
             logger.info("Initialising new encrypted database at %s", self.db_path)
             self._write_to_disk({})
         else:
-            # Fail fast on a key mismatch instead of silently discarding data.
-            self._load_from_disk()
+            # Recover at startup so a key mismatch cannot prevent the app from
+            # launching. The unreadable file is quarantined before a fresh
+            # database is created; runtime reads still fail fast.
+            self._load_from_disk(recover=True)
 
     # ── storage setup ──────────────────────────────────────────────────────
     def _ensure_data_dir(self) -> None:
@@ -132,7 +135,7 @@ class SecureJSONDB:
                 os.close(fd)
 
     # ── disk I/O ───────────────────────────────────────────────────────────
-    def _load_from_disk(self) -> Dict[str, Any]:
+    def _load_from_disk(self, recover: bool = False) -> Dict[str, Any]:
         if not os.path.exists(self.db_path):
             return {}
         with open(self.db_path, "rb") as handle:
@@ -153,6 +156,8 @@ class SecureJSONDB:
         try:
             decrypted = self.fernet.decrypt(raw)
         except InvalidToken as exc:
+            if recover:
+                return self._recover_unreadable_database(exc)
             raise DatabaseError(
                 "The database exists but cannot be decrypted with the configured key. "
                 "Restore the original key file or set DB_ENCRYPTION_KEY to the matching key."
@@ -164,6 +169,52 @@ class SecureJSONDB:
         if not isinstance(data, dict):
             raise DatabaseError("Database root must be a JSON object")
         return data
+
+    def _recover_unreadable_database(self, cause: Exception) -> Dict[str, Any]:
+        """Quarantine an unreadable database and restore the newest readable backup."""
+        stamp = datetime.utcnow().strftime("%Y%m%d-%H%M%S-%f")
+        quarantine = os.path.join(self.backup_dir, f"undecryptable-db-{stamp}.json")
+        try:
+            shutil.move(self.db_path, quarantine)
+        except OSError:
+            shutil.copy2(self.db_path, quarantine)
+            os.unlink(self.db_path)
+        logger.critical(
+            "Database %s could not be decrypted (%s). Preserved it at %s",
+            self.db_path, cause, quarantine,
+        )
+
+        candidates = sorted(
+            (path for path in glob.glob(os.path.join(self.backup_dir, "*.json"))
+             if os.path.abspath(path) != os.path.abspath(quarantine)),
+            key=lambda path: os.path.getmtime(path),
+            reverse=True,
+        )
+        for path in candidates:
+            try:
+                with open(path, "rb") as handle:
+                    raw = handle.read()
+                if not raw:
+                    continue
+                if raw.lstrip().startswith(b"{"):
+                    data = json.loads(raw.decode("utf-8"))
+                else:
+                    data = json.loads(self.fernet.decrypt(raw).decode("utf-8"))
+                if not isinstance(data, dict):
+                    continue
+                logger.warning("Restored database from backup %s", path)
+                self._write_to_disk(data)
+                return data
+            except (OSError, ValueError, UnicodeDecodeError, InvalidToken):
+                continue
+
+        logger.critical(
+            "No readable database backup was found. Starting with an empty database; "
+            "the previous file remains at %s",
+            quarantine,
+        )
+        self._write_to_disk({})
+        return {}
 
     def _write_to_disk(self, data: Dict[str, Any]) -> None:
         payload = self.fernet.encrypt(json.dumps(data, separators=(",", ":")).encode("utf-8"))
@@ -224,7 +275,11 @@ class SecureJSONDB:
     def _write_encrypted(self, data: Dict[str, Any]) -> None:
         with self._lock:
             if self._tx is not None:
-                self._tx = copy.deepcopy(data)
+                # Keep the yielded transaction object identity intact so callers
+                # holding a reference see the update.
+                replacement = copy.deepcopy(data)
+                self._tx.clear()
+                self._tx.update(replacement)
                 return
             with self._file_lock(exclusive=True):
                 self._write_to_disk(data)

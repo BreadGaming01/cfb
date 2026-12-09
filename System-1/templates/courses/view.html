@@ -21,7 +21,7 @@
                 ✅ You are enrolled in this course
             </div>
             
-            <h3 class="mt-5">📚 Course Materials</h3>
+            <h3 class="mt-5"><i class="bi bi-book"></i> Course Materials</h3>
             {% if content %}
             <div class="row mt-4">
                 {% for item in content %}
@@ -87,7 +87,7 @@
         
         <div class="col-md-4">
             <div class="space-card p-4">
-                <h4>📊 Course Info</h4>
+                <h4><i class="bi bi-bar-chart"></i> Course Info</h4>
                 <hr>
                 
                 <p><strong>Price:</strong> <br>
@@ -108,7 +108,7 @@
                 
                 {% if current_user.is_authenticated and current_user.id == course.creator_id %}
                 <hr>
-                <h5>📝 Creator Tools</h5>
+                <h5><i class="bi bi-pencil"></i> Creator Tools</h5>
                 <a href="{{ url_for('courses.add_content', course_id=course.id) }}" class="btn space-button w-100 mb-2">
                     <i class="bi bi-plus-circle"></i> Add Content
                 </a>
@@ -125,7 +125,7 @@
                 </a>
                 {% elif current_user.is_authenticated and current_user.is_admin %}
                 <hr>
-                <h5>🔧 Admin Tools</h5>
+                <h5><i class="bi bi-wrench"></i> Admin Tools</h5>
                 <form method="POST" action="{{ url_for('courses.admin_disable_course', course_id=course.id) }}" onsubmit="return confirm('Disable this course?');">
                     <button type="submit" class="btn btn-outline-danger w-100">
                         <i class="bi bi-ban"></i> Disable Course

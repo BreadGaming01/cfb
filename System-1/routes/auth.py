@@ -30,7 +30,7 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9_ .-]{3,40}$")
 @rate_limit("login", limit=10, window_seconds=300, by_user=False)
 def login():
     if current_user.is_authenticated:
-        return redirect(url_for("dashboard"))
+        return redirect(url_for("admin.admin_dashboard" if current_user.is_admin else "dashboard"))
 
     next_url = safe_redirect_target(request.args.get("next") or request.form.get("next"))
 
@@ -55,7 +55,7 @@ def login():
             flash("Successfully logged in!", "success")
             if next_url:
                 return redirect(next_url)
-            return redirect(url_for("dashboard"))
+            return redirect(url_for("admin.admin_dashboard" if user.is_admin else "dashboard"))
 
         audit("login_failed", target=email)
         flash("Invalid email or password", "error")
@@ -185,7 +185,9 @@ def profile():
 @auth_bp.route("/logout", methods=["POST", "GET"])
 @login_required
 def logout():
-    if request.method == "POST" and not validate_csrf():
+    if (request.method == "POST"
+            and current_app.config.get("CSRF_ENABLED", True)
+            and not validate_csrf()):
         flash("Invalid logout request.", "error")
         return redirect(url_for("dashboard"))
     audit("logout", target=current_user.id)
@@ -263,13 +265,18 @@ def reset_password(token):
             return redirect(url_for("auth.forgot_password"))
 
         with db.atomic() as data:
-            for item in data.get("users", []):
-                if item.get("id") == user.id:
-                    item["password_hash"] = generate_password_hash(new_password)
-                    break
-            for item in data.get("password_reset_tokens", []):
-                if item.get("id") == reset_token.id:
-                    item["used"] = True
+            stored_token = next((item for item in data.get("password_reset_tokens", [])
+                                 if item.get("id") == reset_token.id), None)
+            if stored_token is None or stored_token.get("used"):
+                flash("This password reset link has already been used.", "error")
+                return redirect(url_for("auth.forgot_password"))
+            stored_user = next((item for item in data.get("users", [])
+                                if item.get("id") == user.id), None)
+            if stored_user is None:
+                flash("User not found", "error")
+                return redirect(url_for("auth.forgot_password"))
+            stored_user["password_hash"] = generate_password_hash(new_password)
+            stored_token["used"] = True
 
         try:
             send_password_changed_email(user.email, user.username)

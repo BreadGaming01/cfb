@@ -281,11 +281,14 @@ def _skill_reward(game: str, score: int, min_seconds: float, max_score: int,
         user = next((u for u in data.get("users", []) if u.get("id") == current_user.id), None)
         if user is None or user.get("is_frozen"):
             return {"success": False, "message": "Account cannot receive rewards"}
+        current_balance = float(user.get("balance", 0))
+        if not math.isfinite(current_balance):
+            return {"success": False, "message": "Account balance is invalid. Contact support."}
         claims.append({"id": max([c.get("id", 0) for c in claims] + [0]) + 1,
                        "user_id": current_user.id, "game": game, "date": today,
                        "score": score, "reward": SKILL_GAME_DAILY_REWARD,
                        "created_at": __import__("datetime").datetime.utcnow().isoformat()})
-        user["balance"] = round(float(user.get("balance", 0)) + SKILL_GAME_DAILY_REWARD, 2)
+        user["balance"] = round(current_balance + SKILL_GAME_DAILY_REWARD, 2)
         current_user.balance = user["balance"]
         from models import _append_transaction
         _append_transaction(data, current_user.id, "credit", SKILL_GAME_DAILY_REWARD,
@@ -361,14 +364,10 @@ def reaction_time():
 @rate_limit("reaction_time", limit=10, window_seconds=300)
 def reaction_time_complete():
     avg_time = _form_float("avg_time")
-    _start_clock("reaction_time")
     if avg_time < 120 or avg_time > 5000:
         return jsonify({"success": False, "message": "Invalid reaction time"})
-    if _elapsed("reaction_time") < 2:
-        return jsonify({"success": False, "message": "Game finished too quickly to be valid"})
-    session.pop("game_start_reaction_time", None)
-    return jsonify(_reward(min(int(1000 / avg_time), 8),
-                           f"Reaction Time - {avg_time:.0f}ms avg"))
+    return jsonify(_skill_reward("reaction_time", 1, 2, 1, 0, 0,
+                                 f"Reaction Time - {avg_time:.0f}ms avg"))
 
 
 @mini_games_bp.route("/games/word-scramble")

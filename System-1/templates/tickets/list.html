@@ -11,7 +11,7 @@
         <div class="col-md-4 mb-4">
             <div class="card bg-dark border" style="border-color:#2a4a8a !important; border-radius:12px;">
                 <div class="card-body">
-                    <h5 class="card-title" style="color:var(--space-accent);">🎬 {{ ticket.name }}</h5>
+                    <h5 class="card-title" style="color:var(--space-accent);"><i class="bi bi-film"></i> {{ ticket.name }}</h5>
                     <p class="card-text text-muted small">{{ ticket.description }}</p>
                     <p class="card-text"><strong>Price:</strong> <span class="badge bg-info">{{ "%.2f"|format(ticket.price) }} BRAD</span></p>
 
@@ -64,7 +64,7 @@
 
     {% if user_tickets %}
     <div class="mt-5">
-        <h3 style="color: var(--space-accent);">🎟️ My Tickets</h3>
+        <h3 style="color: var(--space-accent);"><i class="bi bi-ticket-perforated"></i> My Tickets</h3>
         <div class="row mt-3">
             {% for user_ticket in user_tickets %}
             <div class="col-md-6 mb-4">
@@ -74,7 +74,7 @@
                     <div style="position:absolute;top:-20px;right:-20px;width:100px;height:100px;border-radius:50%;background:rgba(74,144,226,0.1);"></div>
 
                     <div class="d-flex justify-content-between align-items-start mb-2">
-                        <h5 class="mb-0" style="color:#4a90e2;">🎬 {{ user_ticket.name }}</h5>
+                        <h5 class="mb-0" style="color:#4a90e2;"><i class="bi bi-film"></i> {{ user_ticket.name }}</h5>
                         <span class="badge {% if user_ticket.is_used %}bg-danger{% else %}bg-success{% endif %} ms-2">
                             {{ "Used" if user_ticket.is_used else "✓ Valid" }}
                         </span>
@@ -85,20 +85,20 @@
                     <!-- Attendee Info -->
                     {% if user_ticket.attendee_name %}
                     <div class="mb-2">
-                        <small class="text-muted d-block">👤 Attendee</small>
+                        <small class="text-muted d-block"><i class="bi bi-person"></i> Attendee</small>
                         <strong style="color:#e0e0ff;">{{ user_ticket.attendee_name }}</strong>
                     </div>
                     {% endif %}
 
                     {% if user_ticket.attendee_details %}
                     <div class="mb-2">
-                        <small class="text-muted d-block">📋 Details</small>
+                        <small class="text-muted d-block"><i class="bi bi-clipboard"></i> Details</small>
                         <span style="color:#c0c0e0;">{{ user_ticket.attendee_details }}</span>
                     </div>
                     {% endif %}
 
                     <div class="mb-1">
-                        <small class="text-muted d-block">🗓️ Purchased</small>
+                        <small class="text-muted d-block"><i class="bi bi-calendar"></i> Purchased</small>
                         <span style="color:#c0c0e0;">{{ user_ticket.purchase_date[:16].replace('T',' ') }}</span>
                     </div>
 

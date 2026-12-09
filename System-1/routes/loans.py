@@ -1,7 +1,10 @@
+import math
 from flask import Blueprint, render_template, request, flash, redirect, url_for
 from flask_login import login_required, current_user
 from datetime import datetime, timedelta
 from typing import Optional, List
+
+from utils.security import admin_required
 
 loans_bp = Blueprint('loans', __name__)
 
@@ -104,8 +107,10 @@ def apply_loan(loan_type_id):
                 term_value = term_months
             
             # Validation
-            if amount < loan_type.min_amount or amount > loan_type.max_amount:
-                flash(f'Loan amount must be between ₹{loan_type.min_amount:,.0f} and ₹{loan_type.max_amount:,.0f}', 'error')
+            if not math.isfinite(amount) or not math.isfinite(monthly_income):
+                flash('Please enter valid numeric amounts', 'error')
+            elif amount < loan_type.min_amount or amount > loan_type.max_amount:
+                flash(f'Loan amount must be between {loan_type.min_amount:,.0f} BRAD and {loan_type.max_amount:,.0f} BRAD', 'error')
             elif term_value < term_validation_min or term_value > term_validation_max:
                 flash(f'Loan term must be between {term_validation_min} and {term_validation_max} {term_unit}', 'error')
             elif not purpose or len(purpose) < 10:
@@ -185,7 +190,7 @@ def make_payment(loan_id):
     try:
         amount = float(request.form.get('amount', 0))
         
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             flash('Please enter a valid payment amount', 'error')
         elif amount > current_user.balance:
             flash('Insufficient balance for payment', 'error')
@@ -209,9 +214,9 @@ def make_payment(loan_id):
                     loan_amount=loan.amount,
                     completion_date=datetime.utcnow().isoformat(),
                 )
-                flash(f'Payment successful! Loan fully repaid. Total paid: ₹{loan.total_paid:,.2f}', 'success')
+                flash(f'Payment successful! Loan fully repaid. Total paid: {loan.total_paid:,.2f} BRAD', 'success')
             else:
-                flash(f'Payment of ₹{amount:,.2f} successful! Remaining balance: ₹{loan.outstanding_balance:,.2f}', 'success')
+                flash(f'Payment of {amount:,.2f} BRAD successful! Remaining balance: {loan.outstanding_balance:,.2f} BRAD', 'success')
         else:
             flash('Payment failed. Please try again.', 'error')
             
@@ -223,6 +228,7 @@ def make_payment(loan_id):
 # Admin routes
 @loans_bp.route('/admin/loans')
 @login_required
+@admin_required
 def admin_loans():
     """Admin loan management dashboard"""
     if not current_user.is_admin:
@@ -242,6 +248,7 @@ def admin_loans():
 
 @loans_bp.route('/loans/admin/applications/<int:application_id>')
 @login_required
+@admin_required
 def admin_application_details(application_id):
     """View detailed loan application for admin review"""
     if not current_user.is_admin:
@@ -259,6 +266,7 @@ def admin_application_details(application_id):
 
 @loans_bp.route('/admin/loans/approve/<int:application_id>', methods=['POST'])
 @login_required
+@admin_required
 def admin_approve_loan(application_id):
     """Approve a loan application"""
     if not current_user.is_admin:
@@ -277,7 +285,7 @@ def admin_approve_loan(application_id):
         approved_rate = float(request.form.get('approved_rate', 0))
         admin_notes = request.form.get('admin_notes', '').strip()
         
-        if approved_amount <= 0:
+        if not math.isfinite(approved_amount) or not math.isfinite(approved_rate) or approved_amount <= 0:
             flash('Please enter a valid approved amount', 'error')
             return redirect(url_for('loans.admin_application_details', application_id=application_id))
         
@@ -295,7 +303,7 @@ def admin_approve_loan(application_id):
                 approval_date=datetime.utcnow().isoformat(),
             )
             
-            flash(f'Loan application approved for ₹{approved_amount:,.2f}', 'success')
+            flash(f'Loan application approved for {approved_amount:,.2f} BRAD', 'success')
         else:
             flash('Error approving loan application', 'error')
             
@@ -306,6 +314,7 @@ def admin_approve_loan(application_id):
 
 @loans_bp.route('/admin/loans/reject/<int:application_id>', methods=['POST'])
 @login_required
+@admin_required
 def admin_reject_loan(application_id):
     """Reject a loan application"""
     if not current_user.is_admin:
@@ -340,6 +349,7 @@ def admin_reject_loan(application_id):
 
 @loans_bp.route('/admin/loans/types', methods=['GET', 'POST'])
 @login_required
+@admin_required
 def admin_loan_types():
     """Manage loan types"""
     if not current_user.is_admin:
@@ -360,6 +370,8 @@ def admin_loan_types():
             
             if not name or not description:
                 flash('Name and description are required', 'error')
+            elif not all(math.isfinite(value) for value in (min_amount, max_amount, interest_rate)):
+                flash('Please enter valid numeric values', 'error')
             elif min_amount <= 0 or max_amount <= min_amount:
                 flash('Invalid amount range', 'error')
             elif min_term_months <= 0 or max_term_months <= min_term_months:

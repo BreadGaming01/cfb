@@ -4,7 +4,7 @@
 <div class="container my-5">
     <div class="row mb-4">
         <div class="col-md-8">
-            <h1 class="space-title">📚 Explore Courses</h1>
+            <h1 class="space-title"><i class="bi bi-book"></i> Explore Courses</h1>
             <p class="text-muted">Learn new skills from our community creators</p>
         </div>
         <div class="col-md-4 text-end">
@@ -35,7 +35,7 @@
                     
                     <div class="mb-3">
                         <small class="text-muted">By {{ course.get_creator().username }}</small><br>
-                        <small class="text-success">👥 {{ course.get_enrollment_count() }} enrolled</small>
+                        <small class="text-success"><i class="bi bi-people"></i> {{ course.get_enrollment_count() }} enrolled</small>
                     </div>
                     
                     {% if course.price > 0 %}

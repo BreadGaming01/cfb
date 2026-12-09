@@ -4,7 +4,7 @@
 
 {% block content %}
 <div class="container mt-4">
-    <h2>🏦 Loan Management Dashboard</h2>
+    <h2><i class="bi bi-bank"></i> Loan Management Dashboard</h2>
     
     <!-- Navigation Tabs -->
     <ul class="nav nav-tabs mb-4" id="loanTabs" role="tablist">
@@ -54,7 +54,7 @@
                                     <small class="text-muted">{{ app.get_user().email }}</small>
                                 </td>
                                 <td>{{ app.get_loan_type().name }}</td>
-                                <td>₹{{ "{:,.0f}".format(app.amount) }}</td>
+                                <td>{{ "{:,.0f} BRAD".format(app.amount) }}</td>
                                 <td>
                                     {% if app.credit_score >= 750 %}
                                         <span class="badge bg-success">{{ app.credit_score }}</span>
@@ -64,7 +64,7 @@
                                         <span class="badge bg-danger">{{ app.credit_score }}</span>
                                     {% endif %}
                                 </td>
-                                <td>₹{{ "{:,.0f}".format(app.monthly_income) }}/month</td>
+                                <td>{{ "{:,.0f} BRAD".format(app.monthly_income) }}/month</td>
                                 <td>{{ app.employment_status|title }}</td>
                                 <td>{{ app.get_creation_time_ist() }}</td>
                                 <td>
@@ -111,10 +111,10 @@
                                     <small class="text-muted">{{ loan.get_user().email }}</small>
                                 </td>
                                 <td>{{ loan.get_loan_type().name }}</td>
-                                <td>₹{{ "{:,.0f}".format(loan.amount) }}</td>
-                                <td>₹{{ "{:,.0f}".format(loan.outstanding_balance) }}</td>
+                                <td>{{ "{:,.0f} BRAD".format(loan.amount) }}</td>
+                                <td>{{ "{:,.0f} BRAD".format(loan.outstanding_balance) }}</td>
                                 <td>{{ loan.interest_rate }}%</td>
-                                <td>₹{{ "{:,.0f}".format(loan.monthly_emi) }}</td>
+                                <td>{{ "{:,.0f} BRAD".format(loan.monthly_emi) }}</td>
                                 <td>
                                     {% if loan.status == 'active' %}
                                         <span class="badge bg-success">Active</span>
@@ -169,7 +169,7 @@
                                 <p class="card-text">{{ loan_type.description }}</p>
                                 <div class="loan-type-details">
                                     <small class="text-muted">
-                                        <strong>Amount:</strong> ₹{{ "{:,.0f}".format(loan_type.min_amount) }} - ₹{{ "{:,.0f}".format(loan_type.max_amount) }}<br>
+                                        <strong>Amount:</strong> {{ "{:,.0f} BRAD".format(loan_type.min_amount) }} - {{ "{:,.0f} BRAD".format(loan_type.max_amount) }}<br>
                                         <strong>Term:</strong> {{ loan_type.min_term_months }} - {{ loan_type.max_term_months }} months<br>
                                         <strong>Interest Rate:</strong> {{ loan_type.interest_rate }}% per annum
                                     </small>
@@ -228,12 +228,12 @@
                     
                     <div class="row mb-3">
                         <div class="col-md-6">
-                            <label for="min_amount" class="form-label">Minimum Amount (₹)</label>
+                            <label for="min_amount" class="form-label">Minimum Amount (BRAD)</label>
                             <input type="number" class="form-control" id="min_amount" name="min_amount" 
                                    min="1000" step="1000" required>
                         </div>
                         <div class="col-md-6">
-                            <label for="max_amount" class="form-label">Maximum Amount (₹)</label>
+                            <label for="max_amount" class="form-label">Maximum Amount (BRAD)</label>
                             <input type="number" class="form-control" id="max_amount" name="max_amount" 
                                    min="1000" step="1000" required>
                         </div>

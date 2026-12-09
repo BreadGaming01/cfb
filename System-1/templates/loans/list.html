@@ -4,7 +4,7 @@
 
 {% block content %}
 <div class="container mt-4">
-    <h2>💰 Loan Center</h2>
+    <h2><i class="bi bi-cash-coin"></i> Loan Center</h2>
     
     <!-- Available Loan Types -->
     <div class="row mb-4">
@@ -20,7 +20,7 @@
                                 <p class="card-text">{{ loan_type.description }}</p>
                                 <div class="loan-details">
                                     <small class="text-muted">
-                                        <strong>Amount:</strong> ₹{{ "{:,.0f}".format(loan_type.min_amount) }} - ₹{{ "{:,.0f}".format(loan_type.max_amount) }}<br>
+                                        <strong>Amount:</strong> {{ "{:,.0f} BRAD".format(loan_type.min_amount) }} - {{ "{:,.0f} BRAD".format(loan_type.max_amount) }}<br>
                                         <strong>Term:</strong> {{ loan_type.min_term_months }} - {{ loan_type.max_term_months }} months<br>
                                         <strong>Interest Rate:</strong> {{ loan_type.interest_rate }}% per annum
                                     </small>
@@ -63,7 +63,7 @@
                             <tr>
                                 <td>#{{ app.id }}</td>
                                 <td>{{ app.get_loan_type().name }}</td>
-                                <td>₹{{ "{:,.2f}".format(app.amount) }}</td>
+                                <td>{{ "{:,.2f} BRAD".format(app.amount) }}</td>
                                 <td>{{ app.term_months }} months</td>
                                 <td>
                                     {% if app.status == 'pending' %}
@@ -115,10 +115,10 @@
                             <tr>
                                 <td>#{{ loan.id }}</td>
                                 <td>{{ loan.get_loan_type().name }}</td>
-                                <td>₹{{ "{:,.2f}".format(loan.amount) }}</td>
-                                <td>₹{{ "{:,.2f}".format(loan.outstanding_balance) }}</td>
+                                <td>{{ "{:,.2f} BRAD".format(loan.amount) }}</td>
+                                <td>{{ "{:,.2f} BRAD".format(loan.outstanding_balance) }}</td>
                                 <td>{{ loan.interest_rate }}%</td>
-                                <td>₹{{ "{:,.2f}".format(loan.monthly_emi) }}</td>
+                                <td>{{ "{:,.2f} BRAD".format(loan.monthly_emi) }}</td>
                                 <td>
                                     {% if loan.status == 'active' %}
                                         <span class="badge bg-success">Active</span>

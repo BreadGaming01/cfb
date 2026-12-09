@@ -8,7 +8,7 @@
         <div class="col-md-8">
             <div class="card">
                 <div class="card-header bg-primary text-white">
-                    <h4 class="mb-0">💰 Loan Details - #{{ loan.id }}</h4>
+                    <h4 class="mb-0"><i class="bi bi-cash-coin"></i> Loan Details - #{{ loan.id }}</h4>
                 </div>
                 <div class="card-body">
                     <div class="row mb-4">
@@ -21,7 +21,7 @@
                                 </tr>
                                 <tr>
                                     <td><strong>Principal Amount:</strong></td>
-                                    <td>₹{{ "{:,.2f}".format(loan.amount) }}</td>
+                                    <td>{{ "{:,.2f} BRAD".format(loan.amount) }}</td>
                                 </tr>
                                 <tr>
                                     <td><strong>Interest Rate:</strong></td>
@@ -50,15 +50,15 @@
                             <table class="table table-sm">
                                 <tr>
                                     <td><strong>Outstanding Balance:</strong></td>
-                                    <td class="text-danger">₹{{ "{:,.2f}".format(loan.outstanding_balance) }}</td>
+                                    <td class="text-danger">{{ "{:,.2f} BRAD".format(loan.outstanding_balance) }}</td>
                                 </tr>
                                 <tr>
                                     <td><strong>Total Paid:</strong></td>
-                                    <td class="text-success">₹{{ "{:,.2f}".format(loan.total_paid) }}</td>
+                                    <td class="text-success">{{ "{:,.2f} BRAD".format(loan.total_paid) }}</td>
                                 </tr>
                                 <tr>
                                     <td><strong>Monthly EMI:</strong></td>
-                                    <td>₹{{ "{:,.2f}".format(loan.monthly_emi) }}</td>
+                                    <td>{{ "{:,.2f} BRAD".format(loan.monthly_emi) }}</td>
                                 </tr>
                                 <tr>
                                     <td><strong>Next Due Date:</strong></td>
@@ -84,7 +84,7 @@
                             </div>
                         </div>
                         <small class="text-muted">
-                            ₹{{ "{:,.2f}".format(loan.amount - loan.outstanding_balance) }} of ₹{{ "{:,.2f}".format(loan.amount) }} repaid
+                            {{ "{:,.2f} BRAD".format(loan.amount - loan.outstanding_balance) }} of {{ "{:,.2f} BRAD".format(loan.amount) }} repaid
                         </small>
                     </div>
 
@@ -106,7 +106,7 @@
                                         {% for payment in payment_history %}
                                         <tr>
                                             <td>{{ payment.date[:10] }}</td>
-                                            <td>₹{{ "{:,.2f}".format(payment.amount) }}</td>
+                                            <td>{{ "{:,.2f} BRAD".format(payment.amount) }}</td>
                                             <td>{{ payment.description }}</td>
                                         </tr>
                                         {% endfor %}
@@ -142,13 +142,13 @@
                 </div>
                 <div class="card-body">
                     <div class="text-center mb-3">
-                        <h4 class="text-danger">₹{{ "{:,.0f}".format(loan.outstanding_balance) }}</h4>
+                        <h4 class="text-danger">{{ "{:,.0f} BRAD".format(loan.outstanding_balance) }}</h4>
                         <small class="text-muted">Outstanding Balance</small>
                     </div>
                     
                     {% if loan.status == 'active' %}
                         <div class="text-center mb-3">
-                            <h5 class="text-primary">₹{{ "{:,.0f}".format(loan.monthly_emi) }}</h5>
+                            <h5 class="text-primary">{{ "{:,.0f} BRAD".format(loan.monthly_emi) }}</h5>
                             <small class="text-muted">Monthly EMI</small>
                         </div>
                         
@@ -196,17 +196,17 @@
             <form method="POST" action="{{ url_for('loans.make_payment', loan_id=loan.id) }}">
                 <div class="modal-body">
                     <div class="alert alert-info">
-                        <strong>Your Current Balance:</strong> ₹{{ "{:,.2f}".format(current_user.balance) }}<br>
-                        <strong>Outstanding Loan Balance:</strong> ₹{{ "{:,.2f}".format(loan.outstanding_balance) }}
+                        <strong>Your Current Balance:</strong> {{ "{:,.2f} BRAD".format(current_user.balance) }}<br>
+                        <strong>Outstanding Loan Balance:</strong> {{ "{:,.2f} BRAD".format(loan.outstanding_balance) }}
                     </div>
                     
                     <div class="mb-3">
-                        <label for="amount" class="form-label">Payment Amount (₹)</label>
+                        <label for="amount" class="form-label">Payment Amount (BRAD)</label>
                         <input type="number" class="form-control" id="amount" name="amount" 
                                min="1" max="{{ max_payment_amount }}" 
                                step="0.01" required>
                         <div class="form-text">
-                            Maximum: ₹{{ "{:,.0f}".format(max_payment_amount) }}
+                            Maximum: {{ "{:,.0f} BRAD".format(max_payment_amount) }}
                         </div>
                     </div>
 
@@ -241,7 +241,7 @@ document.getElementById('payment-amount')?.addEventListener('input', function() 
     const remainingBalance = Math.max(0, outstandingBalance - paymentAmount);
     
     if (paymentAmount > 0) {
-        document.getElementById('remaining-balance').textContent = '₹' + remainingBalance.toLocaleString('en-IN', {maximumFractionDigits: 2});
+        document.getElementById('remaining-balance').textContent = 'BRAD ' + remainingBalance.toLocaleString('en-IN', {maximumFractionDigits: 2});
         document.getElementById('payment-preview').style.display = 'block';
     } else {
         document.getElementById('payment-preview').style.display = 'none';

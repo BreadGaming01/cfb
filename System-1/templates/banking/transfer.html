@@ -13,6 +13,7 @@
                 </div>
                 <div class="card-body">
                     <form method="POST" action="{{ url_for('banking.transfer_by_account') }}">
+                        <input type="hidden" name="transfer_nonce" value="{{ transfer_nonce }}">
                         <div class="mb-3">
                             <label for="recipient_account" class="form-label">Recipient Account Number</label>
                             <input type="text" class="form-control" id="recipient_account" name="recipient_account" required>
@@ -35,6 +36,7 @@
                 </div>
                 <div class="card-body">
                     <form method="POST" action="{{ url_for('banking.transfer_by_username') }}">
+                        <input type="hidden" name="transfer_nonce" value="{{ transfer_nonce }}">
                         <div class="mb-3">
                             <label for="recipient_username" class="form-label">Recipient Username</label>
                             <input type="text" class="form-control" id="recipient_username" name="recipient_username" required>
@@ -57,6 +59,7 @@
                 </div>
                 <div class="card-body">
                     <form method="POST" action="{{ url_for('banking.transfer_by_qr') }}" id="qrTransferForm">
+                        <input type="hidden" name="qr_nonce" value="{{ qr_nonce }}">
                         <div class="mb-4">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <label for="qr_data" class="form-label">Scan QR Code or Enter QR Data</label>
@@ -107,11 +110,21 @@
                             </div>
                         </div>
                         
+                        <div class="mb-3 d-none" id="qrRecipientPanel">
+                            <div class="alert alert-info mb-0">
+                                <div class="small text-uppercase text-muted">Verified recipient</div>
+                                <div class="fw-bold" id="qrRecipientName">—</div>
+                                <div class="small" id="qrRecipientAccount"></div>
+                            </div>
+                        </div>
+
                         <div class="mb-3">
                             <label for="amount3" class="form-label">Amount (BRAD)</label>
-                            <input type="number" step="0.01" class="form-control" id="amount3" name="amount" required>
+                            <input type="number" step="0.01" min="0.01" class="form-control" id="amount3" name="amount" required>
                         </div>
-                        <button type="submit" class="btn btn-primary space-button">Transfer</button>
+                        <button type="button" class="btn btn-primary space-button" id="reviewQrPayment">
+                            <i class="bi bi-shield-check"></i> Review &amp; Pay
+                        </button>
                     </form>
                 </div>
             </div>
@@ -125,18 +138,52 @@
                 </div>
                 <div class="card-body text-center">
                     <p>Other users can scan this QR code to send you money</p>
-                    <img src="{{ qr_code }}" alt="Payment QR Code" class="img-fluid" style="max-width: 200px;">
+                    <img id="myPaymentQr" src="{{ qr_code }}" alt="Payment QR Code" class="img-fluid" style="max-width: 200px;">
                     <p class="mt-2">Account: {{ current_user.account_number }}</p>
                     <p>Username: {{ current_user.username }}</p>
+                    <div class="d-flex flex-wrap gap-2 justify-content-center">
+                        <a class="btn btn-sm btn-outline-success" download="cfb-payment-qr.png" href="{{ qr_code }}">
+                            <i class="bi bi-download"></i> Download QR
+                        </a>
+                        <button type="button" class="btn btn-sm btn-outline-info" id="shareQrCode">
+                            <i class="bi bi-share"></i> Share
+                        </button>
+                    </div>
                 </div>
+            </div>
+        </div>
+    </div>
+<!-- QR payment confirmation -->
+<div class="modal fade" id="qrConfirmModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark text-light border-success">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title"><i class="bi bi-shield-check text-success"></i> Confirm QR Payment</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted mb-1">You are paying</p>
+                <h3 class="text-success mb-3"><span id="confirmQrAmount">0.00</span> BRAD</h3>
+                <p class="mb-1">To <strong id="confirmQrRecipient">—</strong></p>
+                <p class="text-muted small mb-0">Account <span id="confirmQrAccount">—</span></p>
+                <div class="alert alert-warning mt-3 mb-0 small">
+                    Check the recipient name carefully. Bank transfers cannot be reversed.
+                </div>
+            </div>
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-outline-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-success" id="confirmQrPaymentBtn">
+                    <i class="bi bi-check-circle"></i> Confirm Payment
+                </button>
             </div>
         </div>
     </div>
 </div>
 
+</div>
+
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    // Elements
     const toggleCameraBtn = document.getElementById('toggleCamera');
     const closeScannerBtn = document.getElementById('closeScanner');
     const pasteQRCodeBtn = document.getElementById('pasteQRCode');
@@ -148,17 +195,21 @@ document.addEventListener('DOMContentLoaded', function() {
     const qrDataInput = document.getElementById('qr_data');
     const video = document.getElementById('qrVideo');
     const canvas = document.getElementById('qrCanvas');
-    
-    let canvasContext = canvas.getContext('2d');
+    const amountInput = document.getElementById('amount3');
+    const qrForm = document.getElementById('qrTransferForm');
+    const recipientPanel = document.getElementById('qrRecipientPanel');
+    const recipientName = document.getElementById('qrRecipientName');
+    const recipientAccount = document.getElementById('qrRecipientAccount');
+    const reviewBtn = document.getElementById('reviewQrPayment');
+    const confirmBtn = document.getElementById('confirmQrPaymentBtn');
+    const shareBtn = document.getElementById('shareQrCode');
+
+    const canvasContext = canvas.getContext('2d');
     let scanning = false;
     let stream = null;
+    let resolvedRecipient = null;
+    let resolveSequence = 0;
 
-    if (!window.isSecureContext) {
-        toggleCameraBtn.innerHTML = '<i class="bi bi-camera"></i> Take Photo';
-        toggleCameraBtn.title = 'Live scanning needs HTTPS; this opens your camera/photo picker';
-    }
-    
-    // Video constraints
     const constraints = {
         video: {
             facingMode: { ideal: 'environment' },
@@ -166,112 +217,83 @@ document.addEventListener('DOMContentLoaded', function() {
             height: { ideal: 720 }
         }
     };
-    
-    // Toggle camera
+
+    if (!window.isSecureContext) {
+        toggleCameraBtn.innerHTML = '<i class="bi bi-camera"></i> Take Photo';
+        toggleCameraBtn.title = 'Live scanning needs HTTPS; this opens your camera/photo picker';
+    }
+
     toggleCameraBtn.addEventListener('click', function() {
-        if (scanning) {
-            stopScanner();
-        } else {
-            startScanner();
-        }
+        if (scanning) stopScanner(); else startScanner();
     });
-    
-    // Close scanner
-    closeScannerBtn.addEventListener('click', function() {
-        stopScanner();
-    });
-    
-    // Paste QR Code from clipboard
+    closeScannerBtn.addEventListener('click', stopScanner);
+
     pasteQRCodeBtn.addEventListener('click', function() {
-        navigator.clipboard.readText()
-            .then(text => {
-                if (text && text.startsWith('CFB-PAY:')) {
-                    qrDataInput.value = text;
-                    processQRData(text);
-                } else {
-                    alert('The clipboard does not contain a valid Chaddi Fun Bank payment QR code. Valid codes start with CFB-PAY:');
-                }
-            })
-            .catch(err => {
-                console.error('Failed to read clipboard contents: ', err);
-                alert('Could not access clipboard. Please check your browser permissions.');
-            });
-    });
-    
-    // Take a photo or choose an image, then decode the QR code locally.
-    photoScannerBtn.addEventListener('click', function() {
-        qrImageInput.click();
+        navigator.clipboard.readText().then(function(text) {
+            if (text && text.startsWith('CFB-PAY:')) {
+                processQRData(text);
+            } else {
+                alert('The clipboard does not contain a valid Chaddi Fun Bank payment QR code. Valid codes start with CFB-PAY:');
+            }
+        }).catch(function(err) {
+            console.error('Failed to read clipboard contents:', err);
+            alert('Could not access clipboard. Please check your browser permissions.');
+        });
     });
 
+    photoScannerBtn.addEventListener('click', function() { qrImageInput.click(); });
     qrImageInput.addEventListener('change', function(event) {
         const file = event.target.files && event.target.files[0];
-        if (file) {
-            scanQRImage(file);
-        }
+        if (file) scanQRImage(file);
+    });
+    qrDataInput.addEventListener('change', function() {
+        if (qrDataInput.value.trim().startsWith('CFB-PAY:')) processQRData(qrDataInput.value.trim());
     });
 
-    // Start scanner
     function startScanner() {
-        if (!window.isSecureContext) {
-            // Keep the click inside the user gesture so mobile browsers open the camera.
+        if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
             qrImageInput.click();
             return;
         }
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            qrImageInput.click();
-            return;
-        }
-
         qrScannerContainer.classList.remove('d-none');
         toggleCameraBtn.innerHTML = '<i class="bi bi-camera"></i> Close Scanner';
         scanning = true;
-
-        navigator.mediaDevices.getUserMedia(constraints)
-            .then(function(mediaStream) {
-                stream = mediaStream;
-                video.srcObject = mediaStream;
-                video.setAttribute("playsinline", true);
-                video.play();
-                requestAnimationFrame(tick);
-            })
-            .catch(function(error) {
-                console.error('Error accessing camera:', error);
-                let message = 'Could not access the camera.';
-                if (error && error.name === 'NotAllowedError') {
-                    message = 'Camera permission was denied. Allow camera access in the browser settings.';
-                } else if (error && error.name === 'NotFoundError') {
-                    message = 'No camera was found on this device.';
-                } else if (error && error.name === 'NotReadableError') {
-                    message = 'The camera is already in use by another app.';
-                }
-                stopScanner();
-                alert(message + ' Use Take Photo / Upload QR instead.');
-            });
+        navigator.mediaDevices.getUserMedia(constraints).then(function(mediaStream) {
+            stream = mediaStream;
+            video.srcObject = mediaStream;
+            video.setAttribute('playsinline', true);
+            video.play().catch(function() {});
+            requestAnimationFrame(tick);
+        }).catch(function(error) {
+            console.error('Error accessing camera:', error);
+            let message = 'Could not access the camera.';
+            if (error && error.name === 'NotAllowedError') {
+                message = 'Camera permission was denied. Allow camera access in the browser settings.';
+            } else if (error && error.name === 'NotFoundError') {
+                message = 'No camera was found on this device.';
+            } else if (error && error.name === 'NotReadableError') {
+                message = 'The camera is already in use by another app.';
+            }
+            stopScanner();
+            alert(message + ' Use Take Photo / Upload QR instead.');
+        });
     }
 
-    // Stop scanner
     function stopScanner() {
         qrScannerContainer.classList.add('d-none');
         toggleCameraBtn.innerHTML = '<i class="bi bi-camera"></i> Open Scanner';
         scanning = false;
-        
         if (stream) {
-            stream.getTracks().forEach(function(track) {
-                track.stop();
-            });
+            stream.getTracks().forEach(function(track) { track.stop(); });
             stream = null;
         }
         video.srcObject = null;
     }
 
     function decodeCanvas(context, width, height) {
-        if (typeof jsQR !== 'function') {
-            return null;
-        }
+        if (typeof jsQR !== 'function') return null;
         const imageData = context.getImageData(0, 0, width, height);
-        return jsQR(imageData.data, imageData.width, imageData.height, {
-            inversionAttempts: 'dontInvert',
-        });
+        return jsQR(imageData.data, imageData.width, imageData.height, {inversionAttempts: 'dontInvert'});
     }
 
     function scanQRImage(file) {
@@ -288,13 +310,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 const context = canvas.getContext('2d');
                 context.drawImage(image, 0, 0, canvas.width, canvas.height);
                 const code = decodeCanvas(context, canvas.width, canvas.height);
-                if (code && code.data.startsWith('CFB-PAY:')) {
-                    processQRData(code.data);
-                } else if (code) {
-                    alert('A QR code was found, but it is not a Chaddi Fun Bank payment code.');
-                } else {
-                    alert('No QR code was found in that photo. Move closer, keep the code flat, and try again.');
-                }
+                if (code && code.data.startsWith('CFB-PAY:')) processQRData(code.data);
+                else if (code) alert('A QR code was found, but it is not a Chaddi Fun Bank payment code.');
+                else alert('No QR code was found in that photo. Move closer, keep the code flat, and try again.');
             } catch (error) {
                 console.error('Could not read the QR image:', error);
                 alert('Could not read that image. Please try another photo.');
@@ -310,81 +328,117 @@ document.addEventListener('DOMContentLoaded', function() {
         };
         image.src = imageUrl;
     }
-    
-    // Process each video frame
+
     function tick() {
         if (!scanning) return;
-        
         if (video.readyState === video.HAVE_ENOUGH_DATA) {
             canvas.width = video.videoWidth;
             canvas.height = video.videoHeight;
             canvasContext.drawImage(video, 0, 0, canvas.width, canvas.height);
-            
-            // Get image data for QR code scanning
             const code = decodeCanvas(canvasContext, canvas.width, canvas.height);
-            
-            // If QR code found
             if (code && code.data.startsWith('CFB-PAY:')) {
-                // Stop scanner and process the QR data
                 stopScanner();
                 processQRData(code.data);
                 return;
             }
         }
-        
-        // Continue scanning
         requestAnimationFrame(tick);
     }
-    
-    // Process QR code data (used for both scanned and pasted QR codes)
+
     function processQRData(qrData) {
         if (!qrData || !qrData.startsWith('CFB-PAY:')) return;
-        
-        // Fill input with QR code data
         qrDataInput.value = qrData;
-        
-        // Show result container
         scanResultContainer.classList.remove('d-none');
-        
-        // Parse QR data for helpful information
-        try {
-            const parts = qrData.split(':');
-            if (parts.length >= 4) {
-                const recipientId = parts[1];
-                const suggestedAmount = parseFloat(parts[2]);
-                const description = parts[3] || "";
-                
-                // Create user-friendly display message
-                let displayMessage = `Recipient ID: ${recipientId}`;
-                
-                if (description) {
-                    displayMessage += `, Description: ${description}`;
-                }
-                
-                // Update the scanned content display
-                scannedContent.textContent = displayMessage;
-                
-                // If there's a valid amount in the QR code, use it
-                if (suggestedAmount > 0) {
-                    document.getElementById('amount3').value = suggestedAmount;
-                    displayMessage += `, Amount: ${suggestedAmount} BRAD`;
-                }
-                
-                // Show success notification with confetti
-                if (suggestedAmount > 0) {
-                    // Add a small animation to the form
-                    const form = document.getElementById('qrTransferForm');
-                    form.classList.add('animate__animated', 'animate__pulse');
-                    setTimeout(() => {
-                        form.classList.remove('animate__animated', 'animate__pulse');
-                    }, 1000);
-                }
-            }
-        } catch (e) {
-            console.error('Error parsing QR data:', e);
-            scannedContent.textContent = 'Valid QR code detected, but could not parse all details.';
-        }
+        const parts = qrData.split(':');
+        const suggestedAmount = parts.length >= 3 ? parseFloat(parts[2]) : 0;
+        scannedContent.textContent = 'Checking recipient with the bank…';
+        resolveQrRecipient(qrData).then(function() {
+            if (suggestedAmount > 0 && !amountInput.value) amountInput.value = suggestedAmount.toFixed(2);
+        });
     }
+
+    function resolveQrRecipient(qrData) {
+        const sequence = ++resolveSequence;
+        return fetch('/api/qr/resolve', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+            body: new URLSearchParams({qr_data: qrData})
+        }).then(function(response) {
+            return response.json().then(function(data) { return {ok: response.ok, data: data}; });
+        }).then(function(result) {
+            if (sequence !== resolveSequence) return;
+            if (!result.ok || !result.data.success) {
+                resolvedRecipient = null;
+                recipientPanel.classList.add('d-none');
+                scannedContent.textContent = result.data.error || 'Could not verify this QR code.';
+                scanResultContainer.querySelector('.alert').className = 'alert alert-danger';
+                return;
+            }
+            resolvedRecipient = result.data.recipient;
+            recipientName.textContent = resolvedRecipient.display_name;
+            recipientAccount.textContent = 'Account ' + resolvedRecipient.account_number;
+            recipientPanel.classList.remove('d-none');
+            scannedContent.textContent = 'Verified recipient: ' + resolvedRecipient.display_name;
+            scanResultContainer.querySelector('.alert').className = 'alert alert-success';
+        }).catch(function(error) {
+            console.error('Could not resolve QR code:', error);
+            if (sequence !== resolveSequence) return;
+            resolvedRecipient = null;
+            recipientPanel.classList.add('d-none');
+            scannedContent.textContent = 'Network error while verifying the recipient. Try again.';
+            scanResultContainer.querySelector('.alert').className = 'alert alert-danger';
+        });
+    }
+
+    reviewBtn.addEventListener('click', function() {
+        const amount = parseFloat(amountInput.value);
+        if (!Number.isFinite(amount) || amount <= 0) {
+            alert('Enter a valid payment amount greater than zero.');
+            amountInput.focus();
+            return;
+        }
+        if (!resolvedRecipient) {
+            alert('Scan or paste a valid QR code and wait for the recipient to be verified first.');
+            return;
+        }
+        document.getElementById('confirmQrAmount').textContent = amount.toFixed(2);
+        document.getElementById('confirmQrRecipient').textContent = resolvedRecipient.display_name;
+        document.getElementById('confirmQrAccount').textContent = resolvedRecipient.account_number;
+        confirmBtn.disabled = false;
+        confirmBtn.innerHTML = '<i class="bi bi-check-circle"></i> Confirm Payment';
+        const modalElement = document.getElementById('qrConfirmModal');
+        if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+            bootstrap.Modal.getOrCreateInstance(modalElement).show();
+        } else {
+            modalElement.style.display = 'block';
+            modalElement.classList.add('show');
+        }
+    });
+
+    confirmBtn.addEventListener('click', function() {
+        confirmBtn.disabled = true;
+        confirmBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Processing…';
+        qrForm.requestSubmit();
+    });
+
+    shareBtn.addEventListener('click', function() {
+        const image = document.getElementById('myPaymentQr');
+        if (!image || !navigator.share) {
+            navigator.clipboard.writeText('Pay {{ current_user.username }} on Chaddi Fun Bank. Account: {{ current_user.account_number }}')
+                .then(function() { alert('Payment details copied to clipboard.'); })
+                .catch(function() { alert('Sharing is not supported by this browser.'); });
+            return;
+        }
+        fetch(image.src).then(function(response) { return response.blob(); }).then(function(blob) {
+            const file = new File([blob], 'cfb-payment-qr.png', {type: blob.type});
+            if (navigator.canShare && navigator.canShare({files: [file]})) {
+                return navigator.share({files: [file], title: 'My Chaddi Fun Bank QR', text: 'Scan to pay me on Chaddi Fun Bank'});
+            }
+            return navigator.share({title: 'My Chaddi Fun Bank QR', text: 'Account: {{ current_user.account_number }}'});
+        }).catch(function(error) {
+            if (error && error.name !== 'AbortError') console.error('Share failed:', error);
+        });
+    });
 });
 </script>
 {% endblock %}

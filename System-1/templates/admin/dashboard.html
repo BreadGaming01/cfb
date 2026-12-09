@@ -4,7 +4,56 @@
 <div class="space-card p-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h2 style="color: var(--space-accent);">Admin Dashboard</h2>
-        <span class="badge bg-info">Administrator</span>
+        <div class="d-flex gap-2">
+            <a href="{{ url_for('admin.diagnostics') }}" class="btn btn-sm btn-outline-info">
+                <i class="bi bi-heart-pulse"></i> Diagnostics
+            </a>
+            <span class="badge bg-info align-self-center">Administrator</span>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-2"><div class="card bg-dark border-primary h-100"><div class="card-body text-center py-3">
+            <div class="text-muted small">Users</div><div class="fs-4 fw-bold text-primary">{{ stats.users }}</div>
+        </div></div></div>
+        <div class="col-6 col-lg-2"><div class="card bg-dark border-info h-100"><div class="card-body text-center py-3">
+            <div class="text-muted small">Issued Cards</div><div class="fs-4 fw-bold text-info">{{ stats.prepaid_cards + stats.credit_cards }}</div>
+        </div></div></div>
+        <div class="col-6 col-lg-2"><div class="card bg-dark border-warning h-100"><div class="card-body text-center py-3">
+            <div class="text-muted small">Pending Cards</div><div class="fs-4 fw-bold text-warning">{{ stats.pending_cards }}</div>
+        </div></div></div>
+        <div class="col-6 col-lg-2"><div class="card bg-dark border-success h-100"><div class="card-body text-center py-3">
+            <div class="text-muted small">Paid Payments</div><div class="fs-4 fw-bold text-success">{{ stats.paid_payments }}</div>
+        </div></div></div>
+        <div class="col-6 col-lg-2"><div class="card bg-dark border-danger h-100"><div class="card-body text-center py-3">
+            <div class="text-muted small">Pending Payments</div><div class="fs-4 fw-bold text-danger">{{ stats.pending_payments }}</div>
+        </div></div></div>
+        <div class="col-6 col-lg-2"><div class="card bg-dark border-secondary h-100"><div class="card-body text-center py-3">
+            <div class="text-muted small">Game Saves</div><div class="fs-4 fw-bold text-light">{{ stats.game_saves }}</div>
+        </div></div></div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-lg-6"><div class="card bg-dark border-primary h-100"><div class="card-body">
+            <h6><i class="bi bi-credit-card"></i> Card Operations</h6>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{{ url_for('cards.admin_cards') }}" class="btn btn-sm btn-primary">Manage Cards</a>
+                <a href="{{ url_for('cards.admin_create_prepaid') }}" class="btn btn-sm btn-outline-primary">Create Prepaid</a>
+                <a href="{{ url_for('cards.admin_create_credit') }}" class="btn btn-sm btn-outline-danger">Create Credit</a>
+            </div>
+            <div class="small text-muted mt-2">
+                Approved: {{ stats.approved_cards }} · Rejected: {{ stats.rejected_cards }}
+            </div>
+        </div></div></div>
+        <div class="col-lg-6"><div class="card bg-dark border-info h-100"><div class="card-body">
+            <h6><i class="bi bi-plug"></i> API Integration Status</h6>
+            <div class="small">
+                <div class="d-flex justify-content-between"><span>Internal payment API</span><span class="badge bg-success">Operational</span></div>
+                <div class="d-flex justify-content-between mt-1"><span>External provider</span><span class="badge bg-secondary">{{ api_status.external_provider }}</span></div>
+                <div class="d-flex justify-content-between mt-1"><span>Encrypted database</span><span class="badge bg-success">Enabled</span></div>
+                <div class="d-flex justify-content-between mt-1"><span>OpenAI support</span><span class="badge {% if api_status.openai %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ "Configured" if api_status.openai else "Not configured" }}</span></div>
+            </div>
+        </div></div></div>
     </div>
 
     <!-- Recent Notifications Panel -->
@@ -68,7 +117,7 @@
             <div class="card bg-primary text-white">
                 <div class="card-body text-center">
                     <i class="bi bi-bank" style="font-size: 2rem;"></i>
-                    <h4 class="mt-2">💰 Loan Management</h4>
+                    <h4 class="mt-2"><i class="bi bi-cash-coin"></i> Loan Management</h4>
                     <p class="mb-3">Manage daily-based loan applications and approvals</p>
                     <a href="{{ url_for('loans.admin_loans') }}" class="btn btn-light btn-lg">
                         <i class="bi bi-gear"></i> Access Loan Dashboard
@@ -80,7 +129,7 @@
             <div class="card bg-success text-white">
                 <div class="card-body text-center">
                     <i class="bi bi-cash-coin" style="font-size: 2rem;"></i>
-                    <h4 class="mt-2">💸 Auto-Salary System</h4>
+                    <h4 class="mt-2"><i class="bi bi-send"></i> Auto-Salary System</h4>
                     <p class="mb-3">Manage automatic salary payments every 12 hours</p>
                     <a href="{{ url_for('salary.admin_salary_dashboard') }}" class="btn btn-light btn-lg">
                         <i class="bi bi-calendar-check"></i> Access Salary Dashboard
@@ -92,7 +141,7 @@
             <div class="card bg-warning text-dark">
                 <div class="card-body text-center">
                     <i class="bi bi-controller" style="font-size: 2rem;"></i>
-                    <h4 class="mt-2">🎮 Game Management</h4>
+                    <h4 class="mt-2"><i class="bi bi-controller"></i> Game Management</h4>
                     <p class="mb-3">Manage all users' Business Empire & Bank Tycoon games</p>
                     <a href="{{ url_for('admin.admin_games_dashboard') }}" class="btn btn-dark btn-lg">
                         <i class="bi bi-joystick"></i> Access Game Dashboard
@@ -197,6 +246,35 @@
                 {% endfor %}
             </tbody>
         </table>
+    </div>
+
+    <!-- Recent Audit / Diagnostics -->
+    <div class="card bg-dark border-secondary mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span><i class="bi bi-journal-code"></i> Recent Admin / Security Events</span>
+            <a href="{{ url_for('admin.audit_log') }}" class="btn btn-sm btn-outline-info">Full Audit Log</a>
+        </div>
+        <div class="card-body p-0">
+            {% if recent_audit %}
+            <div class="table-responsive">
+                <table class="table table-dark table-sm mb-0">
+                    <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead>
+                    <tbody>
+                    {% for entry in recent_audit %}
+                    <tr>
+                        <td class="small text-muted">{{ entry.timestamp }}</td>
+                        <td>{{ entry.actor_username or 'system' }}</td>
+                        <td><code>{{ entry.action }}</code></td>
+                        <td class="small">{{ entry.target or '-' }}</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="p-3 text-muted">No audit events recorded yet.</div>
+            {% endif %}
+        </div>
     </div>
 
     <!-- Admin Actions Section -->

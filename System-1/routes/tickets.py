@@ -1,3 +1,4 @@
+import math
 from datetime import datetime
 
 from flask import Blueprint, render_template, redirect, url_for, flash, request
@@ -25,7 +26,12 @@ def buy_ticket(ticket_id):
         flash('Ticket not found', 'error')
         return redirect(url_for('tickets.tickets_list'))
 
-    if current_user.balance < ticket.price:
+    price = float(ticket.price)
+    if not math.isfinite(price) or price <= 0:
+        flash('This ticket has an invalid price', 'error')
+        return redirect(url_for('tickets.tickets_list'))
+
+    if not math.isfinite(current_user.balance) or current_user.balance < price:
         flash('Insufficient balance', 'error')
         return redirect(url_for('tickets.tickets_list'))
 
@@ -37,19 +43,23 @@ def buy_ticket(ticket_id):
 
     with db.atomic() as data:
         buyer = next((u for u in data.get('users', []) if u.get('id') == current_user.id), None)
-        if buyer is None or buyer.get('is_frozen') or float(buyer.get('balance', 0)) < float(ticket.price):
+        buyer_balance = float(buyer.get('balance', 0)) if buyer else 0.0
+        if buyer is None or buyer.get('is_frozen') or not math.isfinite(buyer_balance) or buyer_balance < price:
             flash('Insufficient balance', 'error')
             return redirect(url_for('tickets.tickets_list'))
 
-        buyer['balance'] = round(float(buyer.get('balance', 0)) - float(ticket.price), 2)
-        _append_transaction(data, buyer['id'], 'debit', ticket.price, buyer['balance'],
-                            f'Ticket purchase: {ticket.name} - {ticket.description} (BRAD {ticket.price:.2f})')
+        buyer['balance'] = round(buyer_balance - price, 2)
+        _append_transaction(data, buyer['id'], 'debit', price, buyer['balance'],
+                            f'Ticket purchase: {ticket.name} - {ticket.description} (BRAD {price:.2f})')
 
         admins = [u for u in data.get('users', []) if u.get('is_admin')]
-        if admins and ticket.price > 0:
-            share = round(float(ticket.price) / len(admins), 2)
+        if admins and price > 0:
+            share = round(price / len(admins), 2)
             for admin in admins:
-                admin['balance'] = round(float(admin.get('balance', 0)) + share, 2)
+                admin_balance = float(admin.get('balance', 0))
+                if not math.isfinite(admin_balance):
+                    continue
+                admin['balance'] = round(admin_balance + share, 2)
                 _append_transaction(data, admin['id'], 'credit', share, admin['balance'],
                                     f'Ticket revenue share: {ticket.name}')
 
@@ -129,8 +139,8 @@ def add_ticket():
         description = request.form.get('description')
         try:
             price = float(request.form.get('price', 0))
-            if price <= 0:
-                flash('Price must be greater than 0', 'error')
+            if not math.isfinite(price) or price <= 0:
+                flash('Price must be a valid number greater than 0', 'error')
             else:
                 Ticket.create(name=name, description=description, price=price)
                 flash('Ticket added successfully', 'success')
@@ -158,8 +168,8 @@ def edit_ticket(ticket_id):
         
         try:
             price = float(request.form.get('price', 0))
-            if price <= 0:
-                flash('Price must be greater than 0', 'error')
+            if not math.isfinite(price) or price <= 0:
+                flash('Price must be a valid number greater than 0', 'error')
             else:
                 if ticket.update(name=name, description=description, price=price, is_active=is_active):
                     flash('Ticket updated successfully', 'success')

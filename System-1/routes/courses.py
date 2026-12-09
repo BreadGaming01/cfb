@@ -4,10 +4,14 @@ from models import (Course, CourseContent, CourseEnrollment, User,
                     _append_transaction, _next_id)
 from utils.db import db
 from utils.email_sender import send_email
+from utils.security import admin_required, safe_redirect_target
 from datetime import datetime
+import logging
+import math
 import os
 
 courses_bp = Blueprint('courses', __name__)
+logger = logging.getLogger(__name__)
 
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf'}
 UPLOAD_FOLDER = 'static/course_uploads'
@@ -63,8 +67,8 @@ def create_course():
         
         try:
             price = float(price) if price else 0.0
-            if price < 0:
-                flash('Price cannot be negative', 'error')
+            if not math.isfinite(price) or price < 0:
+                flash('Price must be a valid non-negative number', 'error')
                 return render_template('courses/create.html')
         except ValueError:
             flash('Invalid price', 'error')
@@ -240,18 +244,26 @@ def checkout_course(course_id):
             return redirect(url_for('courses.view_course', course_id=course_id))
 
         price = round(float(course.price or 0), 2)
+        if not math.isfinite(price) or price < 0:
+            flash('This course has an invalid price.', 'error')
+            return render_template('courses/checkout.html', course=course, user_cards=[])
         with db.atomic() as data:
             buyer = next((u for u in data.get('users', []) if u.get('id') == current_user.id), None)
             creator = next((u for u in data.get('users', []) if u.get('id') == course.creator_id), None)
             if buyer is None or creator is None or buyer.get('is_frozen'):
                 flash('Account unavailable.', 'error')
                 return render_template('courses/checkout.html', course=course, user_cards=[])
-            if price > 0 and float(buyer.get('balance', 0)) < price:
+            buyer_balance = float(buyer.get('balance', 0))
+            creator_balance = float(creator.get('balance', 0))
+            if not math.isfinite(buyer_balance) or not math.isfinite(creator_balance):
+                flash('Account balance is invalid.', 'error')
+                return render_template('courses/checkout.html', course=course, user_cards=[])
+            if price > 0 and buyer_balance < price:
                 flash('Insufficient balance', 'error')
                 return render_template('courses/checkout.html', course=course, user_cards=[])
             if price > 0:
-                buyer['balance'] = round(float(buyer.get('balance', 0)) - price, 2)
-                creator['balance'] = round(float(creator.get('balance', 0)) + price, 2)
+                buyer['balance'] = round(buyer_balance - price, 2)
+                creator['balance'] = round(creator_balance + price, 2)
                 _append_transaction(data, buyer['id'], 'debit', price, buyer['balance'],
                                     f'Course purchase: {course.name}')
                 _append_transaction(data, creator['id'], 'credit', price, creator['balance'],
@@ -292,8 +304,8 @@ def checkout_course(course_id):
                 </body></html>
                 """
                 send_email(creator.email, f"Course Sale: {course.name}", html_content)
-        except Exception as e:
-            pass
+        except Exception as exc:
+            logger.warning("Course purchase email failed: %s", exc)
         
         flash('Course purchased successfully!', 'success')
         return redirect(url_for('courses.view_course', course_id=course_id))
@@ -368,15 +380,12 @@ def delete_content(course_id, content_id):
 
 @courses_bp.route('/admin/courses/<int:course_id>/disable', methods=['POST'])
 @login_required
+@admin_required
 def admin_disable_course(course_id):
     """Admin disable course"""
-    if not current_user.is_admin:
-        flash('Unauthorized', 'error')
-        return redirect(url_for('dashboard'))
-    
     course = Course.get_by_id(course_id)
     if course:
         course.disable()
         flash('Course disabled successfully!', 'success')
     
-    return redirect(request.referrer or url_for('admin.dashboard'))
+    return redirect(safe_redirect_target(request.referrer) or url_for('admin.admin_dashboard'))

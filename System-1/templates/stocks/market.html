@@ -178,7 +178,7 @@
                 <div class="stat-lbl">Launch Your Company</div>
             </a>
             {% else %}
-            <div class="stat-val" style="font-size:1.2rem;">🏢</div>
+            <div class="stat-val" style="font-size:1.2rem;"><i class="bi bi-building"></i></div>
             <div class="stat-lbl">Login to List</div>
             {% endif %}
         </div>
@@ -290,7 +290,7 @@ Object.entries(sparkData).forEach(([id, prices]) => {
 
 {% else %}
 <div class="empty-market space-card">
-    <div style="font-size:4rem; margin-bottom:16px;">📈</div>
+    <div style="font-size:4rem; margin-bottom:16px;"><i class="bi bi-graph-up-arrow"></i></div>
     <h3 style="color:#e0e0ff;">No companies listed yet</h3>
     <p style="font-family:sans-serif; margin-bottom:24px;">Be the first to list your company on the Chaddi Fun Bank Stock Exchange!</p>
     {% if current_user.is_authenticated %}

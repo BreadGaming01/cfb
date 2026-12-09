@@ -3,7 +3,7 @@
 {% block content %}
 <div class="space-card p-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2 style="color: var(--space-accent);">💳 My Cards</h2>
+        <h2 style="color: var(--space-accent);"><i class="bi bi-credit-card"></i> My Cards</h2>
         <div class="d-flex gap-2">
             <a href="{{ url_for('cards.request_card') }}" class="btn btn-warning">
                 <i class="bi bi-plus-square"></i> Request Card
@@ -13,6 +13,12 @@
             </a>
             <a href="{{ url_for('cards.load_balance') }}" class="btn btn-success">
                 <i class="bi bi-plus-circle"></i> Load Balance
+            </a>
+            <a href="{{ url_for('cards.withdraw_balance') }}" class="btn btn-outline-success">
+                <i class="bi bi-cash-stack"></i> Withdraw
+            </a>
+            <a href="{{ url_for('cards.pay_credit_card') }}" class="btn btn-outline-warning">
+                <i class="bi bi-cash-coin"></i> Pay Credit Card
             </a>
         </div>
     </div>
@@ -76,8 +82,9 @@
                                     <h5 class="card-title">
                                         <i class="bi bi-credit-card-2-front"></i> Prepaid Card
                                     </h5>
-                                    <span class="badge {% if card.is_active %}bg-success{% else %}bg-danger{% endif %}">
-                                        {{ "Active" if card.is_active else "Inactive" }}
+                                    {% set card_state = card.status or ('active' if card.is_active else 'inactive') %}
+                                    <span class="badge {% if card_state == 'active' %}bg-success{% elif card_state == 'suspended' %}bg-warning text-dark{% elif card_state == 'archived' %}bg-secondary{% else %}bg-danger{% endif %}">
+                                        {{ card_state.title() }}
                                     </span>
                                 </div>
                                 
@@ -85,7 +92,7 @@
                                     <h6 class="card-number" style="font-family: monospace; font-size: 1.2rem; letter-spacing: 2px;">
                                         {{ card.card_number }}
                                     </h6>
-                                    <small class="text-light">6-Digit Card Number</small>
+                                    <small class="text-light">Card Number</small>
                                 </div>
                                 
                                 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -142,8 +149,9 @@
                                     <h5 class="card-title">
                                         <i class="bi bi-credit-card-2-back"></i> Credit Card
                                     </h5>
-                                    <span class="badge {% if card.is_active %}bg-success{% else %}bg-secondary{% endif %}">
-                                        {{ "Active" if card.is_active else "Inactive" }}
+                                    {% set card_state = card.status or ('active' if card.is_active else 'inactive') %}
+                                    <span class="badge {% if card_state == 'active' %}bg-success{% elif card_state == 'suspended' %}bg-warning text-dark{% elif card_state == 'archived' %}bg-secondary{% else %}bg-danger{% endif %}">
+                                        {{ card_state.title() }}
                                     </span>
                                 </div>
                                 
@@ -151,7 +159,7 @@
                                     <h6 class="card-number" style="font-family: monospace; font-size: 1.2rem; letter-spacing: 2px;">
                                         {{ card.card_number }}
                                     </h6>
-                                    <small class="text-light">6-Digit Card Number</small>
+                                    <small class="text-light">Card Number</small>
                                 </div>
                                 
                                 <div class="row mb-3">
@@ -198,6 +206,38 @@
                     <i class="bi bi-info-circle"></i> You don't have any credit cards yet. Contact admin to request one.
                 </div>
             {% endif %}
+        </div>
+    </div>
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="card space-card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h3 class="mb-0"><i class="bi bi-clock-history"></i> Recent Card Activity</h3>
+                    <span class="badge bg-secondary">{{ card_transactions|length }} shown</span>
+                </div>
+                <div class="card-body p-0">
+                    {% if card_transactions %}
+                    <div class="table-responsive">
+                        <table class="table table-dark table-hover mb-0 align-middle">
+                            <thead><tr><th>Date</th><th>Card</th><th>Type</th><th class="text-end">Amount</th><th>Description</th></tr></thead>
+                            <tbody>
+                            {% for tx in card_transactions %}
+                            <tr>
+                                <td class="small text-muted">{{ tx.timestamp }}</td>
+                                <td><code>{{ tx.card_number }}</code></td>
+                                <td><span class="badge {% if tx.type == 'credit' %}bg-success{% else %}bg-danger{% endif %}">{{ tx.type.title() }}</span></td>
+                                <td class="text-end fw-bold">{{ "%.2f"|format(tx.amount) }} BRAD</td>
+                                <td class="small">{{ tx.description }}</td>
+                            </tr>
+                            {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="p-3 text-muted">No card activity yet. Load a card or make a payment to see it here.</div>
+                    {% endif %}
+                </div>
+            </div>
         </div>
     </div>
 </div>

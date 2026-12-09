@@ -3,7 +3,7 @@
 {% block content %}
 <div class="space-card p-4">
     <div class="text-center mb-4">
-        <h2 style="color: var(--space-accent);">💰 Expense Tracker</h2>
+        <h2 style="color: var(--space-accent);"><i class="bi bi-cash-coin"></i> Expense Tracker</h2>
         <p class="lead">Track and categorize your spending habits</p>
     </div>
 
@@ -24,14 +24,14 @@
                             <label class="form-label">Category</label>
                             <select class="form-select bg-dark text-light" id="expenseCategory" required>
                                 <option value="">Select Category</option>
-                                <option value="food">🍔 Food & Dining</option>
-                                <option value="transport">🚗 Transportation</option>
-                                <option value="entertainment">🎬 Entertainment</option>
-                                <option value="shopping">🛍️ Shopping</option>
-                                <option value="utilities">💡 Utilities</option>
-                                <option value="healthcare">🏥 Healthcare</option>
-                                <option value="education">📚 Education</option>
-                                <option value="other">📦 Other</option>
+                                <option value="food">Food & Dining</option>
+                                <option value="transport">Transportation</option>
+                                <option value="entertainment">Entertainment</option>
+                                <option value="shopping">Shopping</option>
+                                <option value="utilities">Utilities</option>
+                                <option value="healthcare">Healthcare</option>
+                                <option value="education">Education</option>
+                                <option value="other">Other</option>
                             </select>
                         </div>
                         <div class="mb-3">
@@ -339,14 +339,14 @@ function getCategoryEmoji(category) {
     const emojis = {
         food: '🍔',
         transport: '🚗',
-        entertainment: '🎬',
+        entertainment: '<i class="bi bi-film"></i>',
         shopping: '🛍️',
-        utilities: '💡',
+        utilities: '<i class="bi bi-lightbulb"></i>',
         healthcare: '🏥',
-        education: '📚',
-        other: '📦'
+        education: '<i class="bi bi-book"></i>',
+        other: '<i class="bi bi-box-seam"></i>'
     };
-    return emojis[category] || '📦';
+    return emojis[category] || '<i class="bi bi-box-seam"></i>';
 }
 
 function showSuccess(message) {

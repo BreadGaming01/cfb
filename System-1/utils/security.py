@@ -26,6 +26,8 @@ CSRF_SESSION_KEY = "_csrf_token"
 CSRF_HEADER = "X-CSRF-Token"
 CSRF_EXEMPT_ENDPOINTS = {
     "static",
+    # Merchant API requests are authenticated by their API token, not a browser session.
+    "payment_api.initiate_payment",
 }
 
 
@@ -61,7 +63,7 @@ def init_csrf(app) -> None:
             if request.is_json or request.accept_mimetypes.best == "application/json":
                 return jsonify({"error": "Invalid or missing CSRF token"}), 400
             flash("Your session expired or the form was invalid. Please try again.", "error")
-            return redirect(request.referrer or url_for("dashboard"))
+            return redirect(safe_redirect_target(request.referrer) or url_for("dashboard"))
         return None
 
     @app.context_processor
@@ -109,7 +111,7 @@ def rate_limit(scope: str, limit: int, window_seconds: int, by_user: bool = True
                 if request.is_json or request.accept_mimetypes.best == "application/json":
                     return jsonify({"success": False, "error": "Too many requests. Please slow down."}), 429
                 flash("Too many attempts. Please wait a moment and try again.", "error")
-                return redirect(request.referrer or url_for("dashboard"))
+                return redirect(safe_redirect_target(request.referrer) or url_for("dashboard"))
             return view(*args, **kwargs)
 
         return wrapped

@@ -5,18 +5,18 @@
     <div class="row justify-content-center">
         <div class="col-md-8">
             <div class="space-card p-4">
-                <h2 class="mb-4">📚 Add Content to {{ course.name }}</h2>
+                <h2 class="mb-4"><i class="bi bi-book"></i> Add Content to {{ course.name }}</h2>
                 
                 <form method="POST" enctype="multipart/form-data">
                     <div class="mb-3">
                         <label for="content_type" class="form-label">Content Type</label>
                         <select class="form-control" id="content_type" name="content_type" required onchange="updateFields()">
                             <option value="">Select Type...</option>
-                            <option value="video">🎥 YouTube Video</option>
-                            <option value="pdf">📄 PDF Document</option>
-                            <option value="image">🖼️ Image</option>
-                            <option value="link">🔗 External Link</option>
-                            <option value="html">🧩 HTML Snippet</option>
+                            <option value="video">YouTube Video</option>
+                            <option value="pdf">PDF Document</option>
+                            <option value="image">Image</option>
+                            <option value="link">External Link</option>
+                            <option value="html">HTML Snippet</option>
                         </select>
                     </div>
                     

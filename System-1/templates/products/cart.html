@@ -47,7 +47,7 @@
                                     {% endif %}
                                 </div>
                                 <div class="col-md-2">
-                                    <strong>₹{{ "%.2f"|format(item.details.price) }}</strong>
+                                    <strong>{{ "%.2f"|format(item.details.price) }} BRAD</strong>
                                 </div>
                                 <div class="col-md-2">
                                     <form method="POST" action="{{ url_for('products.update_cart_item', cart_item_id=item.cart_item.id) }}" class="d-inline">
@@ -65,7 +65,7 @@
                                 </div>
                                 <div class="col-md-2 text-right">
                                     <div class="mb-2">
-                                        <strong>₹{{ "%.2f"|format(item.item_total) }}</strong>
+                                        <strong>{{ "%.2f"|format(item.item_total) }} BRAD</strong>
                                     </div>
                                     <form method="POST" action="{{ url_for('products.remove_from_cart', cart_item_id=item.cart_item.id) }}" class="d-inline">
                                         <button type="submit" class="btn btn-outline-danger btn-sm">
@@ -99,11 +99,11 @@
                 <div class="card-body">
                     <div class="d-flex justify-content-between mb-2">
                         <span>Items ({{ cart_data|length }})</span>
-                        <span>₹{{ "%.2f"|format(total_price) }}</span>
+                        <span>{{ "%.2f"|format(total_price) }} BRAD</span>
                     </div>
                     <div class="d-flex justify-content-between mb-2">
                         <span>Shopping Charges (18%)</span>
-                        <span>₹{{ "%.2f"|format(total_price * 0.18) }}</span>
+                        <span>{{ "%.2f"|format(total_price * 0.18) }} BRAD</span>
                     </div>
                     <div class="d-flex justify-content-between mb-2">
                         <span>Shipping</span>
@@ -112,12 +112,12 @@
                     <hr>
                     <div class="d-flex justify-content-between mb-3">
                         <strong>Total</strong>
-                        <strong>₹{{ "%.2f"|format(total_price + (total_price * 0.18)) }}</strong>
+                        <strong>{{ "%.2f"|format(total_price + (total_price * 0.18)) }} BRAD</strong>
                     </div>
                     
                     <div class="mb-3">
                         <small class="text-muted">
-                            <i class="fas fa-wallet"></i> Your Balance: ₹{{ "%.2f"|format(current_user.balance) }}
+                            <i class="fas fa-wallet"></i> Your Balance: {{ "%.2f"|format(current_user.balance) }} BRAD
                         </small>
                     </div>
                     

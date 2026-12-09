@@ -35,14 +35,14 @@
                         <div class="mb-3">
                             <label class="form-label">Category</label>
                             <select class="form-select bg-dark text-light" id="goalCategory">
-                                <option value="general">💰 General Savings</option>
-                                <option value="emergency">🚨 Emergency Fund</option>
-                                <option value="vacation">🏖️ Vacation</option>
-                                <option value="car">🚗 Vehicle</option>
-                                <option value="house">🏠 Home</option>
-                                <option value="education">📚 Education</option>
-                                <option value="retirement">👴 Retirement</option>
-                                <option value="other">📦 Other</option>
+                                <option value="general">General Savings</option>
+                                <option value="emergency">Emergency Fund</option>
+                                <option value="vacation">Vacation</option>
+                                <option value="car">Vehicle</option>
+                                <option value="house">Home</option>
+                                <option value="education">Education</option>
+                                <option value="retirement">Retirement</option>
+                                <option value="other">Other</option>
                             </select>
                         </div>
                         <button type="submit" class="btn btn-success w-100">
@@ -346,7 +346,7 @@ function addMoney(goalId) {
         
         if (goal.currentAmount >= goal.targetAmount) {
             goal.isCompleted = true;
-            showSuccess(`🎉 Congratulations! You've reached your goal: ${goal.name}!`);
+            showSuccess(`<i class="bi bi-stars"></i> Congratulations! You've reached your goal: ${goal.name}!`);
         } else {
             showSuccess(`Added ${addAmount} BRAD to ${goal.name}!`);
         }
@@ -438,7 +438,7 @@ function viewGoalDetails(goalId) {
         ` : ''}
         ${goal.isCompleted ? `
             <div class="alert alert-success">
-                🎉 Goal completed! Congratulations on reaching your target!
+                <i class="bi bi-stars"></i> Goal completed! Congratulations on reaching your target!
             </div>
         ` : ''}
     `;
@@ -467,16 +467,16 @@ function getCategoryName(category) {
 
 function getCategoryEmoji(category) {
     const emojis = {
-        general: '💰',
+        general: '<i class="bi bi-cash-coin"></i>',
         emergency: '🚨',
         vacation: '🏖️',
         car: '🚗',
         house: '🏠',
-        education: '📚',
+        education: '<i class="bi bi-book"></i>',
         retirement: '👴',
-        other: '📦'
+        other: '<i class="bi bi-box-seam"></i>'
     };
-    return emojis[category] || '📦';
+    return emojis[category] || '<i class="bi bi-box-seam"></i>';
 }
 
 function showSuccess(message) {

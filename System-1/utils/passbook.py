@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date, datetime
 from typing import Iterable, Optional
+
+
+def _number(value) -> float:
+    try:
+        number = float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return number if math.isfinite(number) else 0.0
 
 
 def parse_date(raw: Optional[str]) -> Optional[date]:
@@ -47,7 +56,7 @@ def summarize(transactions: Iterable[dict], current_balance: float) -> dict:
         key=lambda item: item.get("timestamp", "") or item.get("timestamp_ist", ""),
     )
     if not ordered:
-        balance = round(float(current_balance or 0), 2)
+        balance = round(_number(current_balance), 2)
         return {
             "transactions": [],
             "opening": balance,
@@ -57,16 +66,16 @@ def summarize(transactions: Iterable[dict], current_balance: float) -> dict:
         }
 
     first = ordered[0]
-    first_amount = float(first.get("amount", 0) or 0)
+    first_amount = _number(first.get("amount", 0))
     signed = first_amount if first.get("type") == "credit" else -first_amount
-    opening = round(float(first.get("balance", 0) or 0) - signed, 2)
-    closing = round(float(ordered[-1].get("balance", 0) or 0), 2)
+    opening = round(_number(first.get("balance", 0)) - signed, 2)
+    closing = round(_number(ordered[-1].get("balance", 0)), 2)
     credits = round(
-        sum(float(t.get("amount", 0) or 0) for t in ordered if t.get("type") == "credit"),
+        sum(_number(t.get("amount", 0)) for t in ordered if t.get("type") == "credit"),
         2,
     )
     debits = round(
-        sum(float(t.get("amount", 0) or 0) for t in ordered if t.get("type") != "credit"),
+        sum(_number(t.get("amount", 0)) for t in ordered if t.get("type") != "credit"),
         2,
     )
     return {
