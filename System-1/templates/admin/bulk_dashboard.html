@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block title %}Bulk Management{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/bulk-admin.css') }}">
+{% endblock %}
+{% block content %}
+<div class="container-fluid py-4">
+<div class="bulk-shell" data-bulk-root>
+  <div class="bulk-header">
+    <div>
+      <div class="bulk-kicker">Chaddi Fun Bank / Administrator</div>
+      <h2>Bulk Management</h2>
+      <div class="bulk-help">Mass account creation, debit-card issuance, secure activation credentials and print-ready card sheets.</div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.bulk_accounts') }}">Accounts</a>
+      <a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.bulk_cards') }}">Cards</a>
+      <a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.batches') }}">Batch history</a>
+      <a class="btn btn-dark btn-sm" href="{{ url_for('admin.admin_dashboard') }}">Admin home</a>
+    </div>
+  </div>
+
+  <div class="bulk-stat-grid mb-4">
+    <div class="bulk-stat"><div class="value">{{ stats.total_users }}</div><div class="label">Total users</div></div>
+    <div class="bulk-stat"><div class="value">{{ stats.total_accounts }}</div><div class="label">Total accounts</div></div>
+    <div class="bulk-stat"><div class="value">{{ stats.total_cards }}</div><div class="label">Total cards</div></div>
+    <div class="bulk-stat"><div class="value">{{ stats.cards_generated_today }}</div><div class="label">Cards today</div></div>
+    <div class="bulk-stat"><div class="value">{{ stats.accounts_generated_today }}</div><div class="label">Accounts today</div></div>
+    <div class="bulk-stat"><div class="value">{{ stats.cards_awaiting_activation }}</div><div class="label">Awaiting activation</div></div>
+    <div class="bulk-stat"><div class="value">{{ stats.failed_generations }}</div><div class="label">Failed generations</div></div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-lg-7">
+      <div class="bulk-panel h-100">
+        <div class="d-flex justify-content-between align-items-start gap-2">
+          <div>
+            <div class="bulk-kicker">Most important workflow</div>
+            <h5 class="mb-1">Print debit cards for all users</h5>
+            <div class="bulk-help">Ensures every non-admin user has one card, then builds a single printable PDF. No PIN or password is printed.</div>
+          </div>
+          <span class="bulk-badge active">One click</span>
+        </div>
+        <form method="POST" action="{{ url_for('bulk.print_all_cards') }}" class="row g-2 mt-2" data-progress-form>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="col-md-3">
+            <label class="form-label">Layout</label>
+            <select class="form-select" name="layout">
+              <option value="1">1 per page</option>
+              <option value="2">2 per page</option>
+              <option value="4" selected>4 per page</option>
+              <option value="8">8 per page</option>
+            </select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">Orientation</label>
+            <select class="form-select" name="orientation">
+              <option value="portrait" selected>Portrait</option>
+              <option value="landscape">Landscape</option>
+            </select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">Card design</label>
+            <select class="form-select" name="design">
+              <option value="classic" selected>Classic</option>
+              <option value="premium">Premium</option>
+              <option value="heritage">Heritage</option>
+              <option value="minimal">Minimal</option>
+            </select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">Cutting guides</label>
+            <select class="form-select" name="cutting_guides">
+              <option value="1" selected>Include</option>
+              <option value="0">Hide</option>
+            </select>
+          </div>
+          <div class="col-12 d-flex flex-wrap gap-2 align-items-center">
+            <button class="btn btn-dark" type="submit"><i class="bi bi-printer"></i> Generate all cards PDF</button>
+            <a class="btn btn-outline-dark" href="{{ url_for('bulk.preview_cards', target='all', ensure_cards='1', layout='4') }}">Preview all cards</a>
+            <span class="bulk-help">Existing cards are reused. Missing cards are issued as pending activation.</span>
+          </div>
+        </form>
+        <div class="d-none mt-2" data-progress-wrap>
+          <div class="bulk-progress"><div data-progress-bar></div></div>
+          <div class="bulk-help mt-1" data-progress-label>Preparing...</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <div class="bulk-panel h-100">
+        <div class="bulk-kicker">Quick actions</div>
+        <h5 class="mb-2">Manage at scale</h5>
+        <div class="d-grid gap-2">
+          <a class="btn btn-outline-dark" href="{{ url_for('bulk.bulk_accounts') }}"><i class="bi bi-people"></i> Search, edit and bulk-manage accounts</a>
+          <a class="btn btn-outline-dark" href="{{ url_for('bulk.bulk_cards') }}"><i class="bi bi-credit-card-2-front"></i> Search, activate and print selected cards</a>
+          <a class="btn btn-outline-dark" href="{{ url_for('bulk.batches') }}"><i class="bi bi-journal-text"></i> View generation summaries and failures</a>
+        </div>
+        <div class="bulk-help mt-3">Bulk actions are recorded in the audit log. Destructive actions require explicit confirmation.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-xl-6">
+      <div class="bulk-panel h-100">
+        <div class="bulk-kicker">Accounts</div>
+        <h5>Generate accounts</h5>
+        <form method="POST" action="{{ url_for('bulk.generate_accounts') }}" class="row g-2" data-progress-form>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="col-md-4"><label class="form-label">How many</label><input class="form-control" type="number" name="count" min="1" max="5000" value="10" required></div>
+          <div class="col-md-4"><label class="form-label">Username prefix</label><input class="form-control" name="prefix" value="bulk"></div>
+          <div class="col-md-4"><label class="form-label">Email domain</label><input class="form-control" name="email_domain" value="example.com"></div>
+          <div class="col-md-4"><label class="form-label">Account type</label><select class="form-select" name="account_type">{% for value in account_types %}<option value="{{ value }}">{{ value|title }}</option>{% endfor %}</select></div>
+          <div class="col-md-4"><label class="form-label">Category</label><select class="form-select" name="account_category">{% for value in account_categories %}<option value="{{ value }}">{{ value|title }}</option>{% endfor %}</select></div>
+          <div class="col-md-4"><label class="form-label">Opening balance</label><input class="form-control" type="number" step="0.01" min="0" name="opening_balance" value="0"></div>
+          <div class="col-12"><label class="form-label">Custom names (one per line, optional)</label><textarea class="form-control" name="names" rows="3" placeholder="Asha Kumar&#10;Ravi Singh"></textarea></div>
+          <div class="col-12"><label class="form-label">Permissions</label><div class="d-flex flex-wrap gap-3">{% for permission in ['transfers','cards','payments','loans','stocks','savings'] %}<label class="bulk-help"><input type="checkbox" name="permissions" value="{{ permission }}" checked> {{ permission|title }}</label>{% endfor %}</div></div>
+          <div class="col-12"><button class="btn btn-dark" type="submit">Generate accounts</button><span class="bulk-help ms-2">Unique account number, CIF, username, email and temporary password for each account.</span></div>
+        </form>
+      </div>
+    </div>
+    <div class="col-xl-6">
+      <div class="bulk-panel h-100">
+        <div class="bulk-kicker">Cards</div>
+        <h5>Generate debit cards</h5>
+        <form method="POST" action="{{ url_for('bulk.generate_cards') }}" class="row g-2" data-progress-form>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="col-md-6"><label class="form-label">Who gets a card</label><select class="form-select" name="target"><option value="all">All registered users</option><option value="no_card">Users without a card</option></select></div>
+          <div class="col-md-6"><label class="form-label">New accounts to create first</label><input class="form-control" type="number" name="new_accounts_count" min="0" max="5000" value="0"></div>
+          <div class="col-md-6"><label class="form-label">Design</label><select class="form-select" name="design">{% for value in card_designs %}<option value="{{ value }}">{{ value|title }}</option>{% endfor %}</select></div>
+          <div class="col-md-6"><label class="form-label">Premium card</label><select class="form-select" name="is_premium"><option value="0">Standard</option><option value="1">Premium</option></select></div>
+          <div class="col-md-4"><label class="form-label">Expiry (months)</label><input class="form-control" type="number" name="expiry_months" min="1" max="120" value="48"></div>
+          <div class="col-md-4"><label class="form-label">Daily limit</label><input class="form-control" type="number" name="daily_limit" min="0" value="50000"></div>
+          <div class="col-md-4"><label class="form-label">Per transaction</label><input class="form-control" type="number" name="per_transaction_limit" min="0" value="25000"></div>
+          <div class="col-12"><label class="bulk-help"><input type="checkbox" name="allow_multiple" value="1"> Allow multiple active cards per user</label></div>
+          <div class="col-12"><button class="btn btn-dark" type="submit">Generate cards</button><span class="bulk-help ms-2">Cards are linked to the correct user and start pending activation.</span></div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-lg-6">
+      <div class="bulk-panel">
+        <div class="bulk-kicker">Import</div>
+        <h5>CSV or Excel accounts</h5>
+        <form method="POST" action="{{ url_for('bulk.import_accounts') }}" enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input class="form-control mb-2" type="file" name="import_file" accept=".csv,.xlsx,.txt" required>
+          <div class="row g-2">
+            <div class="col-md-6"><select class="form-select" name="account_type">{% for value in account_types %}<option value="{{ value }}">{{ value|title }}</option>{% endfor %}</select></div>
+            <div class="col-md-6"><select class="form-select" name="account_category">{% for value in account_categories %}<option value="{{ value }}">{{ value|title }}</option>{% endfor %}</select></div>
+          </div>
+          <div class="d-flex gap-2 align-items-center mt-2"><button class="btn btn-outline-dark" type="submit">Import accounts</button><span class="bulk-help">Columns: full_name, username, email, phone, address, account_type, account_category, opening_balance, permissions.</span></div>
+        </form>
+      </div>
+    </div>
+    <div class="col-lg-6">
+      <div class="bulk-panel">
+        <div class="bulk-kicker">Recent batches</div>
+        <h5>Generation summaries</h5>
+        {% if recent_batches %}
+        <div class="table-responsive"><table class="bulk-table">
+          <thead><tr><th>Batch</th><th>Type</th><th>Requested</th><th>Created</th><th>Failed</th><th>Duplicates</th></tr></thead>
+          <tbody>{% for batch in recent_batches %}<tr>
+            <td class="mono">{{ batch.batch_id }}</td><td>{{ batch.kind|title }}</td>
+            <td>{{ batch.requested }}</td><td>{{ batch.created_count }}</td>
+            <td>{{ batch.failed_count }}</td><td>{{ batch.duplicate_count }}</td>
+          </tr>{% endfor %}</tbody>
+        </table></div>
+        {% else %}<div class="bulk-help">No bulk batches yet.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+{% endblock %}
+{% block extra_scripts %}<script src="{{ url_for('static', filename='js/bulk-admin.js') }}"></script>{% endblock %}

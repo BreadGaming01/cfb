@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Bulk Batch History{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/bulk-admin.css') }}">{% endblock %}
+{% block content %}
+<div class="container-fluid py-4"><div class="bulk-shell">
+  <div class="bulk-header">
+    <div><div class="bulk-kicker">Audit and reliability</div><h2>Generation batch history</h2><div class="bulk-help">Every bulk account and card request is recorded with counts, timestamps and failures.</div></div>
+    <div class="d-flex gap-2"><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.dashboard') }}">Bulk home</a><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.bulk_accounts') }}">Accounts</a><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.bulk_cards') }}">Cards</a></div>
+  </div>
+  <div class="table-responsive"><table class="bulk-table">
+    <thead><tr><th>Batch</th><th>Type</th><th>Requested</th><th>Created</th><th>Failed</th><th>Duplicates</th><th>Started</th><th>Finished</th><th>Credentials</th></tr></thead>
+    <tbody>
+    {% for batch in batches %}
+      <tr>
+        <td class="mono">{{ batch.batch_id }}</td><td>{{ batch.kind|title }}</td><td>{{ batch.requested }}</td>
+        <td><strong>{{ batch.created_count }}</strong></td><td>{{ batch.failed_count }}</td><td>{{ batch.duplicate_count }}</td>
+        <td class="bulk-help">{{ batch.started_at }}</td><td class="bulk-help">{{ batch.finished_at }}</td>
+        <td><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.credentials', batch_id=batch.batch_id) }}">Open report</a></td>
+      </tr>
+    {% else %}<tr><td colspan="9" class="bulk-help">No batches recorded yet.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div></div>
+{% endblock %}

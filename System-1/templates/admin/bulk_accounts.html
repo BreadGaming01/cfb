@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Bulk Accounts{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/bulk-admin.css') }}">{% endblock %}
+{% block content %}
+<div class="container-fluid py-4"><div class="bulk-shell" data-bulk-root>
+  <div class="bulk-header">
+    <div><div class="bulk-kicker">Bulk management</div><h2>Accounts</h2><div class="bulk-help">Search, filter, select and apply actions to many accounts at once.</div></div>
+    <div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.dashboard') }}">Bulk home</a><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.bulk_cards') }}">Cards</a></div>
+  </div>
+
+  <form method="GET" class="bulk-toolbar">
+    <div><label class="form-label">Search</label><input class="form-control" name="q" value="{{ filters.get('q','') }}" placeholder="Name, email, account, CIF"></div>
+    <div><label class="form-label">Status</label><select class="form-select" name="status"><option value="">All</option>{% for value in ['active','inactive','frozen'] %}<option value="{{ value }}" {% if filters.get('status') == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}</select></div>
+    <div><label class="form-label">Type</label><select class="form-select" name="account_type"><option value="">All</option>{% for value in account_types %}<option value="{{ value }}" {% if filters.get('account_type') == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}</select></div>
+    <div><label class="form-label">Category</label><select class="form-select" name="category"><option value="">All</option>{% for value in account_categories %}<option value="{{ value }}" {% if filters.get('category') == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}</select></div>
+    <div><label class="form-label">Sort</label><select class="form-select" name="sort">{% for value,label in [('newest','Newest'),('oldest','Oldest'),('name','Name'),('balance','Balance')] %}<option value="{{ value }}" {% if filters.get('sort','newest') == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <button class="btn btn-dark" type="submit">Apply filters</button>
+    <a class="btn btn-outline-dark" href="{{ url_for('bulk.bulk_accounts') }}">Reset</a>
+  </form>
+
+  <form method="POST" action="{{ url_for('bulk.account_action') }}" data-confirm="Apply this bulk account action?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="select_all" value="0" data-select-all-hidden>
+    <div class="bulk-toolbar">
+      <div><label class="form-label">Bulk action</label><select class="form-select" name="action" required>
+        <option value="">Choose action</option><option value="activate">Activate</option><option value="deactivate">Deactivate</option>
+        <option value="freeze">Freeze</option><option value="unfreeze">Unfreeze</option><option value="set_type">Set account type</option>
+        <option value="set_category">Set category</option><option value="set_permissions">Set permissions</option>
+        <option value="adjust_balance">Adjust balance</option><option value="notify">Send notice</option>
+        <option value="reset_credentials">Reset login credentials</option><option value="delete">Delete accounts</option>
+        <option value="export">Export selected CSV</option><option value="transactions">Export transactions CSV</option>
+      </select></div>
+      <div><label class="form-label">Amount</label><input class="form-control" name="amount" type="number" step="0.01" placeholder="+/- BRAD"></div>
+      <div><label class="form-label">Type</label><select class="form-select" name="account_type"><option value="">Keep</option>{% for value in account_types %}<option value="{{ value }}">{{ value|title }}</option>{% endfor %}</select></div>
+      <div><label class="form-label">Category</label><select class="form-select" name="account_category"><option value="">Keep</option>{% for value in account_categories %}<option value="{{ value }}">{{ value|title }}</option>{% endfor %}</select></div>
+      <div><label class="form-label">Notice title</label><input class="form-control" name="notice_title" maxlength="120"></div>
+      <div><label class="form-label">Notice message</label><input class="form-control" name="notice_message" maxlength="2000"></div>
+      <div><label class="form-label">Delete confirmation</label><input class="form-control" name="confirm_delete" placeholder="Type DELETE"></div>
+      <button class="btn btn-dark" type="submit">Apply</button>
+      <button class="btn btn-outline-dark" type="button" data-select-all-filtered>Select all filtered</button>
+      <span class="bulk-help"><strong data-selected-count>0</strong> selected on this page</span>
+    </div>
+
+    <div class="table-responsive">
+      <table class="bulk-table">
+        <thead><tr><th><input type="checkbox" data-select-all aria-label="Select page"></th><th>ID</th><th>Name / username</th><th>Account</th><th>Type / category</th><th>Balance</th><th>Status</th><th>Created</th><th>Open</th></tr></thead>
+        <tbody>
+        {% for user in users %}
+          <tr>
+            <td><input type="checkbox" name="user_ids" value="{{ user.id }}" aria-label="Select {{ user.username }}"></td>
+            <td class="mono">{{ user.id }}</td>
+            <td><strong>{{ user.display_name }}</strong><div class="bulk-help">{{ user.username }}<br>{{ user.email }}</div></td>
+            <td class="mono">{{ user.account_number }}<div class="bulk-help">CIF {{ user.cif_number }}</div></td>
+            <td>{{ user.account_type|title }}<div class="bulk-help">{{ user.account_category|title }}</div></td>
+            <td class="mono">{{ "%.2f"|format(user.balance) }}</td>
+            <td><span class="bulk-badge {% if user.account_status == 'active' %}active{% else %}pending{% endif %}">{{ user.account_status|title }}</span></td>
+            <td class="bulk-help">{{ user.get_creation_time_ist() }}</td>
+            <td><a class="btn btn-outline-dark btn-sm" href="{{ url_for('admin.edit_user', user_id=user.id) }}">Edit</a></td>
+          </tr>
+        {% else %}<tr><td colspan="9" class="bulk-help">No accounts match these filters.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </form>
+
+  <div class="bulk-pagination">
+    <span>{{ pagination.total }} account(s)</span>
+    {% if pagination.has_prev %}<a href="{{ url_for('bulk.bulk_accounts', page=pagination.prev, q=filters.get('q',''), status=filters.get('status',''), account_type=filters.get('account_type',''), category=filters.get('category',''), sort=filters.get('sort','')) }}">Previous</a>{% endif %}
+    <span class="current">Page {{ pagination.page }} / {{ pagination.pages }}</span>
+    {% if pagination.has_next %}<a href="{{ url_for('bulk.bulk_accounts', page=pagination.next, q=filters.get('q',''), status=filters.get('status',''), account_type=filters.get('account_type',''), category=filters.get('category',''), sort=filters.get('sort','')) }}">Next</a>{% endif %}
+  </div>
+</div></div>
+{% endblock %}
+{% block extra_scripts %}
+<script src="{{ url_for('static', filename='js/bulk-admin.js') }}"></script>
+<script>
+(function(){
+  var hidden=document.querySelector('[data-select-all-hidden]');
+  var button=document.querySelector('[data-select-all-filtered]');
+  if(button){button.addEventListener('click',function(){if(hidden)hidden.value='1';document.querySelectorAll('input[name="user_ids"]').forEach(function(b){b.checked=true;});document.querySelector('[data-selected-count]').textContent=document.querySelectorAll('input[name="user_ids"]:checked').length;});}
+  document.querySelectorAll('input[name="user_ids"]').forEach(function(b){b.addEventListener('change',function(){if(hidden)hidden.value='0';});});
+})();
+</script>
+{% endblock %}

@@ -54,6 +54,7 @@ REQUIRED_MODULES = {
     "qrcode": "qrcode",
     "tenacity": "tenacity",
     "waitress": "waitress",
+    "openpyxl": "openpyxl",
 }
 
 

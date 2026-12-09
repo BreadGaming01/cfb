@@ -52,6 +52,30 @@ If the page does not load:
 For access from outside the LAN, put the app behind a reverse proxy with HTTPS and
 set `PUBLIC_BASE_URL` to the public URL.
 
+## Bulk management and debit-card printing
+
+Administrators can open **Bulk Management** from the admin sidebar or the admin
+dashboard. The module supports:
+
+- Generating 10, 50, 100, 500, 1,000 or up to 5,000 accounts per batch, with unique
+  usernames, account numbers, CIF numbers and temporary passwords.
+- CSV/XLSX account imports and CSV exports.
+- Bulk activate, deactivate, freeze, unfreeze, delete, change type/category,
+  permissions, balance adjustments, notices, credential resets and transaction reports.
+- Bulk debit-card generation for all users, selected users, users without a card, or
+  newly created accounts.
+- Bulk card activation, deactivation, suspension, unlock, archive, replacement, PIN
+  reset, CSV export and PDF preview.
+- One-click **Print debit cards for all users** with 1, 2, 4 or 8 cards per A4 page,
+  portrait or landscape, cutting guides, monochrome premium designs and high-error-
+  correction QR codes.
+- A one-time, access-controlled credential report for temporary passwords and initial
+  card PINs. It is deleted after the CSV download and is never included in a card PDF.
+
+Bulk writes are processed in bounded chunks and rolled back on failure. Card and
+account numbers are checked for uniqueness before insertion. All bulk routes require
+an authenticated administrator and CSRF validation.
+
 ## Sessions and port forwarding
 
 Logins are persistent by design:

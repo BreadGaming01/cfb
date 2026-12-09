@@ -358,7 +358,9 @@ def toggle_freeze(user_id):
         return redirect(url_for("admin.admin_dashboard"))
 
     new_state = not user.is_frozen
-    db.update_one("users", {"id": user_id}, {"is_frozen": new_state})
+    status = "frozen" if new_state else "active"
+    db.update_one("users", {"id": user_id},
+                  {"is_frozen": new_state, "account_status": status})
     audit("user_freeze_toggled", target=user_id, frozen=new_state)
     flash(f'Account has been {"frozen" if new_state else "unfrozen"}.', "success")
     return redirect(url_for("admin.admin_dashboard"))
@@ -458,6 +460,8 @@ def update_user(user_id):
         "dob": dob or user.dob,
         "is_admin": is_admin,
         "is_frozen": is_frozen,
+        "account_status": ("frozen" if is_frozen else
+                           "active" if user.account_status == "frozen" else user.account_status),
     })
 
     if target_balance is not None:
@@ -553,6 +557,8 @@ def reset_system():
         for admin in admins:
             admin["balance"] = 0.0
             admin["is_frozen"] = False
+            admin["account_status"] = "active"
+            admin["must_change_password"] = False
             admin["auto_salary_enabled"] = False
             admin["salary_amount"] = 0.0
             admin["last_salary_time"] = None

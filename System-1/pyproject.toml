@@ -8,6 +8,7 @@ dependencies = [
     "flask>=3.1.0",
     "flask-login>=0.6.3",
     "openai>=1.68.2",
+    "openpyxl>=3.1.5",
     "pillow>=11.1.0",
     "pytz>=2025.1",
     "qrcode[pil]>=8.0",

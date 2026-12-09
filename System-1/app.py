@@ -9,7 +9,8 @@ import sys
 import threading
 from datetime import timedelta
 
-from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from flask import (Flask, flash, jsonify, redirect, render_template, request,
+                   session, url_for)
 from flask_login import LoginManager, current_user, login_required
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -155,6 +156,18 @@ def create_app(config: dict | None = None) -> Flask:
         if current_user.is_authenticated:
             session.permanent = True
 
+    @app.before_request
+    def _require_password_change():
+        if not current_user.is_authenticated or current_user.is_admin:
+            return None
+        if not getattr(current_user, "must_change_password", False):
+            return None
+        allowed = {"auth.profile", "auth.logout", "static"}
+        if request.endpoint in allowed:
+            return None
+        flash("Please replace your temporary password before using the bank.", "warning")
+        return redirect(url_for("auth.profile"))
+
     @login_manager.user_loader
     def load_user(user_id):
         try:
@@ -166,6 +179,7 @@ def create_app(config: dict | None = None) -> Flask:
     from routes.admin import admin_bp
     from routes.auth import auth_bp
     from routes.banking import banking_bp, resolve_qr
+    from routes.bulk import bulk_bp
     from routes.autopay import autopay_bp
     from routes.cards import cards_bp
     from routes.companies import companies_bp
@@ -191,6 +205,7 @@ def create_app(config: dict | None = None) -> Flask:
     app.register_blueprint(auth_bp, url_prefix="/auth")
     app.register_blueprint(admin_bp)
     app.register_blueprint(banking_bp, url_prefix="/banking")
+    app.register_blueprint(bulk_bp)
     app.register_blueprint(tickets_bp)
     app.register_blueprint(reports_bp)
     app.register_blueprint(vouchers_bp)

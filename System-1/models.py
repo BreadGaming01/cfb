@@ -66,7 +66,12 @@ class User(UserMixin):
                  cif_number: str = None, profile_photo: str = None,
                  is_frozen: bool = False, auto_salary_enabled: bool = False,
                  salary_amount: float = 0.0, last_salary_time: str = None,
-                 last_spin: str = None, **kwargs):
+                 last_spin: str = None, full_name: str = None, phone: str = None,
+                 address: str = None, account_type: str = "standard",
+                 account_category: str = "retail", permissions: list = None,
+                 account_status: str = None, must_change_password: bool = False,
+                 activated_at: str = None, credential_issued_at: str = None,
+                 **kwargs):
         self.id = id
         self.username = username or f"user_{id}"
         self.email = email or ""
@@ -84,6 +89,27 @@ class User(UserMixin):
         self.salary_amount = salary_amount
         self.last_salary_time = last_salary_time
         self.last_spin = last_spin
+        self.full_name = (full_name or username or f"user_{id}").strip()
+        self.phone = (phone or "").strip()
+        self.address = (address or "").strip()
+        self.account_type = (account_type or "standard").strip().lower()
+        self.account_category = (account_category or "retail").strip().lower()
+        self.permissions = list(permissions or [])
+        self.account_status = (account_status or
+                               ("frozen" if is_frozen else "active")).strip().lower()
+        if self.account_status not in {"active", "inactive", "frozen"}:
+            self.account_status = "active"
+        self.must_change_password = bool(must_change_password)
+        self.activated_at = activated_at
+        self.credential_issued_at = credential_issued_at
+
+    @property
+    def can_login(self) -> bool:
+        return self.account_status == "active" and not self.is_frozen
+
+    @property
+    def display_name(self) -> str:
+        return self.full_name or self.username
 
     @staticmethod
     def generate_account_number() -> str:
@@ -114,13 +140,24 @@ class User(UserMixin):
         raise RuntimeError("Unable to allocate a unique CIF number")
 
     @staticmethod
-    def create(username: str, email: str, password: str, dob: str = None, 
-               profile_photo: str = None, is_admin: bool = False) -> 'User':
+    def create(username: str, email: str, password: str, dob: str = None,
+               profile_photo: str = None, is_admin: bool = False,
+               full_name: str = None, phone: str = None, address: str = None,
+               account_type: str = "standard", account_category: str = "retail",
+               permissions: list = None, account_status: str = "active",
+               must_change_password: bool = False, balance: float = 0.0,
+               account_number: str = None, cif_number: str = None) -> 'User':
         email = (email or '').strip().lower()
         username = (username or '').strip()
         if not username or not email or not password:
             raise ValueError("Username, email and password are required")
-        with db.atomic():
+        try:
+            opening_balance = float(balance or 0.0)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Opening balance must be a number") from exc
+        if not math.isfinite(opening_balance) or opening_balance < 0:
+            raise ValueError("Opening balance must be a non-negative number")
+        with db.atomic() as data:
             if User.get_by_email(email):
                 raise ValueError("Email is already registered")
             if User.get_by_username(username):
@@ -128,22 +165,36 @@ class User(UserMixin):
 
             user_data = {
                 'username': username,
+                'full_name': (full_name or username).strip(),
                 'email': email,
+                'phone': (phone or '').strip(),
+                'address': (address or '').strip(),
                 'password_hash': generate_password_hash(password),
-                'balance': 0.0,
+                'balance': round(opening_balance, 2),
                 'created_at': datetime.utcnow().isoformat(),
                 'is_admin': is_admin,
-                'account_number': User.generate_unique_account_number(),
-                'cif_number': User.generate_unique_cif_number(),
+                'account_number': account_number or User.generate_unique_account_number(),
+                'cif_number': cif_number or User.generate_unique_cif_number(),
                 'dob': dob,
                 'profile_photo': profile_photo,
-                'is_frozen': False,
+                'is_frozen': account_status == "frozen",
+                'account_status': account_status,
+                'account_type': (account_type or "standard").strip().lower(),
+                'account_category': (account_category or "retail").strip().lower(),
+                'permissions': list(permissions or []),
+                'must_change_password': bool(must_change_password),
+                'credential_issued_at': (datetime.utcnow().isoformat()
+                                         if must_change_password else None),
+                'activated_at': None,
                 'auto_salary_enabled': False,
                 'salary_amount': 0.0,
                 'last_salary_time': None,
                 'last_spin': None,
             }
             result = db.insert('users', user_data)
+            if opening_balance > 0:
+                _append_transaction(data, result['id'], 'credit', opening_balance,
+                                    opening_balance, 'Opening balance — account creation')
         return User(**result)
 
     @staticmethod
@@ -308,7 +359,14 @@ class User(UserMixin):
 
                 if current_password and new_password:
                     user['password_hash'] = generate_password_hash(new_password)
+                    user['must_change_password'] = False
+                    user['activated_at'] = datetime.utcnow().isoformat()
+                    if user.get('account_status') == 'inactive':
+                        user['account_status'] = 'active'
                     self.password_hash = user['password_hash']
+                    self.must_change_password = False
+                    self.activated_at = user['activated_at']
+                    self.account_status = user.get('account_status', self.account_status)
 
             return True, "Profile updated successfully"
         except Exception as exc:

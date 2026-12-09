@@ -80,6 +80,9 @@
                                 {% set state = card.status or ('active' if card.is_active else 'inactive') %}
                                 <span class="badge {% if state == 'active' %}bg-success{% elif state == 'suspended' %}bg-warning text-dark{% elif state == 'locked' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ state.title() }}</span>
                             </div>
+                            {% if card.activation_status == 'pending' or not card.pin_set %}
+                            <div class="alert alert-warning py-1 px-2 small mb-2"><i class="bi bi-shield-lock"></i> Pending activation. Use your initial PIN from the secure activation letter, then set a private PIN.</div>
+                            {% endif %}
                             <div class="font-monospace fs-5 my-2">{{ card.card_number }}</div>
                             <div class="d-flex justify-content-between">
                                 <div><small>Available</small><h5>{{ "%.2f"|format(card.balance) }} BRAD</h5></div>
@@ -89,7 +92,7 @@
                                 <div>
                                     <small class="text-light">Card PIN</small>
                                     <div class="fs-4 fw-bold font-monospace">
-                                        {% if card.pin_display %}{{ card.pin_display }}{% else %}<a class="link-light" href="{{ url_for('cards.change_card_pin', card_type='debit', card_number=card.card_number) }}">Set PIN</a>{% endif %}
+                                        {% if card.pin_display %}{{ card.pin_display }}{% else %}<a class="link-light" href="{{ url_for('cards.change_card_pin', card_type='debit', card_number=card.card_number) }}">{{ 'Activate card' if card.activation_status == 'pending' or not card.pin_set else 'Set PIN' }}</a>{% endif %}
                                     </div>
                                 </div>
                                 <div class="text-end small">
@@ -100,7 +103,9 @@
                             <div class="small mt-2">{{ card.card_holder_name }}</div>
                             <div class="d-flex flex-wrap gap-2 mt-3">
                                 <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.card_pdf', card_type='debit', card_number=card.card_number) }}"><i class="bi bi-printer"></i> Print PDF</a>
+                                {% if card.activation_status != 'pending' and card.pin_set %}
                                 <button class="btn btn-sm btn-outline-warning" type="button" onclick="printCardWithPin('debit','{{ card.card_number }}')"><i class="bi bi-shield-lock"></i> Print with PIN</button>
+                                {% endif %}
                                 <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.change_card_pin', card_type='debit', card_number=card.card_number) }}"><i class="bi bi-shield-lock"></i> PIN</a>
                                 {% if card.card_token %}<a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.card_qr_image', card_type='debit', card_number=card.card_number) }}" target="_blank"><i class="bi bi-qr-code"></i> QR</a>{% endif %}
                                 <button class="btn btn-sm btn-outline-info" type="button" onclick="copyCardDetails('{{ card.card_number }}','{{ card.pin_display or '' }}','{{ card.expiry_date }}')"><i class="bi bi-clipboard"></i> Copy</button>

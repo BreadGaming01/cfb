@@ -1,0 +1,97 @@
+/* Monochrome bulk-management workspace. High contrast, print-inspired. */
+.bulk-shell {
+  background: #fff;
+  color: #000;
+  border: 2px solid #000;
+  border-radius: 0;
+  padding: 1.25rem;
+  box-shadow: 8px 8px 0 #000;
+}
+.bulk-shell a { color: #000; }
+.bulk-shell .muted { color: #333; }
+.bulk-header {
+  display: flex; flex-wrap: wrap; justify-content: space-between;
+  align-items: flex-start; gap: 1rem; border-bottom: 3px solid #000;
+  padding-bottom: .9rem; margin-bottom: 1.1rem;
+}
+.bulk-header h2 { font-weight: 900; letter-spacing: -.02em; margin: 0; }
+.bulk-kicker { font-size: .7rem; font-weight: 900; letter-spacing: .16em; text-transform: uppercase; }
+.bulk-stat-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .65rem; }
+.bulk-stat { border: 2px solid #000; padding: .7rem; min-height: 84px; }
+.bulk-stat .value { font-size: 1.45rem; font-weight: 900; line-height: 1; }
+.bulk-stat .label { font-size: .66rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; margin-top: .35rem; }
+.bulk-panel { border: 2px solid #000; padding: 1rem; margin-bottom: 1rem; }
+.bulk-panel h5, .bulk-panel h6 { font-weight: 900; text-transform: uppercase; letter-spacing: .05em; }
+.bulk-shell .form-control, .bulk-shell .form-select {
+  border: 2px solid #000; border-radius: 0; color: #000; background: #fff;
+}
+.bulk-shell .form-control:focus, .bulk-shell .form-select:focus {
+  box-shadow: 0 0 0 .2rem #000; border-color: #000;
+}
+.bulk-shell .form-label { font-weight: 800; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+.bulk-shell .form-text { color: #222; }
+.bulk-shell .btn { border-radius: 0; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+.bulk-shell .btn-dark { background: #000; border-color: #000; color: #fff; }
+.bulk-shell .btn-outline-dark { border: 2px solid #000; color: #000; }
+.bulk-shell .btn-outline-dark:hover { background: #000; color: #fff; }
+.bulk-shell .btn-danger { background: #000; border-color: #000; color: #fff; }
+.bulk-shell .btn-danger:hover { background: #333; border-color: #333; }
+.bulk-toolbar {
+  display: flex; flex-wrap: wrap; gap: .5rem; align-items: end;
+  border: 2px solid #000; padding: .75rem; margin-bottom: 1rem; background: #fff;
+}
+.bulk-toolbar .form-control, .bulk-toolbar .form-select { min-width: 150px; }
+.bulk-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.bulk-table th {
+  background: #000; color: #fff; font-size: .66rem; text-transform: uppercase;
+  letter-spacing: .06em; padding: .55rem .45rem; white-space: nowrap;
+}
+.bulk-table td { border-bottom: 1px solid #000; padding: .5rem .45rem; vertical-align: middle; }
+.bulk-table tr:nth-child(even) td { background: #f2f2f2; }
+.bulk-table .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; }
+.bulk-badge { display: inline-block; border: 2px solid #000; padding: .12rem .35rem; font-size: .62rem; font-weight: 900; text-transform: uppercase; }
+.bulk-badge.active { background: #000; color: #fff; }
+.bulk-badge.pending { background: #fff; color: #000; }
+.bulk-pagination { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-top: .9rem; }
+.bulk-pagination a, .bulk-pagination span { border: 2px solid #000; padding: .3rem .55rem; font-weight: 800; text-decoration: none; color: #000; }
+.bulk-pagination .current { background: #000; color: #fff; }
+.bulk-help { font-size: .76rem; line-height: 1.45; }
+.bulk-alert { border: 2px solid #000; padding: .7rem .8rem; margin-bottom: .8rem; font-weight: 700; }
+.bulk-result-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: .7rem; }
+.bulk-result-grid .box { border: 2px solid #000; padding: .75rem; }
+.bulk-result-grid .big { font-size: 1.5rem; font-weight: 900; }
+.bulk-credential-warning { border: 3px solid #000; padding: 1rem; font-weight: 800; }
+.bulk-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; }
+.bulk-preview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 1rem; }
+.bulk-card {
+  position: relative; background: #fff; color: #000; border: 2px solid #000;
+  aspect-ratio: 1.585; padding: 5.5%; overflow: hidden;
+  font-family: Arial, Helvetica, sans-serif;
+}
+.bulk-card::before { content: ""; position: absolute; inset: 2.5%; border: 1px solid #000; pointer-events: none; }
+.bulk-card .brand { font-size: clamp(1rem, 2.5vw, 1.35rem); font-weight: 900; letter-spacing: -.03em; }
+.bulk-card .bank { font-size: .58rem; font-weight: 900; letter-spacing: .08em; }
+.bulk-card .type { position: absolute; right: 5.5%; top: 5.5%; font-size: .55rem; font-weight: 900; letter-spacing: .12em; }
+.bulk-card .chip { width: 13%; height: 12%; border: 2px solid #000; margin-top: 7%; position: relative; }
+.bulk-card .chip::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid #000; }
+.bulk-card .number { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: clamp(.8rem, 2.4vw, 1.1rem); font-weight: 900; letter-spacing: .05em; margin-top: 5%; white-space: nowrap; }
+.bulk-card .row { display: flex; justify-content: space-between; gap: .5rem; margin-top: 4%; }
+.bulk-card .label { font-size: .46rem; font-weight: 900; letter-spacing: .1em; }
+.bulk-card .value { font-size: .63rem; font-weight: 900; text-transform: uppercase; }
+.bulk-card .qr { position: absolute; right: 5%; bottom: 9%; width: 22%; height: 36%; border: 1px solid #000; padding: 2%; background: #fff; }
+.bulk-card .qr img { width: 100%; height: 100%; image-rendering: pixelated; }
+.bulk-card .ref { position: absolute; left: 5.5%; bottom: 5%; font-size: .47rem; font-weight: 900; letter-spacing: .06em; }
+.bulk-card .pin { position: absolute; right: 30%; bottom: 5%; font-size: .47rem; font-weight: 900; }
+.bulk-card .geo { position: absolute; right: -8%; top: 18%; width: 34%; height: 34%; border: 1px solid #000; border-radius: 50%; opacity: .5; }
+.bulk-card.premium { border-width: 3px; }
+.bulk-card.premium .brand::after { content: " PREMIUM"; font-size: .45rem; letter-spacing: .12em; vertical-align: super; }
+.bulk-progress { height: 14px; border: 2px solid #000; background: #fff; }
+.bulk-progress > div { height: 100%; background: #000; width: 0; transition: width .2s; }
+@media (max-width: 1100px) { .bulk-stat-grid { grid-template-columns: repeat(4, minmax(0,1fr)); } }
+@media (max-width: 760px) {
+  .bulk-shell { padding: .8rem; box-shadow: 4px 4px 0 #000; }
+  .bulk-stat-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .bulk-result-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .bulk-toolbar > * { flex: 1 1 100%; }
+  .bulk-table { font-size: .74rem; }
+}

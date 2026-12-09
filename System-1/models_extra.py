@@ -31,6 +31,9 @@ class DebitCard:
                  daily_limit: float = 50000.0,
                  per_transaction_limit: float = 25000.0,
                  spent_today: float = 0.0, last_spend_date: str = None,
+                 card_reference: str = None, design: str = "classic",
+                 is_premium: bool = False, activation_status: str = "active",
+                 pin_set: bool = True, issued_batch_id: str = None,
                  **kwargs):
         self.id = id
         self.card_number = str(card_number)
@@ -50,6 +53,14 @@ class DebitCard:
         self.per_transaction_limit = float(per_transaction_limit or 0)
         self.spent_today = float(spent_today or 0)
         self.last_spend_date = last_spend_date
+        self.card_reference = card_reference or f"CFB-D-{int(id):06d}"
+        self.design = (design or "classic").strip().lower()
+        self.is_premium = bool(is_premium)
+        self.activation_status = (activation_status or "active").strip().lower()
+        if self.activation_status not in {"active", "pending", "blocked"}:
+            self.activation_status = "active"
+        self.pin_set = bool(pin_set)
+        self.issued_batch_id = issued_batch_id
 
     @property
     def balance(self) -> float:
@@ -58,6 +69,8 @@ class DebitCard:
 
     @property
     def pin_display(self) -> str | None:
+        if self.activation_status == "pending" or not self.pin_set:
+            return None
         return decrypt_card_pin(self)
 
     @staticmethod
@@ -72,22 +85,39 @@ class DebitCard:
     def create(user_id: int, card_holder_name: str = None,
                daily_limit: float = 50000.0,
                per_transaction_limit: float = 25000.0,
-               pin: str | None = None) -> 'DebitCard':
+               pin: str | None = None, *,
+               card_number: str | None = None,
+               card_token: str | None = None,
+               card_reference: str | None = None,
+               expiry_date: str | None = None,
+               design: str = "classic",
+               is_premium: bool = False,
+               activation_status: str = "active",
+               pin_set: bool | None = None,
+               issued_batch_id: str | None = None) -> 'DebitCard':
         user = User.get_by_id(user_id)
         if not user:
             raise ValueError("Card owner not found")
         pin = validate_card_pin(pin) if pin is not None else f"{random.randint(1000, 9999)}"
+        if pin_set is None:
+            pin_set = activation_status == "active"
         document = {
-            "card_number": DebitCard.generate_card_number(),
+            "card_number": card_number or DebitCard.generate_card_number(),
             "user_id": user_id,
-            "card_holder_name": card_holder_name or user.username,
+            "card_holder_name": card_holder_name or user.display_name,
             "created_at": datetime.utcnow().isoformat(),
             "is_active": True,
             "status": "active",
             "pin_hash": generate_password_hash(pin),
             "pin_print_enc": db.fernet.encrypt(pin.encode()).decode(),
-            "expiry_date": (datetime.utcnow() + timedelta(days=365 * 4)).strftime("%m/%y"),
-            "card_token": secrets.token_urlsafe(24),
+            "expiry_date": expiry_date or (datetime.utcnow() + timedelta(days=365 * 4)).strftime("%m/%y"),
+            "card_token": card_token or secrets.token_urlsafe(24),
+            "card_reference": card_reference or "",
+            "design": (design or "classic").strip().lower(),
+            "is_premium": bool(is_premium),
+            "activation_status": activation_status,
+            "pin_set": bool(pin_set),
+            "issued_batch_id": issued_batch_id,
             "daily_limit": round(float(daily_limit or 0), 2),
             "per_transaction_limit": round(float(per_transaction_limit or 0), 2),
             "spent_today": 0.0,
@@ -141,8 +171,12 @@ class DebitCard:
                     return False
                 card["pin_hash"] = generate_password_hash(str(pin))
                 card["pin_print_enc"] = db.fernet.encrypt(str(pin).encode()).decode()
+                card["pin_set"] = True
+                card["activation_status"] = "active"
                 self.pin_hash = card["pin_hash"]
                 self.pin_print_enc = card["pin_print_enc"]
+                self.pin_set = True
+                self.activation_status = "active"
             if daily_limit is not None:
                 if not math.isfinite(float(daily_limit)) or float(daily_limit) < 0:
                     return False

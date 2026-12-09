@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Bulk Cards{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/bulk-admin.css') }}">{% endblock %}
+{% block content %}
+<div class="container-fluid py-4"><div class="bulk-shell" data-bulk-root>
+  <div class="bulk-header">
+    <div><div class="bulk-kicker">Bulk management</div><h2>Debit cards</h2><div class="bulk-help">Issue, activate, replace, export and print cards. Card PDFs never contain PINs.</div></div>
+    <div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.dashboard') }}">Bulk home</a><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.bulk_accounts') }}">Accounts</a></div>
+  </div>
+
+  <form method="GET" class="bulk-toolbar">
+    <div><label class="form-label">Search</label><input class="form-control" name="q" value="{{ filters.get('q','') }}" placeholder="Card, reference, holder, user"></div>
+    <div><label class="form-label">Status</label><select class="form-select" name="status"><option value="">All</option>{% for value in ['active','inactive','suspended','locked','archived'] %}<option value="{{ value }}" {% if filters.get('status') == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}</select></div>
+    <div><label class="form-label">Activation</label><select class="form-select" name="activation"><option value="">All</option><option value="pending" {% if filters.get('activation') == 'pending' %}selected{% endif %}>Awaiting activation</option><option value="active" {% if filters.get('activation') == 'active' %}selected{% endif %}>Activated</option></select></div>
+    <div><label class="form-label">Sort</label><select class="form-select" name="sort">{% for value,label in [('newest','Newest'),('oldest','Oldest'),('holder','Holder')] %}<option value="{{ value }}" {% if filters.get('sort','newest') == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <button class="btn btn-dark" type="submit">Apply filters</button>
+    <a class="btn btn-outline-dark" href="{{ url_for('bulk.bulk_cards') }}">Reset</a>
+  </form>
+
+  <div class="d-flex flex-wrap gap-2 mb-2">
+    <a class="btn btn-dark" href="{{ url_for('bulk.preview_cards', target='all', ensure_cards='1', layout='4') }}"><i class="bi bi-eye"></i> Preview all cards</a>
+    <form method="POST" action="{{ url_for('bulk.print_all_cards') }}" class="d-flex gap-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="layout" value="4"><input type="hidden" name="orientation" value="portrait"><input type="hidden" name="design" value="classic"><input type="hidden" name="cutting_guides" value="1">
+      <button class="btn btn-outline-dark" type="submit"><i class="bi bi-printer"></i> Print all users</button>
+    </form>
+  </div>
+
+  <form method="POST" action="{{ url_for('bulk.card_action') }}" data-confirm="Apply this bulk card action?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="select_all" value="0" data-select-all-hidden>
+    <div class="bulk-toolbar">
+      <div><label class="form-label">Bulk action</label><select class="form-select" name="action" required>
+        <option value="">Choose action</option><option value="activate">Activate</option><option value="deactivate">Deactivate</option>
+        <option value="suspend">Suspend</option><option value="unlock">Unlock</option><option value="archive">Archive</option>
+        <option value="reset_pin">Reset activation PIN</option><option value="replace">Replace cards</option>
+        <option value="export">Export selected CSV</option><option value="print">Preview selected cards</option>
+      </select></div>
+      <button class="btn btn-dark" type="submit">Apply</button>
+      <button class="btn btn-outline-dark" type="button" data-select-all-filtered>Select all filtered</button>
+      <span class="bulk-help"><strong data-selected-count>0</strong> selected on this page</span>
+    </div>
+
+    <div class="table-responsive">
+      <table class="bulk-table">
+        <thead><tr><th><input type="checkbox" data-select-all aria-label="Select page"></th><th>Card</th><th>Holder / user</th><th>Account</th><th>Expiry</th><th>Status</th><th>Activation</th><th>Design</th><th>Created</th></tr></thead>
+        <tbody>
+        {% for card in cards %}{% set user = users.get(card.user_id) %}
+          <tr>
+            <td><input type="checkbox" name="card_ids" value="{{ card.id }}" aria-label="Select card"></td>
+            <td class="mono">{{ card.card_number }}<div class="bulk-help">{{ card.card_reference }}</div></td>
+            <td><strong>{{ card.card_holder_name }}</strong><div class="bulk-help">{{ user.username if user else 'Unknown' }}{% if user %}<br>{{ user.email }}{% endif %}</div></td>
+            <td class="mono">{{ user.account_number if user else 'N/A' }}</td>
+            <td class="mono">{{ card.expiry_date }}</td>
+            <td><span class="bulk-badge {% if card.status == 'active' %}active{% else %}pending{% endif %}">{{ card.status|title }}</span></td>
+            <td><span class="bulk-badge {% if card.activation_status == 'active' and card.pin_set %}active{% else %}pending{% endif %}">{{ 'Activated' if card.activation_status == 'active' and card.pin_set else 'Pending' }}</span></td>
+            <td>{{ card.design|title }}{% if card.is_premium %} <span class="bulk-badge active">Premium</span>{% endif %}</td>
+            <td class="bulk-help">{{ card.created_at[:10] if card.created_at else '' }}</td>
+          </tr>
+        {% else %}<tr><td colspan="9" class="bulk-help">No cards match these filters.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </form>
+
+  <div class="bulk-pagination">
+    <span>{{ pagination.total }} card(s)</span>
+    {% if pagination.has_prev %}<a href="{{ url_for('bulk.bulk_cards', page=pagination.prev, q=filters.get('q',''), status=filters.get('status',''), activation=filters.get('activation',''), sort=filters.get('sort','')) }}">Previous</a>{% endif %}
+    <span class="current">Page {{ pagination.page }} / {{ pagination.pages }}</span>
+    {% if pagination.has_next %}<a href="{{ url_for('bulk.bulk_cards', page=pagination.next, q=filters.get('q',''), status=filters.get('status',''), activation=filters.get('activation',''), sort=filters.get('sort','')) }}">Next</a>{% endif %}
+  </div>
+</div></div>
+{% endblock %}
+{% block extra_scripts %}
+<script src="{{ url_for('static', filename='js/bulk-admin.js') }}"></script>
+<script>
+(function(){
+  var hidden=document.querySelector('[data-select-all-hidden]');
+  var button=document.querySelector('[data-select-all-filtered]');
+  if(button){button.addEventListener('click',function(){if(hidden)hidden.value='1';document.querySelectorAll('input[name="card_ids"]').forEach(function(b){b.checked=true;});document.querySelector('[data-selected-count]').textContent=document.querySelectorAll('input[name="card_ids"]:checked').length;});}
+  document.querySelectorAll('input[name="card_ids"]').forEach(function(b){b.addEventListener('change',function(){if(hidden)hidden.value='0';});});
+})();
+</script>
+{% endblock %}

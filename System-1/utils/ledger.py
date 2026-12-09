@@ -203,6 +203,8 @@ def _card_status(card: dict) -> str:
 def _check_card(card: dict, card_type: str, pin: str | None, require_pin: bool = True) -> None:
     if _card_status(card) != "active" or not card.get("is_active", True):
         raise LedgerError("This card is not active")
+    if card.get("activation_status") == "pending" or card.get("pin_set") is False:
+        raise LedgerError("This card must be activated and given a private PIN before use")
     expiry = card.get("expiry_date")
     if expiry:
         try:
@@ -249,8 +251,8 @@ def charge_card(data: dict, user_id: int, card_type: str, card_number: str,
     if not allow_any_owner and owner_id != user_id:
         raise LedgerError("This card does not belong to your account")
     card_owner = _user(data, owner_id)
-    if card_owner.get("is_frozen"):
-        raise LedgerError("This card owner's account is frozen")
+    if card_owner.get("is_frozen") or card_owner.get("account_status") == "inactive":
+        raise LedgerError("This card owner's account is frozen or inactive")
     _check_card(card, card_type, pin, require_pin=True)
 
     if card_type == "debit":

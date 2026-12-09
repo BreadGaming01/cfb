@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Bulk Result{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/bulk-admin.css') }}">{% endblock %}
+{% block content %}
+<div class="container-fluid py-4"><div class="bulk-shell">
+  <div class="bulk-header">
+    <div><div class="bulk-kicker">Generation summary</div><h2>{{ title }}</h2><div class="bulk-help">Batch {{ summary.batch_id }} · {{ summary.started_at }} to {{ summary.finished_at }}</div></div>
+    <div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.dashboard') }}">Bulk home</a><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.bulk_accounts') }}">Accounts</a><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.bulk_cards') }}">Cards</a></div>
+  </div>
+
+  <div class="bulk-result-grid mb-3">
+    <div class="box"><div class="big">{{ summary.requested }}</div><div class="label">Requested</div></div>
+    <div class="box"><div class="big">{{ summary.created_count }}</div><div class="label">Created</div></div>
+    <div class="box"><div class="big">{{ summary.failed_count }}</div><div class="label">Failed</div></div>
+    <div class="box"><div class="big">{{ summary.duplicate_count }}</div><div class="label">Duplicates</div></div>
+  </div>
+
+  {% if summary.credentials_available %}
+  <div class="bulk-credential-warning mb-3">
+    <div class="bulk-kicker">Secure one-time distribution</div>
+    <div class="mt-1">Temporary credentials were generated. Open the access-controlled report to distribute them. The report is deleted after its CSV is downloaded and is never included in a card PDF.</div>
+    <a class="btn btn-dark mt-2" href="{{ url_for('bulk.credentials', batch_id=credential_batch) }}">Open credential report</a>
+  </div>
+  {% endif %}
+
+  {% if account_summary %}
+  <div class="bulk-panel">
+    <h5>Accounts created before card issuance</h5>
+    <div class="bulk-help">Requested {{ account_summary.requested }} · Created {{ account_summary.created_count }} · Failed {{ account_summary.failed_count }} · Duplicates {{ account_summary.duplicate_count }}</div>
+    {% if account_summary.credentials_available %}<a class="btn btn-outline-dark btn-sm mt-2" href="{{ url_for('bulk.credentials', batch_id=account_summary.batch_id) }}">Open account credential report</a>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if summary.created %}
+  <div class="bulk-panel">
+    <h5>Created records</h5>
+    <div class="table-responsive"><table class="bulk-table">
+      <thead><tr><th>ID</th><th>Name</th><th>Username / holder</th><th>Account / card</th><th>Reference / CIF</th><th>Created</th></tr></thead>
+      <tbody>{% for row in summary.created[:100] %}<tr>
+        <td class="mono">{{ row.id }}</td>
+        <td>{{ row.full_name or row.username or row.card_holder_name }}</td>
+        <td>{{ row.username or row.card_holder_name }}</td>
+        <td class="mono">{{ row.account_number or row.card_number }}</td>
+        <td class="mono">{{ row.cif_number or row.card_reference }}</td>
+        <td class="bulk-help">{{ row.created_at }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% if summary.created|length > 100 %}<div class="bulk-help mt-2">Showing the first 100 records. Export from the account or card table for the full list.</div>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if summary.failures %}
+  <div class="bulk-panel">
+    <h5>Failures</h5>
+    <div class="table-responsive"><table class="bulk-table"><thead><tr><th>Row/user</th><th>Reason</th></tr></thead><tbody>
+      {% for row in summary.failures[:100] %}<tr><td>{{ row.row or row.user_id or row.username }}</td><td>{{ row.reason }}</td></tr>{% endfor %}
+    </tbody></table></div>
+  </div>
+  {% endif %}
+
+  {% if summary.duplicates %}
+  <div class="bulk-panel">
+    <h5>Duplicates skipped</h5>
+    <div class="table-responsive"><table class="bulk-table"><thead><tr><th>Row/user</th><th>Value</th><th>Reason</th></tr></thead><tbody>
+      {% for row in summary.duplicates[:100] %}<tr><td>{{ row.row or row.user_id or row.username }}</td><td class="mono">{{ row.value or row.username }}</td><td>{{ row.reason }}</td></tr>{% endfor %}
+    </tbody></table></div>
+  </div>
+  {% endif %}
+
+  {% if summary.kind == 'cards' and summary.created_count %}
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-dark" href="{{ url_for('bulk.preview_cards', target='batch', batch_id=summary.batch_id, ensure_cards='0', layout='4') }}">Preview generated cards</a>
+    <a class="btn btn-outline-dark" href="{{ url_for('bulk.bulk_cards') }}">Open card management</a>
+  </div>
+  {% endif %}
+</div></div>
+{% endblock %}

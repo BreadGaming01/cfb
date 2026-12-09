@@ -44,15 +44,19 @@ def login():
 
         user = User.get_by_email(email)
         if user and user.check_password(password):
-            if user.is_frozen:
-                audit("login_blocked_frozen", target=user.id)
-                flash("This account is frozen. Contact an administrator.", "error")
+            if not user.can_login:
+                audit("login_blocked_inactive", target=user.id,
+                      status=user.account_status)
+                flash("This account is frozen or inactive. Contact an administrator.", "error")
                 return render_template("auth/login.html", next=next_url)
             session.clear()
             login_user(user, remember=True)
             session.permanent = True
             audit("login_success", target=user.id)
             flash("Successfully logged in!", "success")
+            if user.must_change_password and not user.is_admin:
+                flash("Your account uses a temporary password. Please set a new password.", "warning")
+                return redirect(url_for("auth.profile"))
             if next_url:
                 return redirect(next_url)
             return redirect(url_for("admin.admin_dashboard" if user.is_admin else "dashboard"))

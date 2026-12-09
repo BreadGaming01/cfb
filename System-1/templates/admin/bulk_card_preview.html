@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Card Preview{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/bulk-admin.css') }}">{% endblock %}
+{% block content %}
+<div class="container-fluid py-4"><div class="bulk-shell">
+  <div class="bulk-header">
+    <div><div class="bulk-kicker">Print workflow</div><h2>Card preview</h2><div class="bulk-help">{{ cards|length }} card(s) selected. Review layout and generate the print-ready PDF. No PIN or password is printed.</div></div>
+    <div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.bulk_cards') }}">Back to cards</a><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.dashboard') }}">Bulk home</a></div>
+  </div>
+
+  {% if summary and summary.created_count %}
+  <div class="bulk-alert">Created {{ summary.created_count }} missing card(s). {% if summary.credentials_available %}<a href="{{ url_for('bulk.credentials', batch_id=summary.batch_id) }}">Open one-time activation credentials</a>.{% endif %}</div>
+  {% endif %}
+
+  <form method="POST" action="{{ url_for('bulk.preview_cards') }}" class="bulk-toolbar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="user_ids" value="{{ user_ids }}">
+    <input type="hidden" name="ensure_cards" value="{{ '1' if ensure_cards else '0' }}">
+    <div><label class="form-label">Layout</label><select class="form-select" name="layout">{% for value,label in [('1','1 per page'),('2','2 per page'),('4','4 per page'),('8','8 per page')] %}<option value="{{ value }}" {% if layout == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div><label class="form-label">Orientation</label><select class="form-select" name="orientation"><option value="portrait" {% if orientation == 'portrait' %}selected{% endif %}>Portrait</option><option value="landscape" {% if orientation == 'landscape' %}selected{% endif %}>Landscape</option></select></div>
+    <div><label class="form-label">Design</label><select class="form-select" name="design">{% for value in ['classic','premium','heritage','minimal'] %}<option value="{{ value }}" {% if design == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}</select></div>
+    <div><label class="form-label">Cutting guides</label><select class="form-select" name="cutting_guides"><option value="1" {% if cutting_guides %}selected{% endif %}>Include</option><option value="0" {% if not cutting_guides %}selected{% endif %}>Hide</option></select></div>
+    <button class="btn btn-outline-dark" type="submit">Update preview</button>
+    <button class="btn btn-dark" type="submit" formaction="{{ url_for('bulk.cards_pdf') }}"><i class="bi bi-file-earmark-pdf"></i> Generate PDF</button>
+  </form>
+
+  <div class="bulk-preview-grid">
+    {% for card in cards %}
+    <div>
+      <div class="bulk-card {% if card.is_premium %}premium{% endif %}">
+        <div class="geo"></div>
+        <div class="brand">CFB</div><div class="bank">CHADDI FUN BANK</div>
+        <div class="type">{{ 'DEBIT' if card.card_type is not defined else card.card_type|upper }}</div>
+        <div class="chip"></div>
+        <div class="number">{{ card.card_number }}</div>
+        <div class="row"><div><div class="label">CARDHOLDER</div><div class="value">{{ card.card_holder_name }}</div></div><div><div class="label">VALID THRU</div><div class="value">{{ card.expiry_date }}</div></div></div>
+        <div class="row"><div><div class="label">ACCOUNT</div><div class="value">{{ card.account_number }}</div></div><div><div class="label">STATUS</div><div class="value">{{ 'PENDING' if card.activation_status == 'pending' or not card.pin_set else 'ACTIVE' }}</div></div></div>
+        <div class="qr">{% if card.qr_data %}<img src="{{ card.qr_data }}" alt="Card QR">{% endif %}</div>
+        <div class="ref">REF {{ card.card_reference }}</div>
+        <div class="pin">PIN: {{ 'ACTIVATION REQUIRED' if card.activation_status == 'pending' or not card.pin_set else 'PRIVATE' }}</div>
+      </div>
+      <div class="bulk-help mt-1">{{ card.full_name }} · {{ card.username }} · {{ card.card_reference }}</div>
+    </div>
+    {% endfor %}
+  </div>
+</div></div>
+{% endblock %}
