@@ -40,6 +40,22 @@
                     </div>
                 </div>
 
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label for="card_pin" class="form-label">Card PIN</label>
+                        <input type="password" inputmode="numeric" pattern="[0-9]{4}"
+                               minlength="4" maxlength="4" autocomplete="new-password"
+                               class="form-control" id="card_pin" name="card_pin" required>
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label for="card_pin_confirm" class="form-label">Confirm PIN</label>
+                        <input type="password" inputmode="numeric" pattern="[0-9]{4}"
+                               minlength="4" maxlength="4" autocomplete="new-password"
+                               class="form-control" id="card_pin_confirm" name="card_pin_confirm" required>
+                    </div>
+                </div>
+                <div class="form-text mb-3">The cardholder will use this 4-digit PIN for card payments and QR funding.</div>
+
                 <div class="card bg-dark border-warning mb-3">
                     <div class="card-body">
                         <h6 class="text-warning"><i class="bi bi-info-circle"></i> Credit Card Details</h6>

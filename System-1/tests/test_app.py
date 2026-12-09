@@ -805,13 +805,15 @@ def test_admin_creates_prepaid_card_and_debits_owner(admin_client, make_user):
     user = make_user("cardcreated", balance=200)
     response = admin_client.post("/admin/cards/prepaid/create", data={
         "user_id": str(user.id), "initial_balance": "50",
-        "card_holder_name": "Card Created",
+        "card_holder_name": "Card Created", "card_pin": "1234",
+        "card_pin_confirm": "1234",
     }, follow_redirects=False)
     assert response.status_code == 302
     cards = PrepaidCard.get_user_cards(user.id)
     assert len(cards) == 1
     assert cards[0].balance == pytest.approx(50)
     assert cards[0].card_holder_name == "Card Created"
+    assert cards[0].verify_pin("1234") is True
     assert User.get_by_id(user.id).balance == pytest.approx(150)
     assert any(t["user_id"] == user.id and t["type"] == "debit"
                for t in db.find_all("transactions"))
@@ -821,6 +823,7 @@ def test_admin_prepaid_adjustment_records_correct_bank_direction(admin_client, m
     user = make_user("cardadjust", balance=100)
     admin_client.post("/admin/cards/prepaid/create", data={
         "user_id": str(user.id), "initial_balance": "20", "card_holder_name": "Adjust",
+        "card_pin": "1234", "card_pin_confirm": "1234",
     })
     card = PrepaidCard.get_user_cards(user.id)[0]
 
@@ -845,7 +848,8 @@ def test_admin_prepaid_adjustment_records_correct_bank_direction(admin_client, m
 
 def test_admin_can_issue_multiple_prepaid_cards(admin_client, make_user):
     user = make_user("cardduplicate", balance=200)
-    payload = {"user_id": str(user.id), "initial_balance": "10", "card_holder_name": "Owner"}
+    payload = {"user_id": str(user.id), "initial_balance": "10", "card_holder_name": "Owner",
+               "card_pin": "1234", "card_pin_confirm": "1234"}
     admin_client.post("/admin/cards/prepaid/create", data=payload)
     admin_client.post("/admin/cards/prepaid/create", data=payload)
     assert len(PrepaidCard.get_user_cards(user.id)) == 2
@@ -857,6 +861,7 @@ def test_admin_card_creation_requires_admin(client, make_user):
     login(client, "notadmin@example.com")
     client.post("/admin/cards/prepaid/create", data={
         "user_id": str(user.id), "initial_balance": "10", "card_holder_name": "Nope",
+        "card_pin": "1234", "card_pin_confirm": "1234",
     })
     assert PrepaidCard.get_user_cards(user.id) == []
 
@@ -865,6 +870,7 @@ def test_admin_can_suspend_activate_and_archive_card(admin_client, make_user):
     user = make_user("cardlifecycle", balance=100)
     admin_client.post("/admin/cards/prepaid/create", data={
         "user_id": str(user.id), "initial_balance": "40", "card_holder_name": "Lifecycle",
+        "card_pin": "1234", "card_pin_confirm": "1234",
     })
     card = PrepaidCard.get_user_cards(user.id)[0]
 
@@ -895,7 +901,8 @@ def test_card_request_approval_rolls_back_when_funds_missing(admin_client, make_
 def test_user_card_request_rejects_duplicate_pending(client, make_user):
     user = make_user("requestduplicate", balance=100)
     login(client, "requestduplicate@example.com")
-    payload = {"card_type": "prepaid", "initial_balance": "10"}
+    payload = {"card_type": "prepaid", "initial_balance": "10",
+               "card_pin": "1234", "card_pin_confirm": "1234"}
     client.post("/cards/request", data=payload)
     client.post("/cards/request", data=payload)
     assert len([r for r in __import__("models").CardRequest.get_user_requests(user.id)
@@ -907,11 +914,13 @@ def test_admin_credit_card_creation_and_limit_validation(admin_client, make_user
     user = make_user("creditowner", balance=0)
     response = admin_client.post("/admin/cards/credit/create", data={
         "user_id": str(user.id), "credit_limit": "500", "interest_rate": "18",
-        "card_holder_name": "Credit Owner",
+        "card_holder_name": "Credit Owner", "card_pin": "1234",
+        "card_pin_confirm": "1234",
     }, follow_redirects=False)
     assert response.status_code == 302
     cards = CreditCard.get_user_cards(user.id)
     assert len(cards) == 1 and cards[0].credit_limit == pytest.approx(500)
+    assert cards[0].verify_pin("1234") is True
     admin_client.post(f"/admin/cards/credit/{cards[0].card_number}/archive")
     assert CreditCard.get_by_card_number(cards[0].card_number).status == "archived"
 
@@ -1051,6 +1060,7 @@ def test_user_card_page_shows_card_activity_after_load(client, admin_client, mak
     user = make_user("activityowner", balance=100)
     admin_client.post("/admin/cards/prepaid/create", data={
         "user_id": str(user.id), "initial_balance": "10", "card_holder_name": "Activity",
+        "card_pin": "1234", "card_pin_confirm": "1234",
     })
     card = PrepaidCard.get_user_cards(user.id)[0]
     admin_client.post("/auth/logout")
@@ -1072,6 +1082,7 @@ def test_user_can_request_and_admin_can_approve_credit_card(client, make_user):
     login(client, "creditrequester@example.com")
     response = client.post("/cards/request", data={
         "card_type": "credit", "credit_limit": "750", "initial_balance": "0",
+        "card_pin": "1234", "card_pin_confirm": "1234",
     })
     assert response.status_code == 302
     pending = __import__("models").CardRequest.get_pending()
@@ -1370,3 +1381,166 @@ def test_withdraw_replay_nonce_is_rejected(client, make_user):
     assert User.get_by_username("noncewithdrawer").balance == pytest.approx(90)
     client.post("/banking/withdraw", data={"amount": "10", "withdraw_nonce": nonce})
     assert User.get_by_username("noncewithdrawer").balance == pytest.approx(90)
+
+
+def test_card_creation_requires_a_four_digit_pin(admin_client, client, make_user):
+    from models import CardRequest, PrepaidCard
+
+    user = make_user("pinrequired", balance=100)
+    missing = admin_client.post("/admin/cards/prepaid/create", data={
+        "user_id": str(user.id), "initial_balance": "10", "card_holder_name": "No PIN",
+    }, follow_redirects=True)
+    assert missing.status_code == 200
+    assert "4-digit card PIN" in missing.data.decode()
+    assert PrepaidCard.get_user_cards(user.id) == []
+
+    client.post("/auth/logout")
+    login(client, "pinrequired@example.com")
+    missing_request = client.post("/cards/request", data={
+        "card_type": "prepaid", "initial_balance": "0",
+    }, follow_redirects=True)
+    assert missing_request.status_code == 200
+    assert "4-digit card PIN" in missing_request.data.decode()
+    assert CardRequest.get_user_requests(user.id) == []
+
+
+def test_user_chosen_pin_is_used_when_admin_approves_request(admin_client, client, make_user):
+    from models import CardRequest, DebitCard
+
+    user = make_user("chosenpin", balance=0)
+    client.post("/auth/logout")
+    login(client, "chosenpin@example.com")
+    client.post("/cards/request", data={
+        "card_type": "debit", "card_pin": "2468", "card_pin_confirm": "2468",
+    })
+    request = CardRequest.get_user_requests(user.id)[0]
+    client.post("/auth/logout")
+    login(client, "admin@bank.com", "TestAdminPass123")
+    approved = client.post(f"/admin/cards/requests/{request.id}/approve",
+                           data={"admin_notes": "ok"}, follow_redirects=True)
+    assert approved.status_code == 200
+    assert "PIN chosen by the cardholder is active" in approved.data.decode()
+
+    card = DebitCard.get_user_cards(user.id)[0]
+    assert card.verify_pin("2468") is True
+    assert card.verify_pin("0000") is False
+
+
+def test_admin_replaces_archived_debit_card_and_it_can_pay(admin_client, client, make_user):
+    from models import DebitCard, Product
+
+    user = make_user("replaceowner", balance=200)
+    seller = make_user("replaceseller", balance=0)
+    created = admin_client.post("/admin/cards/debit/create", data={
+        "user_id": str(user.id), "card_holder_name": "Replace Owner",
+        "daily_limit": "5000", "per_transaction_limit": "1000",
+        "card_pin": "1234", "card_pin_confirm": "1234",
+    })
+    assert created.status_code == 302
+    old_card = DebitCard.get_user_cards(user.id)[0]
+    assert old_card.verify_pin("1234") is True
+
+    admin_client.post(f"/admin/cards/debit/{old_card.card_number}/archive")
+    archived = DebitCard.get_by_card_number(old_card.card_number)
+    assert archived.status == "archived"
+
+    page = admin_client.get(f"/admin/cards/debit/{old_card.card_number}/replace")
+    assert page.status_code == 200
+    assert "Issue replacement card" in page.data.decode()
+
+    missing_pin = admin_client.post(
+        f"/admin/cards/debit/{old_card.card_number}/replace",
+        data={"card_holder_name": "Replace Owner", "daily_limit": "5000",
+              "per_transaction_limit": "1000"}, follow_redirects=True)
+    assert "4-digit card PIN" in missing_pin.data.decode()
+    assert len(DebitCard.get_user_cards(user.id)) == 1
+
+    replaced = admin_client.post(f"/admin/cards/debit/{old_card.card_number}/replace", data={
+        "card_holder_name": "Replace Owner", "daily_limit": "5000",
+        "per_transaction_limit": "1000", "card_pin": "5678", "card_pin_confirm": "5678",
+    }, follow_redirects=True)
+    assert replaced.status_code == 200
+    cards = DebitCard.get_user_cards(user.id)
+    assert len(cards) == 2
+    new_card = next(card for card in cards if card.card_number != old_card.card_number)
+    assert new_card.status == "active"
+    assert new_card.verify_pin("5678") is True
+    assert new_card.verify_pin("1234") is False
+    assert DebitCard.get_by_card_number(old_card.card_number).status == "archived"
+
+    product = Product.create("Replacement Product", "Widget", 40, seller.id, quantity=5)
+    client.post("/auth/logout")
+    login(client, "replaceowner@example.com")
+    page = client.get(f"/products/buy/{product.id}/confirm?quantity=1")
+    nonce = page.data.decode().split('name="payment_nonce" value="', 1)[1].split('"', 1)[0]
+    paid = client.post(f"/products/buy/{product.id}/confirm?quantity=1", data={
+        "payment_method": "debit_card", "card_number": new_card.card_number,
+        "card_pin": "5678", "payment_nonce": nonce,
+    }, follow_redirects=False)
+    assert paid.status_code == 302
+    assert User.get_by_id(user.id).balance == pytest.approx(160)
+    assert User.get_by_id(seller.id).balance == pytest.approx(40)
+    assert Product.get_by_id(product.id).quantity == 4
+
+
+def test_admin_replaces_archived_prepaid_and_credit_cards(admin_client, make_user):
+    from models import CreditCard, PrepaidCard
+
+    user = make_user("replaceothers", balance=100)
+    admin_client.post("/admin/cards/prepaid/create", data={
+        "user_id": str(user.id), "initial_balance": "20", "card_holder_name": "Prepaid Old",
+        "card_pin": "1111", "card_pin_confirm": "1111",
+    })
+    old_prepaid = PrepaidCard.get_user_cards(user.id)[0]
+    admin_client.post(f"/admin/cards/prepaid/{old_prepaid.card_number}/archive")
+    admin_client.post(f"/admin/cards/prepaid/{old_prepaid.card_number}/replace", data={
+        "card_holder_name": "Prepaid New", "card_pin": "2222", "card_pin_confirm": "2222",
+    })
+    prepaid_cards = PrepaidCard.get_user_cards(user.id)
+    assert len(prepaid_cards) == 2
+    new_prepaid = next(c for c in prepaid_cards if c.card_number != old_prepaid.card_number)
+    assert new_prepaid.status == "active" and new_prepaid.verify_pin("2222") is True
+    assert new_prepaid.balance == pytest.approx(0)
+
+    admin_client.post("/admin/cards/credit/create", data={
+        "user_id": str(user.id), "credit_limit": "500", "interest_rate": "18",
+        "card_holder_name": "Credit Old", "card_pin": "3333", "card_pin_confirm": "3333",
+    })
+    old_credit = CreditCard.get_user_cards(user.id)[0]
+    admin_client.post(f"/admin/cards/credit/{old_credit.card_number}/archive")
+    admin_client.post(f"/admin/cards/credit/{old_credit.card_number}/replace", data={
+        "card_holder_name": "Credit New", "credit_limit": "700", "interest_rate": "20",
+        "card_pin": "4444", "card_pin_confirm": "4444",
+    })
+    credit_cards = CreditCard.get_user_cards(user.id)
+    assert len(credit_cards) == 2
+    new_credit = next(c for c in credit_cards if c.card_number != old_credit.card_number)
+    assert new_credit.status == "active" and new_credit.verify_pin("4444") is True
+    assert new_credit.credit_limit == pytest.approx(700)
+    assert new_credit.interest_rate == pytest.approx(20)
+
+
+def test_another_admin_can_replace_an_archived_card(admin_client, client, make_user):
+    from models import DebitCard
+
+    admin2 = make_user("admin2", is_admin=True)
+    user = make_user("otheradminreplace", balance=50)
+    admin_client.post("/admin/cards/debit/create", data={
+        "user_id": str(user.id), "card_holder_name": "Owner",
+        "daily_limit": "5000", "per_transaction_limit": "1000",
+        "card_pin": "1357", "card_pin_confirm": "1357",
+    })
+    old_card = DebitCard.get_user_cards(user.id)[0]
+    admin_client.post(f"/admin/cards/debit/{old_card.card_number}/archive")
+
+    client.post("/auth/logout")
+    login(client, admin2.email)
+    response = client.post(f"/admin/cards/debit/{old_card.card_number}/replace", data={
+        "card_holder_name": "Owner", "daily_limit": "5000",
+        "per_transaction_limit": "1000", "card_pin": "9753", "card_pin_confirm": "9753",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    cards = DebitCard.get_user_cards(user.id)
+    assert len(cards) == 2
+    new_card = next(c for c in cards if c.card_number != old_card.card_number)
+    assert new_card.verify_pin("9753") is True

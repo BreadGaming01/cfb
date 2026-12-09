@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container py-4" style="max-width: 760px;">
+    <div class="card space-card p-4">
+        <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
+            <div>
+                <h3 class="mb-1"><i class="bi bi-arrow-repeat"></i> Replace {{ card_type.title() }} Card</h3>
+                <p class="text-muted mb-0">
+                    Archived card ending {{ card.card_number[-4:] }} for
+                    <strong>{{ owner.username }}</strong>.
+                </p>
+            </div>
+            <a href="{{ url_for('cards.admin_cards') }}" class="btn btn-outline-light btn-sm">Cancel</a>
+        </div>
+
+        <div class="alert alert-info">
+            The old card remains archived. The replacement is issued active immediately and can be used for
+            all card payments and QR funding once you set its PIN.
+        </div>
+
+        <form method="POST">
+            <div class="mb-3">
+                <label class="form-label" for="card_holder_name">Cardholder name</label>
+                <input class="form-control" id="card_holder_name" name="card_holder_name"
+                       value="{{ card.card_holder_name or owner.username }}" maxlength="100" required>
+            </div>
+
+            {% if card_type == 'debit' %}
+            <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                    <label class="form-label" for="daily_limit">Daily limit</label>
+                    <input class="form-control" type="number" id="daily_limit" name="daily_limit"
+                           value="{{ card.daily_limit }}" min="0" step="0.01">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="per_transaction_limit">Per-transaction limit</label>
+                    <input class="form-control" type="number" id="per_transaction_limit"
+                           name="per_transaction_limit" value="{{ card.per_transaction_limit }}"
+                           min="0" step="0.01">
+                </div>
+            </div>
+            {% elif card_type == 'credit' %}
+            <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                    <label class="form-label" for="credit_limit">Credit limit</label>
+                    <input class="form-control" type="number" id="credit_limit" name="credit_limit"
+                           value="{{ card.credit_limit }}" min="1" step="0.01" required>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="interest_rate">Annual interest rate (%)</label>
+                    <input class="form-control" type="number" id="interest_rate" name="interest_rate"
+                           value="{{ card.interest_rate }}" min="0" max="100" step="0.1" required>
+                </div>
+            </div>
+            {% else %}
+            <div class="alert alert-secondary py-2">
+                The replacement prepaid card starts with a zero balance. Archived prepaid balances are
+                refunded to the owner's bank account.
+            </div>
+            {% endif %}
+
+            <div class="row g-3 mb-2">
+                <div class="col-md-6">
+                    <label class="form-label" for="card_pin">Choose a 4-digit PIN</label>
+                    <input class="form-control" type="password" inputmode="numeric"
+                           pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="new-password"
+                           id="card_pin" name="card_pin" required>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="card_pin_confirm">Confirm PIN</label>
+                    <input class="form-control" type="password" inputmode="numeric"
+                           pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="new-password"
+                           id="card_pin_confirm" name="card_pin_confirm" required>
+                </div>
+            </div>
+            <div class="form-text mb-3">The cardholder will use this PIN for card payments and QR funding.</div>
+
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-success">
+                    <i class="bi bi-check2-circle"></i> Issue replacement card
+                </button>
+                <a href="{{ url_for('cards.admin_cards') }}" class="btn btn-secondary">Cancel</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

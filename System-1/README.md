@@ -100,14 +100,17 @@ account. An administrator approves or rejects each request in **Admin → Cards*
 
 The card system supports:
 
-- One-time PIN display at issuance, with only a Werkzeug hash stored.
+- Cardholders choose a 4-digit PIN when requesting a card; administrators choose the
+  PIN when issuing one directly. Only a Werkzeug hash is stored. Legacy requests that
+  predate PIN selection receive a one-time PIN at approval.
 - Debit-card payments linked directly to the bank account, with daily and
   per-transaction limits.
 - Load, withdraw and card-to-card transfer for prepaid cards.
 - Credit-card spending with available-credit and outstanding-balance tracking.
 - Credit-card bill payments from the bank account at **Cards -> Pay Credit Card**.
 - Server-side card status checks (`active`, `inactive`, `suspended`, `archived`).
-- Admin creation, limit/balance adjustment, activation, suspension and archiving.
+- Admin creation, limit/balance adjustment, activation, suspension, archiving and
+  replacement of archived cards with a new PIN.
 - Refunding a prepaid card balance to the owner's bank account when it is archived.
 - Printable card PDFs and QR codes for every card type.
 - A recent card-activity table on the user's cards page.

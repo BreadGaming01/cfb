@@ -24,10 +24,10 @@ def test_debit_card_issue_pdf_qr_and_resolve(admin_client, client, make_user):
     response = admin_client.post("/admin/cards/debit/create", data={
         "user_id": str(user.id), "card_holder_name": "Debit Owner",
         "daily_limit": "5000", "per_transaction_limit": "1000",
+        "card_pin": "1234", "card_pin_confirm": "1234",
     }, follow_redirects=False)
     assert response.status_code == 302
     card = DebitCard.get_user_cards(user.id)[0]
-    card.update_details(pin="1234")
     assert card.card_token and card.verify_pin("1234")
     admin_client.post("/auth/logout")
     login(client, "debitowner@example.com")
@@ -220,7 +220,8 @@ def test_debit_card_lifecycle_and_admin_pages(client, admin_client, make_user):
     client.post("/auth/logout")
     login(client, "debitlife@example.com")
     assert client.get("/cards/request").status_code == 200
-    client.post("/cards/request", data={"card_type": "debit"})
+    client.post("/cards/request", data={"card_type": "debit", "card_pin": "2468",
+                                        "card_pin_confirm": "2468"})
     card_request = CardRequest.get_user_requests(user.id)[0]
     assert card_request.card_type == "debit"
 

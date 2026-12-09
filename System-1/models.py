@@ -16,6 +16,14 @@ def _next_id(items) -> int:
     return max([item.get('id', 0) for item in items if isinstance(item.get('id', 0), int)] + [0]) + 1
 
 
+def validate_card_pin(pin) -> str:
+    """Return a valid four-digit card PIN or raise ValueError."""
+    value = str(pin or '').strip()
+    if len(value) != 4 or not value.isdigit():
+        raise ValueError("Card PIN must be exactly 4 digits")
+    return value
+
+
 def _append_transaction(data: dict, user_id: int, transaction_type: str, amount: float,
                         balance: float, description: str) -> int:
     amount = float(amount)
@@ -1976,11 +1984,12 @@ class PrepaidCard:
         return (datetime.utcnow() + timedelta(days=365 * 3)).strftime("%m/%y")
 
     @staticmethod
-    def create(user_id: int, initial_balance: float = 0.0, card_holder_name: str = None) -> 'PrepaidCard':
+    def create(user_id: int, initial_balance: float = 0.0, card_holder_name: str = None,
+               pin: str | None = None) -> 'PrepaidCard':
         initial_balance = float(initial_balance or 0)
         if not math.isfinite(initial_balance) or initial_balance < 0:
             raise ValueError("Initial balance must be a non-negative number")
-        plain_pin = f"{random.randint(1000, 9999)}"
+        plain_pin = validate_card_pin(pin) if pin is not None else f"{random.randint(1000, 9999)}"
         card_data = {
             'card_number': PrepaidCard.generate_card_number(),
             'user_id': user_id,
@@ -2196,14 +2205,14 @@ class CreditCard:
 
     @staticmethod
     def create(user_id: int, credit_limit: float, card_holder_name: str = None,
-               interest_rate: float = 18.0) -> 'CreditCard':
+               interest_rate: float = 18.0, pin: str | None = None) -> 'CreditCard':
         limit = float(credit_limit or 0)
         interest_rate = float(interest_rate or 0)
         if not math.isfinite(limit) or limit <= 0:
             raise ValueError("Credit limit must be a positive number")
         if not math.isfinite(interest_rate) or interest_rate < 0:
             raise ValueError("Interest rate must be a non-negative number")
-        plain_pin = f"{random.randint(1000, 9999)}"
+        plain_pin = validate_card_pin(pin) if pin is not None else f"{random.randint(1000, 9999)}"
         card_data = {
             'card_number': CreditCard.generate_card_number(),
             'user_id': user_id,
@@ -2417,7 +2426,7 @@ class CardRequest:
                  created_at: str = None, status: str = 'pending',
                  admin_notes: str = None, approved_by: int = None,
                  approved_at: str = None, initial_balance: float = 0.0,
-                 credit_limit: float = 0.0, **kwargs):
+                 credit_limit: float = 0.0, pin_enc: str = None, **kwargs):
         self.id = id
         self.user_id = user_id
         self.card_type = card_type  # 'prepaid' or 'credit'
@@ -2428,9 +2437,11 @@ class CardRequest:
         self.approved_at = approved_at
         self.initial_balance = initial_balance
         self.credit_limit = credit_limit
+        self.pin_enc = pin_enc
 
     @staticmethod
-    def create(user_id: int, card_type: str, initial_balance: float = 0.0, credit_limit: float = 0.0) -> 'CardRequest':
+    def create(user_id: int, card_type: str, initial_balance: float = 0.0,
+               credit_limit: float = 0.0, pin: str | None = None) -> 'CardRequest':
         """Create a new card request after checking for duplicates."""
         if card_type not in {'debit', 'prepaid', 'credit'}:
             raise ValueError("Unsupported card type")
@@ -2469,7 +2480,9 @@ class CardRequest:
                 'created_at': datetime.utcnow().isoformat(),
                 'status': 'pending',
                 'initial_balance': initial_balance,
-                'credit_limit': credit_limit
+                'credit_limit': credit_limit,
+                'pin_enc': db.fernet.encrypt(validate_card_pin(pin).encode()).decode()
+                if pin is not None else None,
             }
             result = db.insert('card_requests', request_data)
         return CardRequest(**result)
@@ -2559,20 +2572,28 @@ class CardRequest:
             self.approved_at = approved_at
             self.admin_notes = admin_notes
 
+            requested_pin = None
+            if self.pin_enc:
+                try:
+                    requested_pin = db.fernet.decrypt(self.pin_enc.encode()).decode()
+                except Exception:
+                    logging.getLogger(__name__).warning(
+                        "Could not decrypt requested card PIN for request %s; "
+                        "issuing a fresh PIN instead", self.id, exc_info=True)
             if self.card_type == 'prepaid':
                 initial = round(float(self.initial_balance or 0), 2)
                 if initial > 0:
                     user['balance'] = round(user_balance - initial, 2)
                     _append_transaction(data, self.user_id, 'debit', initial, user['balance'],
                                         'Initial prepaid card balance')
-                card = PrepaidCard.create(self.user_id, initial, user.get('username'))
-                self.plain_pin = getattr(card, 'plain_pin', None)
+                card = PrepaidCard.create(self.user_id, initial, user.get('username'),
+                                          pin=requested_pin)
             elif self.card_type == 'debit':
-                card = DebitCard.create(self.user_id, user.get('username'))
-                self.plain_pin = getattr(card, 'plain_pin', None)
+                card = DebitCard.create(self.user_id, user.get('username'), pin=requested_pin)
             else:
-                card = CreditCard.create(self.user_id, float(self.credit_limit), user.get('username'))
-                self.plain_pin = getattr(card, 'plain_pin', None)
+                card = CreditCard.create(self.user_id, float(self.credit_limit),
+                                         user.get('username'), pin=requested_pin)
+            self.plain_pin = getattr(card, 'plain_pin', None) if requested_pin is None else None
             return True
 
     def reject(self, admin_id: int, admin_notes: str = None) -> bool:

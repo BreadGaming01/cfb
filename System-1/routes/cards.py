@@ -54,6 +54,17 @@ def _finite_amount(raw, label="amount", minimum=0.0, maximum=1_000_000_000):
     return round(value, 2)
 
 
+def _card_pin_from_form(form) -> str:
+    """Validate a new card PIN and its confirmation."""
+    pin = (form.get('card_pin') or '').strip()
+    confirmation = (form.get('card_pin_confirm') or '').strip()
+    if len(pin) != 4 or not pin.isdigit():
+        raise ValueError("Choose a 4-digit card PIN.")
+    if pin != confirmation:
+        raise ValueError("The PIN confirmation does not match.")
+    return pin
+
+
 def _card_status(card) -> str:
     return getattr(card, 'status', None) or ('active' if card.is_active else 'inactive')
 
@@ -119,6 +130,7 @@ def request_card():
 
         card_type = (request.form.get('card_type') or '').strip().lower()
         try:
+            pin = _card_pin_from_form(request.form)
             initial_balance = _finite_amount(request.form.get('initial_balance', 0),
                                              'initial balance', 0)
             credit_limit = _finite_amount(request.form.get('credit_limit', 0),
@@ -145,7 +157,8 @@ def request_card():
             return redirect(url_for('cards.request_card'))
 
         try:
-            card_req = CardRequest.create(current_user.id, card_type, initial_balance, credit_limit)
+            card_req = CardRequest.create(current_user.id, card_type, initial_balance,
+                                          credit_limit, pin=pin)
         except ValueError as exc:
             flash(str(exc), 'error')
             return redirect(url_for('cards.my_cards'))
@@ -701,6 +714,8 @@ def admin_approve_card_request(request_id):
         if getattr(card_request, 'plain_pin', None):
             message += (f' One-time PIN: {card_request.plain_pin} '
                         '(share securely; it is not stored in plain text).')
+        else:
+            message += ' The PIN chosen by the cardholder is active.'
         audit('card_request_approved', target=request_id, card_type=card_request.card_type)
         flash(message, 'success')
     else:
@@ -738,6 +753,7 @@ def admin_create_prepaid():
             user_id = int(request.form.get('user_id') or '')
             initial_balance = _finite_amount(request.form.get('initial_balance', 0),
                                              'initial balance', 0)
+            pin = _card_pin_from_form(request.form)
         except (TypeError, ValueError) as exc:
             flash(str(exc), 'error')
             return redirect(url_for('cards.admin_create_prepaid'))
@@ -771,14 +787,15 @@ def admin_create_prepaid():
                     target['balance'] = round(float(target.get('balance', 0)) - initial_balance, 2)
                     _append_transaction(data, user_id, 'debit', initial_balance, target['balance'],
                                         'Initial prepaid card balance')
-                card = PrepaidCard.create(user_id, initial_balance, card_holder_name)
+                card = PrepaidCard.create(user_id, initial_balance, card_holder_name,
+                                          pin=pin)
         except (ValueError, RuntimeError) as exc:
             flash(str(exc), 'error')
             return redirect(url_for('cards.admin_create_prepaid'))
 
         audit('admin_card_created', target=user_id, card_type='prepaid',
               card_number=card.card_number, amount=initial_balance)
-        flash(f'Prepaid card {card.card_number} created. One-time PIN: {card.plain_pin}', 'success')
+        flash(f'Prepaid card {card.card_number} created with the PIN you set.', 'success')
         return redirect(url_for('cards.admin_cards'))
 
     return render_template('admin/create_prepaid_card.html', users=User.get_all())
@@ -797,6 +814,7 @@ def admin_create_debit():
                                          'daily limit', 0)
             per_txn = _finite_amount(request.form.get('per_transaction_limit', 25000),
                                      'per-transaction limit', 0)
+            pin = _card_pin_from_form(request.form)
         except (TypeError, ValueError) as exc:
             flash(str(exc), 'error')
             return redirect(url_for('cards.admin_create_debit'))
@@ -811,10 +829,10 @@ def admin_create_debit():
             flash('This user already has a debit card.', 'error')
             return redirect(url_for('cards.admin_cards'))
         card = DebitCard.create(user_id, card_holder_name or user.username,
-                                daily_limit, per_txn)
+                                daily_limit, per_txn, pin=pin)
         audit('admin_card_created', target=user_id, card_type='debit',
               card_number=card.card_number)
-        flash(f'Debit card {card.card_number} created. One-time PIN: {card.plain_pin}', 'success')
+        flash(f'Debit card {card.card_number} created with the PIN you set.', 'success')
         return redirect(url_for('cards.admin_cards'))
     return render_template('admin/create_debit_card.html', users=User.get_all())
 
@@ -831,6 +849,7 @@ def admin_create_credit():
             credit_limit = _finite_amount(request.form.get('credit_limit'), 'credit limit', 1)
             interest_rate = _finite_amount(request.form.get('interest_rate', 18),
                                            'interest rate', 0, 100)
+            pin = _card_pin_from_form(request.form)
         except (TypeError, ValueError) as exc:
             flash(str(exc), 'error')
             return redirect(url_for('cards.admin_create_credit'))
@@ -849,13 +868,87 @@ def admin_create_credit():
             flash('This user already has a credit card. Archive or replace it first.', 'error')
             return redirect(url_for('cards.admin_cards'))
 
-        card = CreditCard.create(user_id, credit_limit, card_holder_name, interest_rate)
+        card = CreditCard.create(user_id, credit_limit, card_holder_name, interest_rate,
+                                 pin=pin)
         audit('admin_card_created', target=user_id, card_type='credit',
               card_number=card.card_number, credit_limit=credit_limit)
-        flash(f'Credit card {card.card_number} created. One-time PIN: {card.plain_pin}', 'success')
+        flash(f'Credit card {card.card_number} created with the PIN you set.', 'success')
         return redirect(url_for('cards.admin_cards'))
 
     return render_template('admin/create_credit_card.html', users=User.get_all())
+
+
+@cards_bp.route('/admin/cards/<card_type>/<card_number>/replace', methods=['GET', 'POST'])
+@login_required
+@admin_required
+def admin_replace_card(card_type, card_number):
+    """Issue an active replacement for an archived card, with a new PIN."""
+    if card_type not in {'debit', 'prepaid', 'credit'}:
+        abort(404)
+    old_card = _find_card(card_type, card_number)
+    if not old_card:
+        flash('Card not found.', 'error')
+        return redirect(url_for('cards.admin_cards'))
+    if _card_status(old_card) != 'archived':
+        flash('Only archived cards can be replaced. Archive the old card first.', 'error')
+        return redirect(url_for('cards.admin_cards'))
+    owner = User.get_by_id(old_card.user_id)
+    if not owner:
+        flash('Card owner not found.', 'error')
+        return redirect(url_for('cards.admin_cards'))
+    if owner.is_frozen:
+        flash('Cannot replace a card for a frozen account.', 'error')
+        return redirect(url_for('cards.admin_cards'))
+    if card_type in {'debit', 'credit'} and _existing_card(owner.id, card_type):
+        flash('The user already has an active card of this type.', 'error')
+        return redirect(url_for('cards.admin_cards'))
+    if card_type == 'prepaid':
+        limit = max(1, int(os.environ.get('MAX_PREPAID_CARDS_PER_USER', '10')))
+        owned = [c for c in PrepaidCard.get_user_cards(owner.id)
+                 if _card_status(c) != 'archived']
+        if len(owned) >= limit:
+            flash(f'The user already has the maximum of {limit} prepaid cards.', 'error')
+            return redirect(url_for('cards.admin_cards'))
+        if float(old_card.balance or 0) > 0.005:
+            flash('This archived prepaid card still has a balance. Refund it before replacing.', 'error')
+            return redirect(url_for('cards.admin_cards'))
+    if card_type == 'credit' and float(old_card.outstanding_balance or 0) > 0.005:
+        flash('This archived credit card still has an outstanding balance.', 'error')
+        return redirect(url_for('cards.admin_cards'))
+
+    if request.method == 'POST':
+        try:
+            pin = _card_pin_from_form(request.form)
+            holder = ((request.form.get('card_holder_name') or old_card.card_holder_name
+                       or owner.username).strip()[:100])
+            if card_type == 'debit':
+                daily = _finite_amount(request.form.get('daily_limit', old_card.daily_limit),
+                                       'daily limit', 0)
+                per_txn = _finite_amount(
+                    request.form.get('per_transaction_limit', old_card.per_transaction_limit),
+                    'per-transaction limit', 0)
+                new_card = DebitCard.create(owner.id, holder, daily, per_txn, pin=pin)
+            elif card_type == 'prepaid':
+                new_card = PrepaidCard.create(owner.id, 0, holder, pin=pin)
+            else:
+                limit = _finite_amount(request.form.get('credit_limit', old_card.credit_limit),
+                                       'credit limit', 1)
+                rate = _finite_amount(request.form.get('interest_rate', old_card.interest_rate),
+                                      'interest rate', 0, 100)
+                new_card = CreditCard.create(owner.id, limit, holder, rate, pin=pin)
+        except (TypeError, ValueError, RuntimeError) as exc:
+            flash(str(exc), 'error')
+            return redirect(url_for('cards.admin_replace_card', card_type=card_type,
+                                    card_number=card_number))
+
+        audit('admin_card_replaced', target=owner.id, card_type=card_type,
+              card_number=new_card.card_number, old_card_number=old_card.card_number)
+        flash(f'{card_type.title()} card {new_card.card_number} issued as a replacement '
+              'with the PIN you set.', 'success')
+        return redirect(url_for('cards.admin_cards'))
+
+    return render_template('admin/replace_card.html', card=old_card, card_type=card_type,
+                           owner=owner)
 
 
 @cards_bp.route('/admin/cards/debit/<card_number>/edit', methods=['GET', 'POST'])

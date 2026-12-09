@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from models import Company, CreditCard, PrepaidCard, User, _next_id
+from models import Company, CreditCard, PrepaidCard, User, _next_id, validate_card_pin
 from utils.db import db
 
 
@@ -66,11 +66,12 @@ class DebitCard:
     @staticmethod
     def create(user_id: int, card_holder_name: str = None,
                daily_limit: float = 50000.0,
-               per_transaction_limit: float = 25000.0) -> 'DebitCard':
+               per_transaction_limit: float = 25000.0,
+               pin: str | None = None) -> 'DebitCard':
         user = User.get_by_id(user_id)
         if not user:
             raise ValueError("Card owner not found")
-        pin = f"{random.randint(1000, 9999)}"
+        pin = validate_card_pin(pin) if pin is not None else f"{random.randint(1000, 9999)}"
         document = {
             "card_number": DebitCard.generate_card_number(),
             "user_id": user_id,

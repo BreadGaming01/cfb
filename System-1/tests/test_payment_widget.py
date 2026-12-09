@@ -204,7 +204,8 @@ def test_card_pdf_pin_requires_confirmation_and_contains_pin(client, make_user):
 def test_prepaid_card_limit_is_enforced(admin_client, make_user, monkeypatch):
     monkeypatch.setenv("MAX_PREPAID_CARDS_PER_USER", "2")
     user = make_user("prepaidlimit", balance=200)
-    payload = {"user_id": str(user.id), "initial_balance": "5", "card_holder_name": "Limit"}
+    payload = {"user_id": str(user.id), "initial_balance": "5", "card_holder_name": "Limit",
+               "card_pin": "1234", "card_pin_confirm": "1234"}
     for _ in range(2):
         admin_client.post("/admin/cards/prepaid/create", data=payload)
     admin_client.post("/admin/cards/prepaid/create", data=payload)

@@ -42,6 +42,22 @@
                     </div>
                 </div>
 
+                <div class="row g-3 mb-3">
+                    <div class="col-md-6">
+                        <label for="card_pin" class="form-label">Choose a 4-digit card PIN</label>
+                        <input type="password" inputmode="numeric" pattern="[0-9]{4}"
+                               minlength="4" maxlength="4" autocomplete="new-password"
+                               class="form-control" id="card_pin" name="card_pin" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="card_pin_confirm" class="form-label">Confirm card PIN</label>
+                        <input type="password" inputmode="numeric" pattern="[0-9]{4}"
+                               minlength="4" maxlength="4" autocomplete="new-password"
+                               class="form-control" id="card_pin_confirm" name="card_pin_confirm" required>
+                    </div>
+                </div>
+                <p class="text-muted small">You will use this PIN for card payments and QR funding. It is stored securely.</p>
+
                 <div id="prepaidFields">
                     <div class="mb-3">
                         <label for="initial_balance" class="form-label">Requested Initial Balance (BRAD)</label>

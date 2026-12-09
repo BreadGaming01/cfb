@@ -27,6 +27,11 @@
     <form action="{{ url_for('cards.admin_archive_card', card_type=card_type, card_number=card.card_number) }}" method="POST" class="d-inline">
         <button type="submit" class="btn btn-sm btn-outline-secondary" onclick="return confirm('Archive this card? A prepaid balance is refunded to the owner.')" title="Archive"><i class="bi bi-archive"></i></button>
     </form>
+    {% else %}
+    <a href="{{ url_for('cards.admin_replace_card', card_type=card_type, card_number=card.card_number) }}"
+       class="btn btn-sm btn-outline-success" title="Replace archived card">
+        <i class="bi bi-arrow-repeat"></i>
+    </a>
     {% endif %}
 </div>
 {%- endmacro %}
