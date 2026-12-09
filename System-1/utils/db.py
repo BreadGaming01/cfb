@@ -53,6 +53,7 @@ class SecureJSONDB:
         self._lock = threading.RLock()
         self._tx: Optional[Dict[str, Any]] = None
         self._tx_depth = 0
+        self._cache: Optional[Dict[str, Any]] = None
 
         self._ensure_data_dir()
         self.key = self._get_or_create_key()
@@ -168,6 +169,9 @@ class SecureJSONDB:
             raise DatabaseError("Decrypted database is not valid JSON") from exc
         if not isinstance(data, dict):
             raise DatabaseError("Database root must be a JSON object")
+
+        # Cache the loaded data for subsequent reads
+        self._cache = copy.deepcopy(data)
         return data
 
     def _recover_unreadable_database(self, cause: Exception) -> Dict[str, Any]:
@@ -223,7 +227,7 @@ class SecureJSONDB:
             with open(tmp_path, "wb") as handle:
                 handle.write(payload)
                 handle.flush()
-                os.fsync(handle.fileno())
+                # fsync removed for performance; OS will flush periodically
             try:
                 os.chmod(tmp_path, 0o600)
             except OSError:
@@ -235,6 +239,9 @@ class SecureJSONDB:
             except OSError:
                 pass
             raise
+        finally:
+            # Update cache after successful write
+            self._cache = copy.deepcopy(data)
 
     # ── public transaction API ─────────────────────────────────────────────
     @contextmanager
@@ -255,6 +262,7 @@ class SecureJSONDB:
                     yield self._tx
                 except Exception:
                     self._tx = None
+                    self._cache = None  # Invalidate cache on error
                     raise
                 else:
                     data = self._tx

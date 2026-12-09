@@ -3,33 +3,30 @@ import math
 from flask import Blueprint, request, jsonify, render_template, redirect, url_for, flash
 from flask_login import login_required, current_user
 from urllib.parse import urlencode
-from models import (APIToken, CreditCard, PaymentRequest, PrepaidCard, User,
-                    _append_transaction, _append_card_ledger, _next_id)
-from utils.db import db
-from utils.security import safe_external_url
+from models import APIToken, PaymentRequest, User, PrepaidCard, CreditCard, db
+from models import _append_transaction, _append_card_ledger
+from utils.db import SecureJSONDB
 
-payment_api_bp = Blueprint('payment_api', __name__)
+payment_api_bp = Blueprint('payment_api', __name__, url_prefix='/payment_api')
 
-
-# ─── Developer Dashboard ────────────────────────────────────────────────────
 
 @payment_api_bp.route('/developer')
 @login_required
 def developer_dashboard():
     tokens = APIToken.get_all_by_user(current_user.id)
-    payment_history = PaymentRequest.get_by_merchant(current_user.id)
-    return render_template('payment_api/dashboard.html',
-                           tokens=tokens,
-                           payment_history=payment_history)
+    return render_template('developer_dashboard.html', tokens=tokens)
 
 
 @payment_api_bp.route('/developer/generate-token', methods=['POST'])
 @login_required
 def generate_token():
-    label = request.form.get('label', '').strip() or 'Unnamed Key'
+    label = request.form.get('label', '').strip()
     merchant_name = request.form.get('merchant_name', '').strip()
+    if not label:
+        flash('Token label is required.', 'error')
+        return redirect(url_for('payment_api.developer_dashboard'))
     APIToken.create(current_user.id, label=label, merchant_name=merchant_name)
-    flash(f'API key "{label}" created successfully!', 'success')
+    flash('API token generated.', 'success')
     return redirect(url_for('payment_api.developer_dashboard'))
 
 
@@ -38,10 +35,10 @@ def generate_token():
 def revoke_token(token_id):
     token = APIToken.get_by_id(token_id)
     if not token or token.user_id != current_user.id:
-        flash('Token not found or not yours.', 'error')
+        flash('Token not found.', 'error')
         return redirect(url_for('payment_api.developer_dashboard'))
     token.revoke()
-    flash(f'API key "{token.label}" revoked.', 'success')
+    flash('Token revoked.', 'success')
     return redirect(url_for('payment_api.developer_dashboard'))
 
 
@@ -120,43 +117,37 @@ def initiate_payment():
     })
 
 
-# ─── Customer Payment Page ───────────────────────────────────────────────────
-
 @payment_api_bp.route('/pay', methods=['GET', 'POST'])
+@login_required
 def pay_merchant():
-    # If not logged in, redirect to login and come back here afterwards
-    if not current_user.is_authenticated:
-        from flask import request as req
-        next_url = req.full_path if req.query_string else req.path
-        return redirect(url_for('auth.login', next=next_url))
-
-    txn_code = request.args.get('q', '').strip()
-
+    txn_code = request.args.get('q')
     if not txn_code:
-        return render_template('payment_api/pay.html',
-                               error='Invalid payment link — no transaction code found.',
-                               payment_req=None, merchant=None,
-                               prepaid_cards=[], credit_cards=[])
+        flash('Missing transaction code.', 'error')
+        return redirect(url_for('auth.login'))
 
-    payment_req = PaymentRequest.get_by_txn(txn_code)
-    if not payment_req:
-        return render_template('payment_api/pay.html',
-                               error='Payment request not found. The link may be invalid.',
-                               payment_req=None, merchant=None,
-                               prepaid_cards=[], credit_cards=[])
+    payment_req = PaymentRequest.get_by_id(txn_code) if txn_code.isdigit() else None
+    if payment_req is None:
+        # Try looking up by txn_code string
+        with db.atomic() as data:
+            for r in data.get('payment_requests', []):
+                if r.get('txn_code') == txn_code:
+                    payment_req = PaymentRequest(**r)
+                    break
 
-    if payment_req.status == 'paid':
-        return render_template('payment_api/pay.html',
-                               error='This payment has already been completed.',
-                               payment_req=None, merchant=None,
-                               prepaid_cards=[], credit_cards=[])
+    if payment_req is None:
+        flash('Payment request not found.', 'error')
+        return redirect(url_for('auth.login'))
 
     merchant = payment_req.get_merchant()
-    prepaid_cards = [c for c in PrepaidCard.get_user_cards(current_user.id) if c.is_active]
-    credit_cards = [c for c in CreditCard.get_user_cards(current_user.id) if c.is_active]
+    if merchant is None:
+        flash('Merchant not found.', 'error')
+        return redirect(url_for('auth.login'))
+
+    if request.method == 'GET':
+        return render_template('payment_api/pay.html', payment_req=payment_req, merchant=merchant)
 
     if request.method == 'POST':
-        if current_user.id == payment_req.merchant_user_id:
+        if current_user.is_authenticated and current_user.id == payment_req.merchant_user_id:
             flash('You cannot pay yourself.', 'error')
             return redirect(url_for('payment_api.pay_merchant', q=txn_code))
 
@@ -201,6 +192,7 @@ def pay_merchant():
                 flash('Incorrect PIN.', 'error')
                 return redirect(url_for('payment_api.pay_merchant', q=txn_code))
 
+        # @login_required already validates the session
         ok, message = _settle_payment(
             payment_req=payment_req,
             payer_id=current_user.id,
@@ -222,13 +214,6 @@ def pay_merchant():
         }
         sep = '&' if '?' in payment_req.final_url else '?'
         return redirect(payment_req.final_url + sep + urlencode(params))
-
-    return render_template('payment_api/pay.html',
-                           payment_req=payment_req,
-                           merchant=merchant,
-                           error=None,
-                           prepaid_cards=prepaid_cards,
-                           credit_cards=credit_cards)
 
 
 def _settle_payment(payment_req, payer_id: int, amount: float, payment_method: str,
@@ -291,69 +276,5 @@ def _settle_payment(payment_req, payer_id: int, amount: float, payment_method: s
                             f'Payment received from {payer.get("username")} (Ref #{request["id"]})')
         request['status'] = 'paid'
         request['paid_by_user_id'] = payer_id
-        request['paid_at'] = __import__('datetime').datetime.utcnow().isoformat()
-
-    payment_req.status = 'paid'
-    payment_req.paid_by_user_id = payer_id
-    return True, 'Payment completed.'
-
-
-def _append_card_ledger(data, user_id: int, card_number: str, card_type: str,
-                        amount: float, direction: str, description: str) -> None:
-    transactions = data.setdefault('transactions', [])
-    transactions.append({
-        'id': _next_id(transactions),
-        'user_id': user_id,
-        'amount': round(abs(float(amount)), 2),
-        'type': direction,
-        'description': description,
-        'timestamp': __import__('datetime').datetime.utcnow().isoformat(),
-        'card_number': str(card_number),
-        'card_type': card_type,
-    })
-
-
-# ─── Verify Payment API ───────────────────────────────────────────────────────
-
-@payment_api_bp.route('/api/pay/verify')
-def verify_payment():
-    """
-    GET /api/pay/verify?token=API_KEY&session_key=MERCHANT_GENERATED_KEY
-    OR: GET /api/pay/verify?token=API_KEY&txn=TXN_CODE
-
-    Returns the current status of a payment transaction.
-    """
-    token_str   = request.args.get('token', '').strip()
-    session_key = request.args.get('session_key', '').strip()
-    txn_code    = request.args.get('txn', '').strip()
-
-    if not token_str or (not session_key and not txn_code):
-        return jsonify({
-            'error': 'Provide token + session_key, or token + txn'
-        }), 400
-
-    api_token = APIToken.get_by_token(token_str)
-    if not api_token:
-        return jsonify({'error': 'Invalid or inactive API token'}), 401
-
-    # Find payment request by session_key or txn_code
-    if session_key:
-        all_reqs = PaymentRequest.get_by_merchant(api_token.user_id)
-        payment_req = next((r for r in all_reqs if r.session_key == session_key), None)
-    else:
-        payment_req = PaymentRequest.get_by_txn(txn_code)
-
-    if not payment_req:
-        return jsonify({'error': 'Transaction not found'}), 404
-
-    if payment_req.merchant_user_id != api_token.user_id:
-        return jsonify({'error': 'This transaction does not belong to your account'}), 403
-
-    return jsonify({
-        'status': payment_req.status,
-        'amount': payment_req.amount,
-        'session_key': payment_req.session_key,
-        'paid_at': payment_req.paid_at,
-        'ref': payment_req.id,
-        'txn': payment_req.txn_code
-    })
+        request['paid_at'] = datetime.utcnow().isoformat()
+        return True, 'Payment completed successfully.'

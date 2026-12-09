@@ -19,6 +19,7 @@
                 {% if next %}
                 <input type="hidden" name="next" value="{{ next }}">
                 {% endif %}
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="mb-3">
                     <label for="email" class="form-label">Email Address</label>
                     <input type="email" class="form-control bg-dark text-light border-0" id="email" name="email" required>
