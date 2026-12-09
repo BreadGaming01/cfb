@@ -13,6 +13,9 @@
     root.dataset.paymentReady = "1";
     const method = root.querySelector("[data-payment-method]");
     const rows = root.querySelectorAll("[data-source-row]");
+    const sourceQr = root.querySelector("[data-source-qr]");
+    const sourceName = root.querySelector("[data-source-name]");
+    const scanSource = root.querySelector("[data-scan-source]");
     const normalFields = root.querySelector("[data-normal-card-fields]");
     const cardValue = root.querySelector("[data-card-value]");
     const normalPin = root.querySelector("[data-normal-pin]");
@@ -37,12 +40,17 @@
       if (cardValue) cardValue.value = optionValue(picker);
     }
 
+    function hasScannedSource() {
+      return Boolean(sourceQr && sourceQr.value);
+    }
+
     function toggleRows() {
       const value = method.value;
       const cardMethod = ["debit_card", "prepaid_card", "credit_card"].includes(value);
       rows.forEach((row) => row.classList.toggle("active", row.dataset.sourceRow === value));
-      if (normalFields) normalFields.classList.toggle("d-none", !cardMethod);
-      if (normalPin) normalPin.required = cardMethod;
+      const scannedCardSource = hasScannedSource() && value !== "qr";
+      if (normalFields) normalFields.classList.toggle("d-none", !cardMethod && !scannedCardSource);
+      if (normalPin) normalPin.required = cardMethod || scannedCardSource;
       qrBox.classList.toggle("active", value === "qr");
       syncNormalCard();
     }
@@ -52,7 +60,7 @@
       const source = qrSource.value;
       const card = ["debit", "prepaid", "credit"].includes(source);
       if (qrCardRow) qrCardRow.classList.toggle("d-none", !card);
-      if (qrPinRow) qrPinRow.classList.toggle("d-none", !card);
+      if (qrPinRow) qrPinRow.classList.toggle("d-none", !(card || hasScannedSource()));
       if (qrCardPicker) {
         qrCardPicker.disabled = !card;
         Array.from(qrCardPicker.options).forEach((option) => {
@@ -67,7 +75,14 @@
       if (qrCardValue) qrCardValue.value = card ? optionValue(qrCardPicker) : "";
     }
 
-    method.addEventListener("change", toggleRows);
+    method.addEventListener("change", () => {
+      if (sourceQr && sourceQr.value) {
+        sourceQr.value = "";
+        if (sourceName) sourceName.textContent = "Using the selected payment method";
+      }
+      toggleRows();
+      toggleQrSource();
+    });
     root.querySelectorAll("[data-card-picker]").forEach((picker) => {
       picker.addEventListener("change", () => {
         syncNormalCard();
@@ -76,6 +91,30 @@
     });
     if (qrSource) qrSource.addEventListener("change", toggleQrSource);
     if (qrCardPicker) qrCardPicker.addEventListener("change", toggleQrSource);
+
+    if (scanSource && window.CFBQRScanner) {
+      scanSource.addEventListener("click", () => {
+        window.CFBQRScanner.open({
+          mode: "source",
+          resolveUrl: root.dataset.sourceResolveUrl || "/api/cards/source",
+          onResult: (value, info) => {
+            if (sourceQr) sourceQr.value = value;
+            if (sourceName) {
+              const card = info || {};
+              const label = card.card_type ? card.card_type.toUpperCase() : "CARD";
+              const last4 = card.card_number ? String(card.card_number).slice(-4) : "";
+              sourceName.textContent = `Using ${label} card${last4 ? " ••••" + last4 : ""}` +
+                (card.holder_name ? " — " + card.holder_name : "");
+            }
+            const option = Array.from(method.options).find(
+              (item) => item.value === `${info && info.card_type}_card`);
+            if (option) method.value = option.value;
+            toggleRows();
+            toggleQrSource();
+          },
+        });
+      });
+    }
 
     if (scanButton && window.CFBQRScanner) {
       scanButton.addEventListener("click", () => {

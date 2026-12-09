@@ -614,6 +614,38 @@ def resolve_card_qr():
     })
 
 
+@cards_bp.route('/api/cards/source', methods=['POST'])
+@login_required
+@rate_limit('card_source_resolve', limit=60, window_seconds=60)
+def resolve_card_source():
+    """Resolve a scanned card QR as a funding source, including another user's card.
+
+    Only the masked card number and holder are returned. The card PIN is still
+    verified by the ledger when the payment is submitted.
+    """
+    payload = request.get_json(silent=True) or request.form
+    raw = str(payload.get('qr_data') or payload.get('token') or '').strip()
+    if not raw.startswith('CFB-CARD:'):
+        return jsonify({'success': False, 'error': 'Scan a CFB card QR'}), 400
+    card_type, card = find_card_by_token(raw.split(':', 1)[1])
+    if card is None:
+        return jsonify({'success': False, 'error': 'Card not found'}), 404
+    if _card_status(card) != 'active' or not card.is_active:
+        return jsonify({'success': False, 'error': 'This card is not active'}), 400
+    owner = User.get_by_id(card.user_id)
+    holder = getattr(card, 'card_holder_name', None) or (owner.username if owner else 'Cardholder')
+    payload = {
+        'type': 'card',
+        'card_type': card_type,
+        'card_number': '****' + str(card.card_number)[-4:],
+        'holder_name': holder,
+        'username': owner.username if owner else 'Cardholder',
+        'token': raw.split(':', 1)[1],
+        'is_own': bool(owner and owner.id == current_user.id),
+    }
+    return jsonify({'success': True, 'recipient': payload, 'card': payload})
+
+
 @cards_bp.route('/api/cards/lookup-token/<token>')
 @login_required
 def lookup_card_token(token):

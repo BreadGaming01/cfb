@@ -19,7 +19,7 @@ def _nonce(client, path):
 
 def test_payment_widget_is_shared_and_includes_scanner(client, make_user):
     seller = make_user("widgetseller")
-    buyer = make_user("widgetbuyer", balance=500)
+    make_user("widgetbuyer", balance=500)
     product = Product.create("Widget", "Shared selector", 50, seller.id, quantity=5)
     login(client, "widgetbuyer@example.com")
 
@@ -28,6 +28,8 @@ def test_payment_widget_is_shared_and_includes_scanner(client, make_user):
     html = page.data.decode()
     assert 'data-payment-widget' in html
     assert 'QR scanner' in html
+    assert 'Scan card to pay from' in html
+    assert '/api/cards/source' in html
     assert '/api/pay/resolve' in html
     assert '/static/js/payment-widget.js' in html
     assert '/static/css/payment-widget.css' in html
@@ -209,3 +211,168 @@ def test_prepaid_card_limit_is_enforced(admin_client, make_user, monkeypatch):
     assert len(PrepaidCard.get_user_cards(user.id)) == 2
 
 
+
+
+def test_card_source_resolver_allows_another_users_active_card(client, make_user):
+    owner = make_user("sourcecardowner", balance=100)
+    make_user("sourcecardscanner", balance=10)
+    card = DebitCard.create(owner.id, "Source Owner")
+    login(client, "sourcecardscanner@example.com")
+
+    response = client.post("/api/cards/source", json={
+        "qr_data": f"CFB-CARD:{card.card_token}",
+    })
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["success"] is True
+    assert payload["recipient"]["card_type"] == "debit"
+    assert payload["recipient"]["card_number"].endswith(card.card_number[-4:])
+    assert "balance" not in payload["recipient"]
+    assert payload["recipient"]["is_own"] is False
+
+
+def test_scanned_card_can_fund_a_product_purchase_from_another_owner(client, make_user):
+    seller = make_user("scanproductseller", balance=0)
+    card_owner = make_user("scanproductcardowner", balance=500)
+    buyer = make_user("scanproductbuyer", balance=100)
+    card = DebitCard.create(card_owner.id, "Scanned Funding Card")
+    product = Product.create("Scanned Card Product", "Funded by QR", 40, seller.id, quantity=5)
+    login(client, "scanproductbuyer@example.com")
+    nonce = _nonce(client, f"/products/buy/{product.id}/confirm?quantity=1")
+
+    response = client.post(f"/products/buy/{product.id}/confirm?quantity=1", data={
+        "payment_method": "balance",
+        "source_qr": f"CFB-CARD:{card.card_token}",
+        "card_pin": card.plain_pin,
+        "payment_nonce": nonce,
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    assert User.get_by_id(buyer.id).balance == pytest.approx(100)
+    assert User.get_by_id(card_owner.id).balance == pytest.approx(460)
+    assert User.get_by_id(seller.id).balance == pytest.approx(40)
+    assert Product.get_by_id(product.id).quantity == 4
+
+
+def test_scanned_card_funding_requires_the_card_pin(client, make_user):
+    seller = make_user("scanpinseller", balance=0)
+    card_owner = make_user("scanpincardowner", balance=500)
+    buyer = make_user("scanpinbuyer", balance=100)
+    card = DebitCard.create(card_owner.id, "PIN Funding Card")
+    product = Product.create("PIN Card Product", "Needs PIN", 40, seller.id, quantity=5)
+    login(client, "scanpinbuyer@example.com")
+    nonce = _nonce(client, f"/products/buy/{product.id}/confirm?quantity=1")
+
+    response = client.post(f"/products/buy/{product.id}/confirm?quantity=1", data={
+        "payment_method": "balance",
+        "source_qr": f"CFB-CARD:{card.card_token}",
+        "card_pin": "0000",
+        "payment_nonce": nonce,
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    assert User.get_by_id(buyer.id).balance == pytest.approx(100)
+    assert User.get_by_id(card_owner.id).balance == pytest.approx(500)
+    assert User.get_by_id(seller.id).balance == pytest.approx(0)
+    assert Product.get_by_id(product.id).quantity == 5
+
+
+def test_scanned_source_card_cannot_pay_itself(client, make_user):
+    seller = make_user("selfcardseller", balance=0)
+    buyer = make_user("selfcardbuyer", balance=1000)
+    seller_card = DebitCard.create(seller.id, "Seller Card")
+    product = Product.create("Self Card Product", "Should reject", 50, seller.id, quantity=5)
+    login(client, "selfcardbuyer@example.com")
+    nonce = _nonce(client, f"/products/buy/{product.id}/confirm?quantity=1")
+
+    response = client.post(f"/products/buy/{product.id}/confirm?quantity=1", data={
+        "payment_method": "qr",
+        "recipient_qr": f"CFB-CARD:{seller_card.card_token}",
+        "source_qr": f"CFB-CARD:{seller_card.card_token}",
+        "qr_pin": seller_card.plain_pin,
+        "payment_nonce": nonce,
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    assert User.get_by_id(buyer.id).balance == pytest.approx(1000)
+    assert User.get_by_id(seller.id).balance == pytest.approx(0)
+    assert Product.get_by_id(product.id).quantity == 5
+
+    nonce = _nonce(client, f"/products/buy/{product.id}/confirm?quantity=1")
+    account_target = client.post(f"/products/buy/{product.id}/confirm?quantity=1", data={
+        "payment_method": "qr",
+        "recipient_qr": f"CFB-PAY:{seller.id}:0:Seller",
+        "source_qr": f"CFB-CARD:{seller_card.card_token}",
+        "qr_pin": seller_card.plain_pin,
+        "payment_nonce": nonce,
+    }, follow_redirects=False)
+    assert account_target.status_code == 302
+    assert User.get_by_id(seller.id).balance == pytest.approx(0)
+    assert Product.get_by_id(product.id).quantity == 5
+
+
+def test_scanned_source_card_funds_a_merchant_payment(client, make_user):
+    merchant = make_user("scanmerchant", balance=0)
+    card_owner = make_user("scanmerchantcardowner", balance=500)
+    payer = make_user("scanmerchantpayer", balance=100)
+    card = DebitCard.create(card_owner.id, "Merchant Funding Card")
+    payment = PaymentRequest.create(merchant.id, 75, "https://example.com/paid",
+                                    merchant_name="Scanned Card Merchant")
+    login(client, "scanmerchantpayer@example.com")
+
+    response = client.post(f"/pay?q={payment.txn_code}", data={
+        "payment_method": "debit_card",
+        "source_qr": f"CFB-CARD:{card.card_token}",
+        "card_pin": card.plain_pin,
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    assert User.get_by_id(payer.id).balance == pytest.approx(100)
+    assert User.get_by_id(card_owner.id).balance == pytest.approx(425)
+    assert User.get_by_id(merchant.id).balance == pytest.approx(75)
+    assert PaymentRequest.get_by_txn(payment.txn_code).status == "paid"
+
+
+def test_scanned_source_card_funds_universal_pay(client, make_user):
+    card_owner = make_user("scanuniversalcardowner", balance=500)
+    payer = make_user("scanuniversalpayer", balance=100)
+    recipient = make_user("scanuniversalrecipient", balance=0)
+    card = DebitCard.create(card_owner.id, "Universal Funding Card")
+    login(client, "scanuniversalpayer@example.com")
+
+    page = client.get("/pay")
+    assert page.status_code == 200
+    html = page.data.decode()
+    nonce = html.split('name="payment_nonce" value="', 1)[1].split('"', 1)[0]
+    response = client.post("/pay", data={
+        "amount": "40",
+        "recipient": recipient.username,
+        "source_type": "balance",
+        "source_qr": f"CFB-CARD:{card.card_token}",
+        "pin": card.plain_pin,
+        "payment_nonce": nonce,
+    }, follow_redirects=False)
+    assert response.status_code == 200
+    assert User.get_by_id(payer.id).balance == pytest.approx(100)
+    assert User.get_by_id(card_owner.id).balance == pytest.approx(460)
+    assert User.get_by_id(recipient.id).balance == pytest.approx(40)
+
+
+def test_scanned_source_card_funds_cart_checkout(client, make_user):
+    seller = make_user("scancartseller", balance=0)
+    card_owner = make_user("scancartcardowner", balance=500)
+    buyer = make_user("scancartbuyer", balance=200)
+    card = DebitCard.create(card_owner.id, "Cart Funding Card")
+    product = Product.create("Scanned Cart Widget", "Widget", 50, seller.id, quantity=5)
+    CartItem.create(buyer.id, "product", product.id, 2)
+    login(client, "scancartbuyer@example.com")
+    nonce = _nonce(client, "/cart/checkout")
+
+    response = client.post("/cart/checkout", data={
+        "payment_method": "balance",
+        "source_qr": f"CFB-CARD:{card.card_token}",
+        "card_pin": card.plain_pin,
+        "payment_nonce": nonce,
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    assert User.get_by_id(buyer.id).balance == pytest.approx(200)
+    assert User.get_by_id(card_owner.id).balance == pytest.approx(382)
+    assert User.get_by_id(seller.id).balance == pytest.approx(100)
+    assert Product.get_by_id(product.id).quantity == 3
+    assert CartItem.get_user_cart(buyer.id) == []

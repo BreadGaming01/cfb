@@ -11,6 +11,7 @@
     canvas: null,
     devices: [],
     onResult: null,
+    mode: "recipient",
     resolveUrl: "/api/pay/resolve",
     pendingValue: null,
     pendingRecipient: null,
@@ -33,7 +34,7 @@
     modal.innerHTML = `
       <div class="cfb-qr-dialog">
         <div class="cfb-qr-head">
-          <div><strong><i class="bi bi-qr-code-scan"></i> Scan a payment QR</strong>
+          <div><strong data-qr-title><i class="bi bi-qr-code-scan"></i> Scan a payment QR</strong>
             <div class="small text-muted">Point the camera at a CFB card or account QR.</div></div>
           <button type="button" class="btn-close btn-close-white" data-qr-close aria-label="Close"></button>
         </div>
@@ -50,7 +51,7 @@
           <input type="file" accept="image/*" capture="environment" data-qr-file class="d-none">
         </div>
         <div class="cfb-qr-result d-none" data-qr-result>
-          <div class="small text-muted">Recipient</div>
+          <div class="small text-muted" data-qr-result-label>Recipient</div>
           <div class="cfb-qr-recipient" data-qr-recipient></div>
           <div class="small text-muted" data-qr-detail></div>
           <button type="button" class="btn btn-success w-100 mt-2" data-qr-use><i class="bi bi-check2-circle"></i> Use this recipient</button>
@@ -205,7 +206,9 @@
       if (recipient.card_type) detail.push(recipient.card_type.toUpperCase() + " card");
       state.modal.querySelector("[data-qr-detail]").textContent = detail.join(" · ");
       state.modal.querySelector("[data-qr-result]").classList.remove("d-none");
-      setStatus("Recipient verified. Confirm to use it.");
+      setStatus(state.mode === "source"
+        ? "Card verified. Confirm to use it as the funding card."
+        : "Recipient verified. Confirm to use it.");
     } catch (error) {
       setStatus("Could not verify that QR.");
       showError("Network error while checking the QR. Try again.");
@@ -264,8 +267,18 @@
 
   async function open(options) {
     buildModal();
+    state.mode = (options && options.mode) || "recipient";
     state.resolveUrl = (options && options.resolveUrl) || "/api/pay/resolve";
     state.onResult = options && options.onResult;
+    const sourceMode = state.mode === "source";
+    state.modal.querySelector("[data-qr-title]").innerHTML = sourceMode
+      ? '<i class="bi bi-upc-scan"></i> Scan a card to pay from'
+      : '<i class="bi bi-qr-code-scan"></i> Scan a payment QR';
+    state.modal.querySelector("[data-qr-result-label]").textContent =
+      sourceMode ? "Funding card" : "Recipient";
+    state.modal.querySelector("[data-qr-use]").innerHTML = sourceMode
+      ? '<i class="bi bi-check2-circle"></i> Use this card'
+      : '<i class="bi bi-check2-circle"></i> Use this recipient';
     state.pendingValue = null;
     state.pendingRecipient = null;
     state.modal.querySelector("[data-qr-result]").classList.add("d-none");

@@ -8,7 +8,7 @@ from flask import current_app, session
 
 from models import CreditCard, DebitCard, PrepaidCard
 from utils.ledger import LedgerError, charge_card, debit
-from utils.payment_targets import parse_target, pay_target
+from utils.payment_targets import card_from_source_qr, parse_target, pay_target
 
 
 CARD_METHODS = {
@@ -46,7 +46,8 @@ def require_nonce(nonce: str | None) -> None:
 
 def charge_source(data: dict, user_id: int, amount: float, description: str,
                   source_type: str, card_number: str = "", pin: str = "",
-                  *, idempotency_key: str | None = None) -> dict:
+                  *, idempotency_key: str | None = None,
+                  allow_any_owner: bool = False) -> dict:
     source = (source_type or "balance").strip().lower()
     if source in {"balance", "bank", "bank_account", "account_balance"}:
         return debit(data, user_id, amount, description, payment_method="bank_account")
@@ -56,14 +57,25 @@ def charge_source(data: dict, user_id: int, amount: float, description: str,
     if not card_number:
         raise LedgerError("Choose a card to pay from")
     return charge_card(data, user_id, card_type, card_number, amount, description,
-                       pin=pin, idempotency_key=idempotency_key)
+                       pin=pin, idempotency_key=idempotency_key,
+                       allow_any_owner=allow_any_owner)
 
 
 def pay_from_form(data: dict, user_id: int, amount: float, description: str,
                   form, *, idempotency_key: str | None = None,
                   allow_qr: bool = True, expected_user_id: int | None = None) -> dict:
-    """Charge the payer. ``payment_method=qr`` also pays a scanned recipient."""
+    """Charge the payer, optionally paying a scanned recipient.
+
+    ``source_qr`` may contain a scanned card QR. In that case the card is the
+    funding source even when it belongs to another user; its PIN is mandatory.
+    """
     method = (form.get("payment_method") or "balance").strip().lower()
+    source_qr = (form.get("source_qr") or "").strip()
+    source_card_type = None
+    source_card = None
+    if source_qr:
+        source_card_type, source_card = card_from_source_qr(source_qr)
+
     if method == "qr":
         if not allow_qr:
             raise LedgerError("QR recipient selection is not available for this purchase")
@@ -72,13 +84,24 @@ def pay_from_form(data: dict, user_id: int, amount: float, description: str,
             raise LedgerError("You cannot pay yourself")
         if expected_user_id is not None and target.user_id != expected_user_id:
             raise LedgerError("Scan the seller's own QR code for this purchase")
-        source_type = (form.get("qr_source_type") or "balance").strip().lower()
+        if source_card is not None and target.user_id == source_card.user_id:
+            raise LedgerError("The funding card belongs to the recipient")
+        if source_card is not None:
+            source_type = source_card_type
+            source_card_number = source_card.card_number
+            if (target.kind == "card" and target.card_type == source_type
+                    and str(target.card.card_number) == str(source_card_number)):
+                raise LedgerError("You cannot pay a card from itself")
+        else:
+            source_type = (form.get("qr_source_type") or "balance").strip().lower()
+            source_card_number = form.get("qr_card_number") or ""
         if source_type not in SOURCE_TYPES:
             raise LedgerError("Choose a valid QR payment source")
         charged = charge_source(
             data, user_id, amount, description, source_type,
-            form.get("qr_card_number") or "", form.get("qr_pin") or "",
+            source_card_number, form.get("qr_pin") or "",
             idempotency_key=f"{idempotency_key}:source" if idempotency_key else None,
+            allow_any_owner=source_card is not None,
         )
         paid = pay_target(
             data, target, amount, f"QR payment: {description}",
@@ -86,17 +109,24 @@ def pay_from_form(data: dict, user_id: int, amount: float, description: str,
         )
         return {
             "method": "qr", "source_type": source_type, "target": target,
-            "source_card_number": form.get("qr_card_number") or None,
+            "source_card_number": source_card_number or None,
             "source_reference": charged.get("reference"),
             "target_reference": paid.get("reference"),
         }
+
+    if source_card is not None:
+        method = source_card_type
+        card_number = source_card.card_number
+    else:
+        card_number = form.get("card_number") or ""
     charged = charge_source(
         data, user_id, amount, description, method,
-        form.get("card_number") or "", form.get("card_pin") or "",
+        card_number, form.get("card_pin") or "",
         idempotency_key=f"{idempotency_key}:source" if idempotency_key else None,
+        allow_any_owner=source_card is not None,
     )
     return {
         "method": method, "source_type": method, "target": None,
-        "source_card_number": form.get("card_number") or None,
+        "source_card_number": card_number or None,
         "source_reference": charged.get("reference"), "target_reference": None,
     }

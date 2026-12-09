@@ -1,5 +1,7 @@
 {% macro payment_widget(cards, balance, nonce=None, allow_qr=True) %}
-<div class="payment-widget" data-payment-widget data-resolve-url="{{ url_for('payments.resolve_payment_qr') }}">
+<div class="payment-widget" data-payment-widget
+     data-resolve-url="{{ url_for('payments.resolve_payment_qr') }}"
+     data-source-resolve-url="{{ url_for('cards.resolve_card_source') }}">
   <input type="hidden" name="payment_nonce" value="{{ nonce or '' }}">
   <label class="form-label">Payment method</label>
   <select class="form-select mb-2" name="payment_method" data-payment-method>
@@ -9,6 +11,15 @@
     {% if cards.credit %}<option value="credit_card">Credit card</option>{% endif %}
     {% if allow_qr %}<option value="qr">QR scanner — pay a scanned recipient</option>{% endif %}
   </select>
+
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <button type="button" class="btn btn-sm btn-outline-info" data-scan-source>
+      <i class="bi bi-upc-scan"></i> Scan card to pay from
+    </button>
+    <span class="small text-muted" data-source-name>Using the selected payment method</span>
+  </div>
+  <input type="hidden" name="source_qr" data-source-qr>
+  <div class="form-text mb-2">Scan any active CFB card QR to pay from that card. The card PIN is required.</div>
 
   <div class="payment-source-row active" data-source-row="balance">
     <div class="small text-muted">The amount will be debited from your bank account.</div>

@@ -50,6 +50,23 @@ class PaymentTarget:
         }
 
 
+def card_from_source_qr(raw: str):
+    """Resolve a scanned card QR used as the funding source.
+
+    Unlike a recipient target, the card may belong to another user. The PIN is
+    still verified by the ledger before any money moves.
+    """
+    raw = (raw or "").strip()
+    if not raw.startswith("CFB-CARD:"):
+        raise LedgerError("Scan a CFB card QR to pay from a card")
+    card_type, card = find_card_by_token(raw.split(":", 1)[1])
+    if card is None:
+        raise LedgerError("Card QR was not found")
+    if not card.is_active or getattr(card, "status", "active") != "active":
+        raise LedgerError("This card is not active")
+    return card_type, card
+
+
 def parse_target(raw: str) -> PaymentTarget:
     raw = (raw or "").strip()
     if not raw:

@@ -233,19 +233,25 @@ def _card_ledger(data: dict, card: dict, card_type: str, direction: str, amount:
 
 def charge_card(data: dict, user_id: int, card_type: str, card_number: str,
                 amount: float, description: str, *, pin: str | None = None,
-                idempotency_key: str | None = None) -> dict:
-    """Charge a debit, prepaid, or credit card through one code path."""
+                idempotency_key: str | None = None,
+                allow_any_owner: bool = False) -> dict:
+    """Charge a debit, prepaid, or credit card through one code path.
+
+    ``allow_any_owner`` is used only after a card QR has been scanned: the
+    bearer of the physical/virtual card authorises the charge with its PIN.
+    """
     cached = _idempotent(data, idempotency_key)
     if cached:
         return cached
     amount = _amount(amount)
     card = _find_card(data, card_type, card_number)
-    if card.get("user_id") != user_id:
+    owner_id = card.get("user_id")
+    if not allow_any_owner and owner_id != user_id:
         raise LedgerError("This card does not belong to your account")
     _check_card(card, card_type, pin, require_pin=True)
 
     if card_type == "debit":
-        user = _user(data, user_id)
+        user = _user(data, owner_id)
         before = _balance(user)
         if before < amount:
             raise LedgerError("Insufficient bank balance")

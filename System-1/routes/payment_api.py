@@ -8,7 +8,7 @@ from models import APIToken, CreditCard, DebitCard, PaymentRequest, PrepaidCard
 from utils.db import db
 from utils.ledger import LedgerError, charge_card, credit, debit
 from utils.payment_service import cards_for, charge_source, issue_nonce, require_nonce
-from utils.payment_targets import parse_target, pay_target
+from utils.payment_targets import card_from_source_qr, parse_target, pay_target
 from utils.security import safe_external_url
 
 payment_api_bp = Blueprint('payment_api', __name__)
@@ -178,6 +178,17 @@ def pay_merchant():
         card_pin = (request.form.get('card_pin') or '').strip()
         if not card_pin and card_suffix:
             card_pin = (request.form.get(f'card_pin_{card_suffix}') or '').strip()
+        source_qr = (request.form.get('source_qr') or '').strip()
+        if source_qr:
+            try:
+                source_type, source_card = card_from_source_qr(source_qr)
+            except LedgerError as exc:
+                flash(str(exc), 'error')
+                return redirect(url_for('payment_api.pay_merchant', q=txn_code))
+            card_type = source_type
+            card_number = source_card.card_number
+            if payment_method != 'qr':
+                payment_method = f'{source_type}_card'
         try:
             amount = float(payment_req.amount)
         except (TypeError, ValueError):
@@ -199,7 +210,10 @@ def pay_merchant():
             card = DebitCard.get_by_card_number(card_number)
 
         if payment_method in ('prepaid_card', 'credit_card', 'debit_card'):
-            if not card or card.user_id != current_user.id:
+            if not card:
+                flash('Card not found.', 'error')
+                return redirect(url_for('payment_api.pay_merchant', q=txn_code))
+            if not source_qr and card.user_id != current_user.id:
                 flash('Invalid card. Use a card that belongs to your account.', 'error')
                 return redirect(url_for('payment_api.pay_merchant', q=txn_code))
             if not card.is_active:
@@ -283,12 +297,24 @@ def _settle_payment(payment_req, payer_id: int, amount: float, payment_method: s
                 target = parse_target((form.get('recipient_qr') if form else '') or '')
                 if target.user_id != merchant['id']:
                     raise LedgerError('That QR does not belong to this merchant.')
+                source_qr = (form.get('source_qr') if form else '') or ''
+                if source_qr:
+                    source_type, source_card = card_from_source_qr(source_qr)
+                    source_card_number = source_card.card_number
+                    if source_card.user_id == merchant['id']:
+                        raise LedgerError('The funding card belongs to the recipient')
+                    if (target.kind == 'card' and target.card_type == source_type
+                            and str(target.card.card_number) == str(source_card_number)):
+                        raise LedgerError('You cannot pay a card from itself')
+                else:
+                    source_type = (form.get('qr_source_type') if form else '') or 'balance'
+                    source_card_number = (form.get('qr_card_number') if form else '') or ''
                 charge_source(
-                    data, payer_id, amount, description,
-                    (form.get('qr_source_type') if form else '') or 'balance',
-                    (form.get('qr_card_number') if form else '') or '',
+                    data, payer_id, amount, description, source_type,
+                    source_card_number,
                     (form.get('qr_pin') if form else '') or '',
                     idempotency_key=f'payreq:{request["id"]}:payer',
+                    allow_any_owner=bool(source_qr),
                 )
                 pay_target(data, target, amount, description,
                            idempotency_key=f'payreq:{request["id"]}:target')
@@ -300,9 +326,15 @@ def _settle_payment(payment_req, payer_id: int, amount: float, payment_method: s
                                      'debit_card': 'debit'}[method]
                     if card_type != expected_type:
                         raise LedgerError('Invalid payment method selected.')
+                    source_qr = (form.get('source_qr') if form else '') or ''
+                    if source_qr:
+                        source_type, source_card = card_from_source_qr(source_qr)
+                        card_type = source_type
+                        card_number = source_card.card_number
                     charge_card(data, payer_id, card_type, card_number, amount, description,
                                 pin=card_pin,
-                                idempotency_key=f'payreq:{request["id"]}:payer')
+                                idempotency_key=f'payreq:{request["id"]}:payer',
+                                allow_any_owner=bool(source_qr))
                 credit(data, merchant['id'], amount,
                        f'Payment received from {payer.get("username")} (Ref #{request["id"]})',
                        payment_method=method)

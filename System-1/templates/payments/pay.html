@@ -51,6 +51,14 @@
               {% endif %}{% endfor %}
             </select>
             <input type="hidden" name="source_id" id="sourceId" value="">
+            <input type="hidden" name="source_qr" id="sourceQr" value="">
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+              <button type="button" class="btn btn-sm btn-outline-info" id="scanSource">
+                <i class="bi bi-upc-scan"></i> Scan card to pay from
+              </button>
+              <span class="small text-muted" id="sourceInfo">Using the selected source</span>
+            </div>
+            <div class="form-text">Scan any active CFB card QR to pay from that card. The card PIN is required.</div>
           </div>
           <div class="mb-3" id="pinWrap" style="display:none">
             <label class="form-label">Card PIN</label>
@@ -77,13 +85,21 @@
 (function () {
   const source = document.getElementById('sourceType');
   const sourceId = document.getElementById('sourceId');
+  const sourceQr = document.getElementById('sourceQr');
+  const sourceInfo = document.getElementById('sourceInfo');
   const pinWrap = document.getElementById('pinWrap');
   function syncSource() {
     const option = source.options[source.selectedIndex];
     sourceId.value = option.dataset.card || '';
-    pinWrap.style.display = source.value === 'balance' ? 'none' : 'block';
+    pinWrap.style.display = source.value === 'balance' && !sourceQr.value ? 'none' : 'block';
   }
-  source.addEventListener('change', syncSource); syncSource();
+  source.addEventListener('change', function () {
+    if (sourceQr.value) {
+      sourceQr.value = '';
+      sourceInfo.textContent = 'Using the selected source';
+    }
+    syncSource();
+  }); syncSource();
 
   const recipientQr = document.getElementById('recipient_qr');
   const manual = document.getElementById('recipient_manual');
@@ -130,6 +146,29 @@
     const value = manual.value.trim();
     if (value.startsWith('CFB-')) resolve(value);
   });
+  document.getElementById('scanSource').addEventListener('click', function () {
+    if (!window.CFBQRScanner) return;
+    window.CFBQRScanner.open({
+      mode: 'source',
+      resolveUrl: '{{ url_for("cards.resolve_card_source") }}',
+      onResult: function (value, card) {
+        sourceQr.value = value;
+        if (card) {
+          const label = (card.card_type || 'CARD').toUpperCase();
+          const last4 = card.card_number ? String(card.card_number).slice(-4) : '';
+          sourceInfo.textContent = 'Using ' + label + ' card' +
+            (last4 ? ' ••••' + last4 : '') +
+            (card.holder_name ? ' — ' + card.holder_name : '');
+          const option = Array.from(source.options).find(function (item) {
+            return item.value === card.card_type;
+          });
+          if (option) source.value = option.value;
+        }
+        syncSource();
+      }
+    });
+  });
+
   document.getElementById('scanBtn').addEventListener('click', function () {
     if (!window.CFBQRScanner) return;
     window.CFBQRScanner.open({

@@ -12,7 +12,7 @@ from flask_login import current_user, login_required
 from models import (CreditCard, DebitCard, PrepaidCard, User)
 from utils.db import db
 from utils.ledger import LedgerError, charge_card, credit, debit, pay_to_card
-from utils.payment_targets import parse_target
+from utils.payment_targets import card_from_source_qr, parse_target
 from utils.qr_generator import generate_qr_data
 from utils.security import rate_limit
 
@@ -53,6 +53,7 @@ def universal_pay():
         source_type = (request.form.get("source_type") or "balance").strip().lower()
         source_id = (request.form.get("source_id") or "").strip()
         pin = (request.form.get("pin") or "").strip()
+        source_qr = (request.form.get("source_qr") or "").strip()
         purpose = (request.form.get("purpose") or "Card payment").strip()[:200]
         try:
             recipient_kind, card_type, recipient = _parse_recipient(
@@ -64,6 +65,17 @@ def universal_pay():
             if recipient_kind == "card" and card_type == "credit":
                 if float(recipient.outstanding_balance) < amount:
                     raise LedgerError("Payment exceeds the recipient card's outstanding balance")
+            if source_qr:
+                source_card_type, source_card = card_from_source_qr(source_qr)
+                source_type = source_card_type
+                source_id = source_card.card_number
+                recipient_owner_id = (recipient.id if recipient_kind == "user"
+                                      else recipient.user_id)
+                if source_card.user_id == recipient_owner_id:
+                    raise LedgerError("The funding card belongs to the recipient")
+                if (recipient_kind == "card" and card_type == source_type
+                        and str(recipient.card_number) == str(source_id)):
+                    raise LedgerError("You cannot pay a card from itself")
             with db.atomic() as data:
                 used_nonces = data.setdefault("payment_nonces", [])
                 if nonce in used_nonces:
@@ -77,7 +89,8 @@ def universal_pay():
                 else:
                     charged = charge_card(data, current_user.id, source_type, source_id,
                                           amount, f"QR payment: {purpose}", pin=pin,
-                                          idempotency_key=f"pay:{nonce}:source")
+                                          idempotency_key=f"pay:{nonce}:source",
+                                          allow_any_owner=bool(source_qr))
                     debit_ref = charged["reference"]
                 if recipient_kind == "user":
                     credit(data, recipient.id, amount,
