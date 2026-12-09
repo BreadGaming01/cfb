@@ -51,7 +51,7 @@ def generate_card_pdf(card, card_type: str, destination: str,
         "pin_set": getattr(card, "pin_set", True),
         "plain_pin": _pin(card, include_pin),
     }
-    return generate_bulk_card_pdf([data], destination, layout="1",
-                                  orientation="portrait", cutting_guides=False,
-                                  include_pin=include_pin,
-                                  title="Chaddi Fun Bank Virtual Card")
+    return generate_bulk_card_pdf(
+        [data], destination, layout="1", orientation="portrait",
+        cutting_guides=False, include_pin=include_pin, footer=False,
+        card_scale=1.7, title=f"Chaddi Fun Bank {card_type.title()} Card")
