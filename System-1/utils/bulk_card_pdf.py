@@ -482,8 +482,10 @@ def generate_bulk_card_pdf(cards: list, destination: str, *, layout: str = "4",
             c.line(margin, 7.4 * mm, page_w - margin, 7.4 * mm)
             c.setFont(FONT_BOLD, 4.8)
             guide_note = "CUT ALONG GUIDES" if cutting_guides else "PRINT READY"
-            c.drawString(margin, 5.1 * mm,
-                         f"CHADDI FUN BANK  |  CARD SHEET  |  {guide_note}")
+            footer_note = f"CHADDI FUN BANK  |  CARD SHEET  |  {guide_note}"
+            if include_pin:
+                footer_note += "  |  CONFIDENTIAL - CONTAINS CARD PINS"
+            c.drawString(margin, 5.1 * mm, footer_note)
             c.drawRightString(page_w - margin, 5.1 * mm,
                               f"PAGE {page_index + 1} OF {pages}")
         c.showPage()

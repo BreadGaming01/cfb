@@ -237,6 +237,7 @@ def test_bulk_pin_pdf_is_admin_opt_in_and_audited(admin_client, make_user):
             ["pdftotext", "-layout", "-", "-"], input=included.data,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True,
         ).stdout.decode("utf-8")
+        assert "CONFIDENTIAL - CONTAINS CARD PINS" in text
         pages = [page for page in text.split("\f") if page.strip()]
         assert len(pages) == len(cards)
         for card in cards:
