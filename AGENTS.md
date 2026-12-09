@@ -1,14 +1,19 @@
 # Project Notes
 
-## Running the app (no venv)
-- `cd /workspace/System-1 && HOST=127.0.0.1 PORT=12000 python3 run.py`
-- Flask is installed system-wide; `waitress` is NOT installed, so it falls back to Flask's dev server.
-- Default admin login: `admin@bank.com` / `admin` (auto-created by `_ensure_admin()`).
+## Running the app
+- One command from the repository root: `python run.py`
+- The launcher changes into `System-1/`, binds to `0.0.0.0:5000`, and prints the
+  local and LAN URLs.
+- Override with `HOST`, `PORT`, `FLASK_DEBUG`, and other variables documented in
+  `System-1/.env.example`.
+- Dependencies: `pip install -r System-1/requirements.txt`
+- Tests: `cd System-1 && python -m pytest -q`
 
-## Database encryption pitfall
+## Database
 - `data/db.json` is Fernet-encrypted with the key in `data/.key`.
-- If `db.json` ever gets git merge-conflict markers prepended/wrapped around the encrypted payload
-  (`<<<<<<< LOCAL`, `=======`, `>>>>>>> REMOTE`), decryption fails with
-  "cannot be decrypted with the configured key". Fix: extract the payload between the markers
-  (from after `<<<<<<< LOCAL (Your changes)\n` up to `\n=======`) and write it back as `db.json`.
-- No backups are kept in `data/backups/` (empty).
+- The whole `data/` directory is git-ignored. Never commit the encrypted database,
+  key, session secret, backups, or `ADMIN_CREDENTIALS.txt`.
+- If an encrypted payload becomes unreadable, restore a file from `data/backups/`
+  or remove the database to let the app create a fresh one. A fresh database
+  bootstraps the administrator account.
+- Do not keep two app processes writing the same data directory.
