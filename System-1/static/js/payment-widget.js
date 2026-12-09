@@ -19,6 +19,9 @@
     const normalFields = root.querySelector("[data-normal-card-fields]");
     const cardValue = root.querySelector("[data-card-value]");
     const normalPin = root.querySelector("[data-normal-pin]");
+    const otherFields = root.querySelector("[data-other-card-fields]");
+    const otherNumber = root.querySelector("[data-other-card-number]");
+    const otherPin = root.querySelector("[data-other-card-pin]");
     const qrBox = root.querySelector(".qr-recipient-box");
     const recipient = root.querySelector("[data-recipient-qr]");
     const recipientName = root.querySelector("[data-recipient-name]");
@@ -47,10 +50,16 @@
     function toggleRows() {
       const value = method.value;
       const cardMethod = ["debit_card", "prepaid_card", "credit_card"].includes(value);
+      const otherCard = value === "other_card";
       rows.forEach((row) => row.classList.toggle("active", row.dataset.sourceRow === value));
       const scannedCardSource = hasScannedSource() && value !== "qr";
-      if (normalFields) normalFields.classList.toggle("d-none", !cardMethod && !scannedCardSource);
-      if (normalPin) normalPin.required = cardMethod || scannedCardSource;
+      if (normalFields) {
+        normalFields.classList.toggle("d-none", (!cardMethod && !scannedCardSource) || otherCard);
+      }
+      if (normalPin) normalPin.required = (cardMethod || scannedCardSource) && !otherCard;
+      if (otherFields) otherFields.classList.toggle("d-none", !otherCard);
+      if (otherNumber) otherNumber.required = otherCard;
+      if (otherPin) otherPin.required = otherCard;
       qrBox.classList.toggle("active", value === "qr");
       syncNormalCard();
     }

@@ -2,7 +2,7 @@
 
 {% macro status_badge(card) -%}
 {%- set status = card.status or ('active' if card.is_active else 'inactive') -%}
-<span class="badge {% if status == 'active' %}bg-success{% elif status == 'suspended' %}bg-warning text-dark{% elif status == 'archived' %}bg-secondary{% else %}bg-danger{% endif %}">{{ status.title() }}</span>
+<span class="badge {% if status == 'active' %}bg-success{% elif status in ['suspended', 'locked'] %}bg-warning text-dark{% elif status == 'archived' %}bg-secondary{% else %}bg-danger{% endif %}">{{ status.title() }}</span>
 {%- endmacro %}
 
 {% macro card_actions(card, card_type) -%}
@@ -84,7 +84,7 @@
                 <tr>
                     <td>{% set req_user = req.get_user() %}{{ req_user.username if req_user else "Unknown" }}</td>
                     <td><span class="badge {% if req.card_type == 'debit' %}bg-info text-dark{% elif req.card_type == 'prepaid' %}bg-primary{% else %}bg-danger{% endif %}">{{ req.card_type.title() }}</span></td>
-                    <td>{% if req.card_type == 'prepaid' %}Initial: {{ "%.2f"|format(req.initial_balance) }} BRAD{% elif req.card_type == 'credit' %}Limit: {{ "%.2f"|format(req.credit_limit) }} BRAD{% else %}Linked to bank account{% endif %}</td>
+                    <td>{% if req.card_type == 'prepaid' %}Initial: {{ "%.2f"|format(req.initial_balance) }} BRAD{% elif req.card_type == 'credit' %}Limit: {{ "%.2f"|format(req.credit_limit) }} BRAD{% else %}Daily {{ "%.2f"|format(req.daily_limit) }} / txn {{ "%.2f"|format(req.per_transaction_limit) }} BRAD{% endif %}</td>
                     <td>{{ req.get_creation_time_ist() }}</td>
                     <td><span class="badge {% if req.status == 'approved' %}bg-success{% elif req.status == 'rejected' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ req.status.title() }}</span></td>
                     <td>
@@ -108,7 +108,7 @@
         {% if debit_cards %}
         <div class="table-responsive">
             <table class="table table-dark table-hover align-middle">
-                <thead><tr><th>Card Number</th><th>Card Holder</th><th>User</th><th>Balance</th><th>Daily Limit</th><th>Status</th><th>Actions</th></tr></thead>
+                <thead><tr><th>Card Number</th><th>Card Holder</th><th>User</th><th>Balance</th><th>Daily / Per Txn</th><th>Status</th><th>Actions</th></tr></thead>
                 <tbody>
                 {% for card in debit_cards %}
                 <tr>
@@ -116,7 +116,7 @@
                     <td>{{ card.card_holder_name or "N/A" }}</td>
                     <td>{% set owner = card.get_user() if card.get_user is defined else none %}{{ owner.username if owner else card.user_id }}</td>
                     <td>{{ "%.2f"|format(card.balance) }} BRAD</td>
-                    <td>{{ "%.2f"|format(card.daily_limit) }} BRAD</td>
+                    <td>{{ "%.2f"|format(card.daily_limit) }} / {{ "%.2f"|format(card.per_transaction_limit) }} BRAD</td>
                     <td>{{ status_badge(card) }}</td>
                     <td>{{ card_actions(card, 'debit') }}</td>
                 </tr>

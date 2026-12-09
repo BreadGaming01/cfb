@@ -9,6 +9,7 @@
     {% if cards.debit %}<option value="debit_card">Debit card</option>{% endif %}
     {% if cards.prepaid %}<option value="prepaid_card">Prepaid card</option>{% endif %}
     {% if cards.credit %}<option value="credit_card">Credit card</option>{% endif %}
+    <option value="other_card">Use another card (enter number + PIN)</option>
     {% if allow_qr %}<option value="qr">QR scanner — pay a scanned recipient</option>{% endif %}
   </select>
 
@@ -47,6 +48,31 @@
     <input type="hidden" name="card_number" data-card-value>
     <label class="form-label small">Card PIN</label>
     <input type="password" inputmode="numeric" maxlength="4" class="form-control" name="card_pin" data-normal-pin autocomplete="off" placeholder="4-digit card PIN">
+  </div>
+
+  <div class="d-none mt-2" data-other-card-fields>
+    <div class="row g-2">
+      <div class="col-md-4">
+        <label class="form-label small">Card type</label>
+        <select class="form-select form-select-sm" name="other_card_type" data-other-card-type>
+          <option value="debit">Debit</option>
+          <option value="prepaid">Prepaid</option>
+          <option value="credit">Credit</option>
+        </select>
+      </div>
+      <div class="col-md-8">
+        <label class="form-label small">Card number</label>
+        <input class="form-control form-control-sm font-monospace" name="other_card_number"
+               data-other-card-number inputmode="numeric" pattern="[0-9]{16}"
+               minlength="16" maxlength="16" autocomplete="off"
+               placeholder="16-digit card number">
+      </div>
+    </div>
+    <label class="form-label small mt-2">Card PIN</label>
+    <input type="password" inputmode="numeric" maxlength="4" class="form-control"
+           name="other_card_pin" data-other-card-pin autocomplete="off"
+           placeholder="4-digit card PIN">
+    <div class="form-text">Any active CFB card can pay here. The card PIN authorises the charge.</div>
   </div>
 
   <div class="qr-recipient-box">

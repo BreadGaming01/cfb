@@ -454,7 +454,7 @@ def test_card_transfer_lookup_does_not_leak_balance(client, make_user):
 def test_card_load_and_transfer_are_atomic(client, make_user):
     sender = make_user("cardsender", balance=100)
     recipient = make_user("cardrecipient", balance=0)
-    sender_card = PrepaidCard.create(sender.id, 0, "Sender")
+    sender_card = PrepaidCard.create(sender.id, 0, "Sender", pin="1234")
     recipient_card = PrepaidCard.create(recipient.id, 0, "Recipient")
     login(client, "cardsender@example.com")
 
@@ -468,6 +468,7 @@ def test_card_load_and_transfer_are_atomic(client, make_user):
         "sender_card": sender_card.card_number,
         "receiver_card": recipient_card.card_number,
         "amount": "15",
+        "card_pin": "1234",
     })
     assert PrepaidCard.get_by_card_number(sender_card.card_number).balance == pytest.approx(25)
     assert PrepaidCard.get_by_card_number(recipient_card.card_number).balance == pytest.approx(15)
@@ -476,6 +477,7 @@ def test_card_load_and_transfer_are_atomic(client, make_user):
         "sender_card": sender_card.card_number,
         "receiver_card": recipient_card.card_number,
         "amount": "1000",
+        "card_pin": "1234",
     })
     assert PrepaidCard.get_by_card_number(sender_card.card_number).balance == pytest.approx(25)
 
@@ -1544,3 +1546,144 @@ def test_another_admin_can_replace_an_archived_card(admin_client, client, make_u
     assert len(cards) == 2
     new_card = next(c for c in cards if c.card_number != old_card.card_number)
     assert new_card.verify_pin("9753") is True
+
+
+def test_user_sees_pin_and_can_lock_and_unlock_own_card(client, make_user):
+    from models import PrepaidCard
+
+    user = make_user("pinvisible")
+    recipient = make_user("pinvisiblerecipient")
+    card = PrepaidCard.create(user.id, 25, "PIN Visible", pin="2468")
+    receiver = PrepaidCard.create(recipient.id, 0, "Receiver")
+    login(client, "pinvisible@example.com")
+
+    page = client.get("/cards")
+    assert page.status_code == 200
+    assert b"2468" in page.data
+    assert card.card_number.encode() in page.data
+
+    dashboard = client.get("/dashboard")
+    assert dashboard.status_code == 200
+    assert b"2468" in dashboard.data
+    assert card.card_number.encode() in dashboard.data
+
+    client.post(f"/cards/prepaid/{card.card_number}/lock", follow_redirects=True)
+    assert PrepaidCard.get_by_card_number(card.card_number).status == "locked"
+    page = client.get("/cards")
+    assert b"Unlock" in page.data
+
+    client.post("/cards/transfer", data={
+        "sender_card": card.card_number, "receiver_card": receiver.card_number,
+        "amount": "5", "card_pin": "2468",
+    }, follow_redirects=True)
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(25)
+    assert PrepaidCard.get_by_card_number(receiver.card_number).balance == pytest.approx(0)
+
+    client.post(f"/cards/prepaid/{card.card_number}/unlock", follow_redirects=True)
+    assert PrepaidCard.get_by_card_number(card.card_number).status == "active"
+
+
+def test_any_user_can_transfer_from_a_shared_card(client, make_user):
+    from models import PrepaidCard
+
+    owner = make_user("sharedsender")
+    payer = make_user("sharedpayer")
+    recipient = make_user("sharedreceiver")
+    sender_card = PrepaidCard.create(owner.id, 50, "Owner", pin="1111")
+    receiver_card = PrepaidCard.create(recipient.id, 0, "Receiver")
+    login(client, "sharedpayer@example.com")
+
+    response = client.post("/cards/transfer", data={
+        "sender_card": sender_card.card_number,
+        "receiver_card": receiver_card.card_number,
+        "amount": "15", "card_pin": "1111",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert PrepaidCard.get_by_card_number(sender_card.card_number).balance == pytest.approx(35)
+    assert PrepaidCard.get_by_card_number(receiver_card.card_number).balance == pytest.approx(15)
+
+
+@pytest.mark.parametrize("card_type", ["prepaid", "debit", "credit"])
+def test_any_card_type_can_pay_with_shared_details_and_pin(
+        client, make_user, card_type):
+    from models import CreditCard, DebitCard, PrepaidCard, Product
+
+    owner = make_user(f"shared{card_type}owner", balance=100)
+    payer = make_user(f"shared{card_type}payer")
+    seller = make_user(f"shared{card_type}seller")
+    if card_type == "prepaid":
+        card = PrepaidCard.create(owner.id, 100, "Owner", pin="4321")
+    elif card_type == "debit":
+        card = DebitCard.create(owner.id, "Owner", 5000, 1000, pin="4321")
+    else:
+        card = CreditCard.create(owner.id, 100, "Owner", pin="4321")
+    product = Product.create("Shared Card Product", "Widget", 10, seller.id, quantity=5)
+    login(client, f"shared{card_type}payer@example.com")
+
+    page = client.get(f"/products/buy/{product.id}/confirm?quantity=1")
+    nonce = page.data.decode().split('name="payment_nonce" value="', 1)[1].split('"', 1)[0]
+    response = client.post(f"/products/buy/{product.id}/confirm?quantity=1", data={
+        "payment_method": "other_card",
+        "other_card_type": card_type,
+        "other_card_number": card.card_number,
+        "other_card_pin": "4321",
+        "payment_nonce": nonce,
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    assert User.get_by_id(seller.id).balance == pytest.approx(10)
+
+    if card_type == "prepaid":
+        assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(90)
+    elif card_type == "debit":
+        assert User.get_by_id(owner.id).balance == pytest.approx(90)
+    else:
+        refreshed = CreditCard.get_by_card_number(card.card_number)
+        assert refreshed.available_credit == pytest.approx(90)
+        assert refreshed.outstanding_balance == pytest.approx(10)
+
+
+def test_user_can_request_multiple_debit_cards_with_different_limits(client, make_user):
+    from models import CardRequest, DebitCard
+
+    user = make_user("multidebit")
+    login(client, "multidebit@example.com")
+    for daily, per_txn in (("1000", "500"), ("3000", "750")):
+        response = client.post("/cards/request", data={
+            "card_type": "debit", "card_pin": "2468", "card_pin_confirm": "2468",
+            "daily_limit": daily, "per_transaction_limit": per_txn,
+        }, follow_redirects=True)
+        assert response.status_code == 200
+
+    pending = CardRequest.get_pending()
+    assert len(pending) == 2
+    client.post("/auth/logout")
+    login(client, "admin@bank.com", "TestAdminPass123")
+    for request in pending:
+        client.post(f"/admin/cards/requests/{request.id}/approve", follow_redirects=True)
+
+    cards = DebitCard.get_user_cards(user.id)
+    assert len(cards) == 2
+    assert {(card.daily_limit, card.per_transaction_limit) for card in cards} == {
+        (1000.0, 500.0), (3000.0, 750.0)}
+
+
+def test_universal_pay_accepts_any_card_details_and_pin(client, make_user):
+    from models import PrepaidCard
+
+    owner = make_user("payanyowner")
+    payer = make_user("payanypayer")
+    recipient = make_user("payanyrecipient", balance=0)
+    card = PrepaidCard.create(owner.id, 50, "Owner", pin="9876")
+    login(client, "payanypayer@example.com")
+
+    page = client.get("/pay")
+    nonce = page.data.decode().split('name="payment_nonce" value="', 1)[1].split('"', 1)[0]
+    response = client.post("/pay", data={
+        "amount": "20", "recipient": "payanyrecipient",
+        "source_type": "other", "other_card_type": "prepaid",
+        "other_card_number": card.card_number, "other_card_pin": "9876",
+        "payment_nonce": nonce,
+    }, follow_redirects=False)
+    assert response.status_code == 200
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(30)
+    assert User.get_by_id(recipient.id).balance == pytest.approx(20)

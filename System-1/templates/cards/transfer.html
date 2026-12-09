@@ -2,80 +2,92 @@
 
 {% block content %}
 <div class="space-card p-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2 style="color: var(--space-accent);"><i class="bi bi-send"></i> Transfer Money</h2>
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div>
+            <h2 class="mb-1" style="color: var(--space-accent);">
+                <i class="bi bi-send"></i> Transfer Money
+            </h2>
+            <p class="text-muted mb-0">Move money between any CFB cards with the card number and PIN.</p>
+        </div>
         <a href="{{ url_for('cards.my_cards') }}" class="btn btn-secondary">
             <i class="bi bi-arrow-left"></i> Back to Cards
         </a>
     </div>
 
     <div class="row justify-content-center">
-        <div class="col-md-8">
-            <form method="POST" class="space-form">
-                <div class="row">
+        <div class="col-lg-8">
+            <div class="alert alert-info">
+                <i class="bi bi-share"></i>
+                Any active debit, prepaid, or credit card can send money. The sender card's
+                PIN authorises the transfer, so a shared card can be used by someone else.
+            </div>
+
+            <form method="POST" class="space-form" id="transferForm">
+                <input type="hidden" name="card_transfer_nonce" value="{{ card_transfer_nonce }}">
+
+                <div class="row g-3">
                     <div class="col-md-6">
-                        <div class="mb-3">
-                            <label for="sender_card" class="form-label">From Card</label>
-                            <select class="form-control bg-dark text-light border-0" id="sender_card" name="sender_card" required>
-                                <option value="">Select your prepaid card</option>
-                                {% for card in prepaid_cards %}
-                                    {% if card.is_active %}
-                                    <option value="{{ card.card_number }}" data-balance="{{ card.balance }}">
-                                        {{ card.card_number }} - Balance: {{ "%.2f"|format(card.balance) }} BRAD
-                                    </option>
-                                    {% endif %}
-                                {% endfor %}
-                            </select>
-                            <div id="sender_balance" class="mt-2 text-info"></div>
-                        </div>
+                        <label for="sender_card" class="form-label">From card number</label>
+                        <input type="text" class="form-control bg-dark text-light border-0 font-monospace"
+                               id="sender_card" name="sender_card" list="ownedCardNumbers"
+                               inputmode="numeric" pattern="[0-9]{16}" minlength="16" maxlength="16"
+                               placeholder="16-digit card number" autocomplete="off" required>
+                        <datalist id="ownedCardNumbers">
+                            {% for item in owned_cards %}
+                            <option value="{{ item.card.card_number }}">
+                                {{ item.type|title }} card — ends {{ item.card.card_number[-4:] }}
+                            </option>
+                            {% endfor %}
+                        </datalist>
+                        <div class="form-text">Pick one of your cards or type any card number.</div>
                     </div>
                     <div class="col-md-6">
-                        <div class="mb-3">
-                            <label for="receiver_card" class="form-label">To Card</label>
-                            <input type="text"
-                                   class="form-control bg-dark text-light border-0"
-                                   id="receiver_card"
-                                   name="receiver_card"
-                                   placeholder="Enter 16-digit card number"
-                                   pattern="[0-9]{16}"
-                                   maxlength="16"
-                                   required>
-                            <div id="receiver_info" class="mt-2"></div>
-                        </div>
+                        <label for="card_pin" class="form-label">Sender card PIN</label>
+                        <input type="password" inputmode="numeric" maxlength="4"
+                               class="form-control bg-dark text-light border-0" id="card_pin"
+                               name="card_pin" autocomplete="off" placeholder="4-digit card PIN" required>
+                        <div class="form-text">The PIN of the card you are sending from.</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="receiver_card" class="form-label">To card number</label>
+                        <input type="text" class="form-control bg-dark text-light border-0 font-monospace"
+                               id="receiver_card" name="receiver_card"
+                               inputmode="numeric" pattern="[0-9]{16}" minlength="16" maxlength="16"
+                               placeholder="16-digit card number" autocomplete="off" required>
+                        <div id="receiver_info" class="form-text"></div>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="amount" class="form-label">Amount (BRAD)</label>
+                        <input type="number" step="0.01" min="0.01"
+                               class="form-control bg-dark text-light border-0"
+                               id="amount" name="amount" placeholder="0.00" required>
                     </div>
                 </div>
 
-                <div class="mb-3">
-                    <label for="amount" class="form-label">Amount (BRAD)</label>
-                    <input type="number"
-                           step="0.01"
-                           min="0.01"
-                           class="form-control bg-dark text-light border-0"
-                           id="amount"
-                           name="amount"
-                           placeholder="Enter amount to transfer"
-                           required>
-                </div>
-
-                <div class="mb-4">
-                    <label for="description" class="form-label">Description (Optional)</label>
-                    <input type="text"
-                           class="form-control bg-dark text-light border-0"
-                           id="description"
-                           name="description"
-                           placeholder="Payment description">
+                <div class="mb-4 mt-3">
+                    <label for="description" class="form-label">Description (optional)</label>
+                    <input type="text" class="form-control bg-dark text-light border-0"
+                           id="description" name="description" maxlength="200"
+                           placeholder="What is this transfer for?">
                 </div>
 
                 <div class="d-grid gap-2">
-                    <button type="submit" class="space-button" id="transfer_btn" disabled>
+                    <button type="submit" class="space-button" id="transfer_btn">
                         <i class="bi bi-send"></i> Transfer Money
                     </button>
                 </div>
             </form>
 
-            {% if not prepaid_cards %}
-            <div class="alert alert-warning mt-4">
-                <i class="bi bi-exclamation-triangle"></i> You need at least one active prepaid card to make transfers. Contact admin to get a prepaid card.
+            {% if owned_cards %}
+            <div class="mt-4">
+                <h6 class="text-muted">Your active cards</h6>
+                <div class="d-flex flex-wrap gap-2">
+                    {% for item in owned_cards %}
+                    <span class="badge bg-secondary">
+                        {{ item.type|title }} ••••{{ item.card.card_number[-4:] }}
+                    </span>
+                    {% endfor %}
+                </div>
             </div>
             {% endif %}
         </div>
@@ -83,100 +95,40 @@
 </div>
 
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-    const senderCard = document.getElementById('sender_card');
-    const receiverCard = document.getElementById('receiver_card');
-    const amountInput = document.getElementById('amount');
-    const transferBtn = document.getElementById('transfer_btn');
-    const senderBalance = document.getElementById('sender_balance');
-    const receiverInfo = document.getElementById('receiver_info');
+document.addEventListener('DOMContentLoaded', function () {
+    const receiver = document.getElementById('receiver_card');
+    const info = document.getElementById('receiver_info');
+    const form = document.getElementById('transferForm');
+    const button = document.getElementById('transfer_btn');
 
-    // Update sender balance display
-    senderCard.addEventListener('change', function() {
-        if (this.value) {
-            const balance = this.options[this.selectedIndex].dataset.balance;
-            senderBalance.innerHTML = `<i class="bi bi-wallet2"></i> Available Balance: ${parseFloat(balance).toFixed(2)} BRAD`;
-            senderBalance.className = 'mt-2 text-success';
-        } else {
-            senderBalance.innerHTML = '';
+    receiver.addEventListener('input', function () {
+        const value = this.value.trim();
+        info.textContent = '';
+        if (value.length !== 16 || !/^\d{16}$/.test(value)) {
+            info.className = 'form-text';
+            return;
         }
-        validateForm();
-    });
-
-    // Validate receiver card
-    receiverCard.addEventListener('input', function() {
-        const cardNumber = this.value;
-        if (cardNumber.length === 16) {
-            validateReceiverCard(cardNumber);
-        } else {
-            receiverInfo.innerHTML = '';
-            validateForm();
-        }
-    });
-
-    // Validate amount
-    amountInput.addEventListener('input', validateForm);
-
-    function validateReceiverCard(cardNumber) {
-        fetch(`/api/cards/lookup/${cardNumber}`)
-            .then(response => response.json())
-            .then(data => {
-                if (data.valid) {
-                    if (data.is_active) {
-                        receiverInfo.innerHTML = `
-                            <i class="bi bi-check-circle text-success"></i>
-                            Valid ${data.type} card - ${data.holder_name || 'Unknown holder'}
-                        `;
-                        receiverInfo.className = 'mt-2 text-success';
-                    } else {
-                        receiverInfo.innerHTML = `
-                            <i class="bi bi-x-circle text-danger"></i>
-                            Card is inactive
-                        `;
-                        receiverInfo.className = 'mt-2 text-danger';
-                    }
+        fetch(`/api/cards/lookup/${value}`)
+            .then((response) => response.json())
+            .then((data) => {
+                if (data.valid && data.is_active) {
+                    info.textContent = `Valid ${data.type} card`;
+                    info.className = 'form-text text-success';
                 } else {
-                    receiverInfo.innerHTML = `
-                        <i class="bi bi-x-circle text-danger"></i>
-                        Invalid card number
-                    `;
-                    receiverInfo.className = 'mt-2 text-danger';
+                    info.textContent = data.error || 'Card is not active';
+                    info.className = 'form-text text-danger';
                 }
-                validateForm();
             })
-            .catch(error => {
-                receiverInfo.innerHTML = `
-                    <i class="bi bi-exclamation-triangle text-warning"></i>
-                    Could not validate card
-                `;
-                receiverInfo.className = 'mt-2 text-warning';
-                validateForm();
+            .catch(() => {
+                info.textContent = 'Could not check this card';
+                info.className = 'form-text text-warning';
             });
-    }
+    });
 
-    function validateForm() {
-        const senderValid = senderCard.value !== '';
-        const receiverValid = receiverCard.value.length === 16 &&
-                             receiverInfo.innerHTML.includes('Valid') &&
-                             receiverInfo.innerHTML.includes('text-success');
-        const amountValid = amountInput.value && parseFloat(amountInput.value) > 0;
-
-        // Check if sender has enough balance
-        let balanceValid = false;
-        if (senderValid && amountValid) {
-            const senderBalance = parseFloat(senderCard.options[senderCard.selectedIndex].dataset.balance);
-            const transferAmount = parseFloat(amountInput.value);
-            balanceValid = senderBalance >= transferAmount;
-
-            if (!balanceValid && transferAmount > 0) {
-                amountInput.classList.add('border-danger');
-            } else {
-                amountInput.classList.remove('border-danger');
-            }
-        }
-
-        transferBtn.disabled = !(senderValid && receiverValid && amountValid && balanceValid);
-    }
+    form.addEventListener('submit', function () {
+        button.disabled = true;
+        button.innerHTML = '<i class="bi bi-hourglass-split"></i> Sending...';
+    });
 });
 </script>
 {% endblock %}

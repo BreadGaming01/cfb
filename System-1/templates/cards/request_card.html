@@ -56,7 +56,7 @@
                                class="form-control" id="card_pin_confirm" name="card_pin_confirm" required>
                     </div>
                 </div>
-                <p class="text-muted small">You will use this PIN for card payments and QR funding. It is stored securely.</p>
+                <p class="text-muted small">You will use this PIN for card payments and QR funding. It is stored securely and shown only to you on My Cards.</p>
 
                 <div id="prepaidFields">
                     <div class="mb-3">
@@ -65,6 +65,22 @@
                                id="initial_balance" name="initial_balance" value="0">
                         <small class="text-muted">Optional. Your bank balance is {{ "%.2f"|format(current_user.balance) }} BRAD.</small>
                     </div>
+                </div>
+
+                <div id="debitFields" class="d-none">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label for="daily_limit" class="form-label">Daily spending limit (BRAD)</label>
+                            <input type="number" step="0.01" min="1" class="form-control"
+                                   id="daily_limit" name="daily_limit" value="50000">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="per_transaction_limit" class="form-label">Per-transaction limit (BRAD)</label>
+                            <input type="number" step="0.01" min="1" class="form-control"
+                                   id="per_transaction_limit" name="per_transaction_limit" value="25000">
+                        </div>
+                    </div>
+                    <p class="text-muted small">You can request more than one debit card, each with its own limits.</p>
                 </div>
 
                 <div id="creditFields" class="d-none">
@@ -99,9 +115,11 @@ document.addEventListener('DOMContentLoaded', function () {
     const prepaid = document.getElementById('typePrepaid');
     const credit = document.getElementById('typeCredit');
     const prepaidFields = document.getElementById('prepaidFields');
+    const debitFields = document.getElementById('debitFields');
     const creditFields = document.getElementById('creditFields');
     function sync() {
         prepaidFields.classList.toggle('d-none', !prepaid.checked);
+        debitFields.classList.toggle('d-none', !debit.checked);
         creditFields.classList.toggle('d-none', !credit.checked);
     }
     debit.addEventListener('change', sync);

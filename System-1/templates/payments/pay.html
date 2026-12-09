@@ -49,6 +49,7 @@
               {% for card in cards.credit %}{% if card.is_active %}
               <option value="credit" data-card="{{ card.card_number }}">Credit card ••••{{ card.card_number[-4:] }} ({{ "%.2f"|format(card.available_credit) }} available)</option>
               {% endif %}{% endfor %}
+              <option value="other">Other card — enter number and PIN</option>
             </select>
             <input type="hidden" name="source_id" id="sourceId" value="">
             <input type="hidden" name="source_qr" id="sourceQr" value="">
@@ -58,11 +59,31 @@
               </button>
               <span class="small text-muted" id="sourceInfo">Using the selected source</span>
             </div>
-            <div class="form-text">Scan any active CFB card QR to pay from that card. The card PIN is required.</div>
+            <div class="form-text">Use any active CFB card. The card number and PIN authorise the payment.</div>
+          </div>
+          <div class="mb-3 d-none" id="otherCardWrap">
+            <div class="row g-2">
+              <div class="col-md-4">
+                <label class="form-label">Card type</label>
+                <select class="form-select" name="other_card_type" id="otherCardType">
+                  <option value="debit">Debit</option>
+                  <option value="prepaid">Prepaid</option>
+                  <option value="credit">Credit</option>
+                </select>
+              </div>
+              <div class="col-md-8">
+                <label class="form-label">Card number</label>
+                <input class="form-control font-monospace" name="other_card_number"
+                       id="otherCardNumber" inputmode="numeric" pattern="[0-9]{16}"
+                       minlength="16" maxlength="16" autocomplete="off"
+                       placeholder="16-digit card number">
+              </div>
+            </div>
           </div>
           <div class="mb-3" id="pinWrap" style="display:none">
             <label class="form-label">Card PIN</label>
             <input type="password" inputmode="numeric" maxlength="4" class="form-control" name="pin" id="pin" autocomplete="off">
+            <input type="password" inputmode="numeric" maxlength="4" class="form-control mt-2 d-none" name="other_card_pin" id="otherCardPin" autocomplete="off" placeholder="PIN for the entered card">
           </div>
           <button class="btn btn-success w-100" type="submit"><i class="bi bi-shield-check"></i> Review &amp; Pay</button>
         </form>
@@ -88,10 +109,21 @@
   const sourceQr = document.getElementById('sourceQr');
   const sourceInfo = document.getElementById('sourceInfo');
   const pinWrap = document.getElementById('pinWrap');
+  const pin = document.getElementById('pin');
+  const otherCardWrap = document.getElementById('otherCardWrap');
+  const otherCardNumber = document.getElementById('otherCardNumber');
+  const otherCardPin = document.getElementById('otherCardPin');
   function syncSource() {
     const option = source.options[source.selectedIndex];
-    sourceId.value = option.dataset.card || '';
-    pinWrap.style.display = source.value === 'balance' && !sourceQr.value ? 'none' : 'block';
+    const other = source.value === 'other';
+    sourceId.value = other ? otherCardNumber.value : (option.dataset.card || '');
+    otherCardWrap.classList.toggle('d-none', !other);
+    otherCardNumber.required = other;
+    pinWrap.style.display = (source.value === 'balance' && !sourceQr.value) ? 'none' : 'block';
+    pin.classList.toggle('d-none', other);
+    otherCardPin.classList.toggle('d-none', !other);
+    otherCardPin.required = other;
+    pin.required = !other && source.value !== 'balance';
   }
   source.addEventListener('change', function () {
     if (sourceQr.value) {
@@ -99,7 +131,9 @@
       sourceInfo.textContent = 'Using the selected source';
     }
     syncSource();
-  }); syncSource();
+  });
+  otherCardNumber.addEventListener('input', syncSource);
+  syncSource();
 
   const recipientQr = document.getElementById('recipient_qr');
   const manual = document.getElementById('recipient_manual');

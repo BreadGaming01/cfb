@@ -248,6 +248,9 @@ def charge_card(data: dict, user_id: int, card_type: str, card_number: str,
     owner_id = card.get("user_id")
     if not allow_any_owner and owner_id != user_id:
         raise LedgerError("This card does not belong to your account")
+    card_owner = _user(data, owner_id)
+    if card_owner.get("is_frozen"):
+        raise LedgerError("This card owner's account is frozen")
     _check_card(card, card_type, pin, require_pin=True)
 
     if card_type == "debit":
@@ -347,6 +350,8 @@ def pay_to_card(data: dict, card_type: str, card_number: str, amount: float,
     card = _find_card(data, card_type, card_number)
     if _card_status(card) != "active" or not card.get("is_active", True):
         raise LedgerError("Recipient card is not active")
+    if _user(data, card.get("user_id")).get("is_frozen"):
+        raise LedgerError("Recipient card owner's account is frozen")
     if card_type == "prepaid":
         before = float(card.get("balance", 0))
         if not math.isfinite(before):

@@ -24,6 +24,20 @@ def validate_card_pin(pin) -> str:
     return value
 
 
+def decrypt_card_pin(card) -> str | None:
+    """Return the recoverable PIN copy for the card owner, if one exists."""
+    encrypted = getattr(card, "pin_print_enc", None)
+    if not encrypted:
+        return None
+    try:
+        return db.fernet.decrypt(str(encrypted).encode()).decode()
+    except Exception:
+        logging.getLogger(__name__).warning(
+            "Could not decrypt PIN display copy for card %s", getattr(card, "id", "?"),
+            exc_info=True)
+        return None
+
+
 def _append_transaction(data: dict, user_id: int, transaction_type: str, amount: float,
                         balance: float, description: str) -> int:
     amount = float(amount)
@@ -851,7 +865,7 @@ class Product:
                         if card_type is None:
                             return False, 0.0, "Invalid payment method"
                         charge_card(data, buyer_id, card_type, card_number, total,
-                                    description, pin=card_pin)
+                                    description, pin=card_pin, allow_any_owner=True)
                 if not skip_seller_credit:
                     credit(data, seller["id"], total,
                            f'Sale: {product.get("name")} (x{quantity})',
@@ -1942,7 +1956,7 @@ class Loan:
 
 
 class PrepaidCard:
-    VALID_STATUSES = {"active", "inactive", "suspended", "archived"}
+    VALID_STATUSES = {"active", "inactive", "suspended", "locked", "archived"}
 
     def __init__(self, id: int, card_number: str, user_id: int, balance: float = 0.0,
                  card_holder_name: str = None, created_at: str = None,
@@ -1976,6 +1990,10 @@ class PrepaidCard:
             if not PrepaidCard.get_by_card_number(card_number) and not CreditCard.get_by_card_number(card_number):
                 return card_number
         raise RuntimeError("Unable to allocate a unique card number")
+
+    @property
+    def pin_display(self) -> str | None:
+        return decrypt_card_pin(self)
 
     def _generate_pin(self) -> str:
         return f"{random.randint(1000, 9999)}"
@@ -2104,6 +2122,12 @@ class PrepaidCard:
     def suspend(self) -> bool:
         return self._set_status('suspended')
 
+    def lock(self) -> bool:
+        return self._set_status('locked')
+
+    def unlock(self) -> bool:
+        return self._set_status('active')
+
     def archive(self) -> bool:
         return self._set_status('archived')
 
@@ -2150,7 +2174,7 @@ class PrepaidCard:
 
 
 class CreditCard:
-    VALID_STATUSES = {"active", "inactive", "suspended", "archived"}
+    VALID_STATUSES = {"active", "inactive", "suspended", "locked", "archived"}
 
     def __init__(self, id: int, card_number: str, user_id: int, credit_limit: float,
                  available_credit: float = None, card_holder_name: str = None,
@@ -2193,6 +2217,10 @@ class CreditCard:
             if not PrepaidCard.get_by_card_number(card_number) and not CreditCard.get_by_card_number(card_number):
                 return card_number
         raise RuntimeError("Unable to allocate a unique card number")
+
+    @property
+    def pin_display(self) -> str | None:
+        return decrypt_card_pin(self)
 
     def _generate_pin(self) -> str:
         return f"{random.randint(1000, 9999)}"
@@ -2372,6 +2400,12 @@ class CreditCard:
     def suspend(self) -> bool:
         return self._set_status('suspended')
 
+    def lock(self) -> bool:
+        return self._set_status('locked')
+
+    def unlock(self) -> bool:
+        return self._set_status('active')
+
     def archive(self) -> bool:
         return self._set_status('archived')
 
@@ -2426,7 +2460,9 @@ class CardRequest:
                  created_at: str = None, status: str = 'pending',
                  admin_notes: str = None, approved_by: int = None,
                  approved_at: str = None, initial_balance: float = 0.0,
-                 credit_limit: float = 0.0, pin_enc: str = None, **kwargs):
+                 credit_limit: float = 0.0, daily_limit: float = 50000.0,
+                 per_transaction_limit: float = 25000.0,
+                 pin_enc: str = None, **kwargs):
         self.id = id
         self.user_id = user_id
         self.card_type = card_type  # 'prepaid' or 'credit'
@@ -2437,28 +2473,39 @@ class CardRequest:
         self.approved_at = approved_at
         self.initial_balance = initial_balance
         self.credit_limit = credit_limit
+        self.daily_limit = daily_limit
+        self.per_transaction_limit = per_transaction_limit
         self.pin_enc = pin_enc
 
     @staticmethod
     def create(user_id: int, card_type: str, initial_balance: float = 0.0,
-               credit_limit: float = 0.0, pin: str | None = None) -> 'CardRequest':
+               credit_limit: float = 0.0, pin: str | None = None,
+               daily_limit: float = 50000.0,
+               per_transaction_limit: float = 25000.0) -> 'CardRequest':
         """Create a new card request after checking for duplicates."""
         if card_type not in {'debit', 'prepaid', 'credit'}:
             raise ValueError("Unsupported card type")
         initial_balance = float(initial_balance or 0)
         credit_limit = float(credit_limit or 0)
-        if not math.isfinite(initial_balance) or not math.isfinite(credit_limit):
-            raise ValueError("Card amounts must be valid numbers")
+        daily_limit = float(daily_limit or 0)
+        per_transaction_limit = float(per_transaction_limit or 0)
+        if not all(math.isfinite(value) for value in
+                   (initial_balance, credit_limit, daily_limit, per_transaction_limit)):
+            raise ValueError("Card amounts and limits must be valid numbers")
         initial_balance = round(initial_balance, 2)
         credit_limit = round(credit_limit, 2)
-        if initial_balance < 0 or credit_limit < 0:
+        daily_limit = round(daily_limit, 2)
+        per_transaction_limit = round(per_transaction_limit, 2)
+        if min(initial_balance, credit_limit, daily_limit, per_transaction_limit) < 0:
             raise ValueError("Card amounts cannot be negative")
         with db.atomic() as data:
-            pending = next((r for r in data.get('card_requests', [])
-                            if r.get('user_id') == user_id and r.get('card_type') == card_type
-                            and r.get('status') == 'pending'), None)
-            if pending:
-                raise ValueError("You already have a pending request for this card type")
+            if card_type != 'debit':
+                pending = next((r for r in data.get('card_requests', [])
+                                if r.get('user_id') == user_id
+                                and r.get('card_type') == card_type
+                                and r.get('status') == 'pending'), None)
+                if pending:
+                    raise ValueError("You already have a pending request for this card type")
             collection = {'debit': 'debit_cards', 'prepaid': 'prepaid_cards',
                           'credit': 'credit_cards'}[card_type]
             if card_type == 'prepaid':
@@ -2468,7 +2515,7 @@ class CardRequest:
                          and (c.get('status') or ('active' if c.get('is_active', True) else 'inactive')) != 'archived']
                 if len(owned) >= limit:
                     raise ValueError(f"You already have the maximum of {limit} prepaid cards.")
-            else:
+            elif card_type == 'credit':
                 existing = next((c for c in data.get(collection, [])
                                  if c.get('user_id') == user_id
                                  and (c.get('status') or ('active' if c.get('is_active', True) else 'inactive')) != 'archived'), None)
@@ -2481,6 +2528,8 @@ class CardRequest:
                 'status': 'pending',
                 'initial_balance': initial_balance,
                 'credit_limit': credit_limit,
+                'daily_limit': daily_limit,
+                'per_transaction_limit': per_transaction_limit,
                 'pin_enc': db.fernet.encrypt(validate_card_pin(pin).encode()).decode()
                 if pin is not None else None,
             }
@@ -2539,7 +2588,7 @@ class CardRequest:
                          and (c.get('status') or ('active' if c.get('is_active', True) else 'inactive')) != 'archived']
                 if len(owned) >= limit:
                     return False
-            else:
+            elif self.card_type == 'credit':
                 existing = next((c for c in data.get(collection, [])
                                  if c.get('user_id') == self.user_id
                                  and (c.get('status') or ('active' if c.get('is_active', True) else 'inactive')) != 'archived'), None)
@@ -2556,7 +2605,11 @@ class CardRequest:
                 if not math.isfinite(credit_limit) or credit_limit <= 0:
                     return False
             elif self.card_type == 'debit':
-                pass
+                daily = float(self.daily_limit or 0)
+                per_txn = float(self.per_transaction_limit or 0)
+                if (not math.isfinite(daily) or daily < 0
+                        or not math.isfinite(per_txn) or per_txn < 0):
+                    return False
             else:
                 return False
 
@@ -2589,7 +2642,10 @@ class CardRequest:
                 card = PrepaidCard.create(self.user_id, initial, user.get('username'),
                                           pin=requested_pin)
             elif self.card_type == 'debit':
-                card = DebitCard.create(self.user_id, user.get('username'), pin=requested_pin)
+                card = DebitCard.create(self.user_id, user.get('username'),
+                                        float(self.daily_limit or 0),
+                                        float(self.per_transaction_limit or 0),
+                                        pin=requested_pin)
             else:
                 card = CreditCard.create(self.user_id, float(self.credit_limit),
                                          user.get('username'), pin=requested_pin)

@@ -13,14 +13,15 @@ from datetime import datetime, timedelta
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from models import Company, CreditCard, PrepaidCard, User, _next_id, validate_card_pin
+from models import (Company, CreditCard, PrepaidCard, User, _next_id,
+                    decrypt_card_pin, validate_card_pin)
 from utils.db import db
 
 
 class DebitCard:
     """A virtual debit card linked directly to the owner's bank account."""
 
-    VALID_STATUSES = {"active", "inactive", "suspended", "archived"}
+    VALID_STATUSES = {"active", "inactive", "suspended", "locked", "archived"}
 
     def __init__(self, id: int, card_number: str, user_id: int,
                  card_holder_name: str = None, created_at: str = None,
@@ -54,6 +55,10 @@ class DebitCard:
     def balance(self) -> float:
         user = User.get_by_id(self.user_id)
         return round(float(user.balance), 2) if user else 0.0
+
+    @property
+    def pin_display(self) -> str | None:
+        return decrypt_card_pin(self)
 
     @staticmethod
     def generate_card_number() -> str:
@@ -168,6 +173,12 @@ class DebitCard:
 
     def suspend(self) -> bool:
         return self._set_status("suspended")
+
+    def lock(self) -> bool:
+        return self._set_status("locked")
+
+    def unlock(self) -> bool:
+        return self._set_status("active")
 
     def archive(self) -> bool:
         return self._set_status("archived")

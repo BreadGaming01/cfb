@@ -78,12 +78,24 @@
                             <div class="d-flex justify-content-between align-items-start mb-2">
                                 <h5 class="card-title mb-0"><i class="bi bi-bank"></i> Debit Card</h5>
                                 {% set state = card.status or ('active' if card.is_active else 'inactive') %}
-                                <span class="badge {% if state == 'active' %}bg-success{% elif state == 'suspended' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ state.title() }}</span>
+                                <span class="badge {% if state == 'active' %}bg-success{% elif state == 'suspended' %}bg-warning text-dark{% elif state == 'locked' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ state.title() }}</span>
                             </div>
-                            <div class="font-monospace fs-5 my-2">**** **** **** {{ card.card_number[-4:] }}</div>
+                            <div class="font-monospace fs-5 my-2">{{ card.card_number }}</div>
                             <div class="d-flex justify-content-between">
                                 <div><small>Available</small><h5>{{ "%.2f"|format(card.balance) }} BRAD</h5></div>
                                 <div class="text-end"><small>Expires</small><div>{{ card.expiry_date }}</div></div>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-end mt-2">
+                                <div>
+                                    <small class="text-light">Card PIN</small>
+                                    <div class="fs-4 fw-bold font-monospace">
+                                        {% if card.pin_display %}{{ card.pin_display }}{% else %}<a class="link-light" href="{{ url_for('cards.change_card_pin', card_type='debit', card_number=card.card_number) }}">Set PIN</a>{% endif %}
+                                    </div>
+                                </div>
+                                <div class="text-end small">
+                                    <div>Daily {{ "%.2f"|format(card.daily_limit) }}</div>
+                                    <div>Per txn {{ "%.2f"|format(card.per_transaction_limit) }}</div>
+                                </div>
                             </div>
                             <div class="small mt-2">{{ card.card_holder_name }}</div>
                             <div class="d-flex flex-wrap gap-2 mt-3">
@@ -91,6 +103,16 @@
                                 <button class="btn btn-sm btn-outline-warning" type="button" onclick="printCardWithPin('debit','{{ card.card_number }}')"><i class="bi bi-shield-lock"></i> Print with PIN</button>
                                 <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.change_card_pin', card_type='debit', card_number=card.card_number) }}"><i class="bi bi-shield-lock"></i> PIN</a>
                                 {% if card.card_token %}<a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.card_qr_image', card_type='debit', card_number=card.card_number) }}" target="_blank"><i class="bi bi-qr-code"></i> QR</a>{% endif %}
+                                <button class="btn btn-sm btn-outline-info" type="button" onclick="copyCardDetails('{{ card.card_number }}','{{ card.pin_display or '' }}','{{ card.expiry_date }}')"><i class="bi bi-clipboard"></i> Copy</button>
+                                {% if state == 'active' %}
+                                <form method="POST" action="{{ url_for('cards.lock_card', card_type='debit', card_number=card.card_number) }}" class="d-inline">
+                                    <button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-lock"></i> Lock</button>
+                                </form>
+                                {% elif state == 'locked' %}
+                                <form method="POST" action="{{ url_for('cards.unlock_card', card_type='debit', card_number=card.card_number) }}" class="d-inline">
+                                    <button class="btn btn-sm btn-outline-success" type="submit"><i class="bi bi-unlock"></i> Unlock</button>
+                                </form>
+                                {% endif %}
                             </div>
                             {% if card.card_token %}
                             <div class="text-center mt-2"><img src="{{ card_qr.get(card.card_number, '') }}" alt="Card QR" style="max-width:90px;background:#fff;padding:3px;"></div>
@@ -123,7 +145,7 @@
                                         <i class="bi bi-credit-card-2-front"></i> Prepaid Card
                                     </h5>
                                     {% set card_state = card.status or ('active' if card.is_active else 'inactive') %}
-                                    <span class="badge {% if card_state == 'active' %}bg-success{% elif card_state == 'suspended' %}bg-warning text-dark{% elif card_state == 'archived' %}bg-secondary{% else %}bg-danger{% endif %}">
+                                    <span class="badge {% if card_state == 'active' %}bg-success{% elif card_state in ['suspended', 'locked'] %}bg-warning text-dark{% elif card_state == 'archived' %}bg-secondary{% else %}bg-danger{% endif %}">
                                         {{ card_state.title() }}
                                     </span>
                                 </div>
@@ -153,11 +175,28 @@
                                 </div>
                                 {% endif %}
                                 
+                                <div class="mb-2">
+                                    <small class="text-light">Card PIN</small>
+                                    <div class="fs-4 fw-bold font-monospace">
+                                        {% if card.pin_display %}{{ card.pin_display }}{% else %}<a class="link-light" href="{{ url_for('cards.change_card_pin', card_type='prepaid', card_number=card.card_number) }}">Set PIN</a>{% endif %}
+                                    </div>
+                                </div>
+
                                 <div class="d-flex flex-wrap gap-2 mt-3">
                                     <button class="btn btn-sm btn-outline-light" onclick="showCardDetails('{{ card.card_number }}')"><i class="bi bi-eye"></i> Details</button>
                                     <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.card_pdf', card_type='prepaid', card_number=card.card_number) }}"><i class="bi bi-printer"></i> Print</a>
                                     <button class="btn btn-sm btn-outline-warning" type="button" onclick="printCardWithPin('prepaid','{{ card.card_number }}')"><i class="bi bi-shield-lock"></i> Print with PIN</button>
                                     <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.change_card_pin', card_type='prepaid', card_number=card.card_number) }}"><i class="bi bi-shield-lock"></i> PIN</a>
+                                    <button class="btn btn-sm btn-outline-info" type="button" onclick="copyCardDetails('{{ card.card_number }}','{{ card.pin_display or '' }}','{{ card.expiry_date }}')"><i class="bi bi-clipboard"></i> Copy</button>
+                                    {% if card_state == 'active' %}
+                                    <form method="POST" action="{{ url_for('cards.lock_card', card_type='prepaid', card_number=card.card_number) }}" class="d-inline">
+                                        <button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-lock"></i> Lock</button>
+                                    </form>
+                                    {% elif card_state == 'locked' %}
+                                    <form method="POST" action="{{ url_for('cards.unlock_card', card_type='prepaid', card_number=card.card_number) }}" class="d-inline">
+                                        <button class="btn btn-sm btn-outline-success" type="submit"><i class="bi bi-unlock"></i> Unlock</button>
+                                    </form>
+                                    {% endif %}
                                 </div>
                                 {% if card.card_token %}<div class="text-center mt-2"><img src="{{ card_qr.get(card.card_number, '') }}" alt="Card QR" style="max-width:90px;background:#fff;padding:3px;"></div>{% endif %}
                             </div>
@@ -192,7 +231,7 @@
                                         <i class="bi bi-credit-card-2-back"></i> Credit Card
                                     </h5>
                                     {% set card_state = card.status or ('active' if card.is_active else 'inactive') %}
-                                    <span class="badge {% if card_state == 'active' %}bg-success{% elif card_state == 'suspended' %}bg-warning text-dark{% elif card_state == 'archived' %}bg-secondary{% else %}bg-danger{% endif %}">
+                                    <span class="badge {% if card_state == 'active' %}bg-success{% elif card_state in ['suspended', 'locked'] %}bg-warning text-dark{% elif card_state == 'archived' %}bg-secondary{% else %}bg-danger{% endif %}">
                                         {{ card_state.title() }}
                                     </span>
                                 </div>
@@ -233,11 +272,27 @@
                                 </div>
                                 {% endif %}
                                 
+                                <div class="mb-2">
+                                    <small class="text-light">Card PIN</small>
+                                    <div class="fs-4 fw-bold font-monospace">
+                                        {% if card.pin_display %}{{ card.pin_display }}{% else %}<a class="link-light" href="{{ url_for('cards.change_card_pin', card_type='credit', card_number=card.card_number) }}">Set PIN</a>{% endif %}
+                                    </div>
+                                </div>
                                 <div class="d-flex flex-wrap gap-2 mt-3">
                                     <button class="btn btn-sm btn-outline-light" onclick="showCardDetails('{{ card.card_number }}')"><i class="bi bi-eye"></i> Details</button>
                                     <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.card_pdf', card_type='credit', card_number=card.card_number) }}"><i class="bi bi-printer"></i> Print</a>
                                     <button class="btn btn-sm btn-outline-warning" type="button" onclick="printCardWithPin('credit','{{ card.card_number }}')"><i class="bi bi-shield-lock"></i> Print with PIN</button>
                                     <a class="btn btn-sm btn-outline-light" href="{{ url_for('cards.change_card_pin', card_type='credit', card_number=card.card_number) }}"><i class="bi bi-shield-lock"></i> PIN</a>
+                                    <button class="btn btn-sm btn-outline-info" type="button" onclick="copyCardDetails('{{ card.card_number }}','{{ card.pin_display or '' }}','{{ card.expiry_date }}')"><i class="bi bi-clipboard"></i> Copy</button>
+                                    {% if card_state == 'active' %}
+                                    <form method="POST" action="{{ url_for('cards.lock_card', card_type='credit', card_number=card.card_number) }}" class="d-inline">
+                                        <button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-lock"></i> Lock</button>
+                                    </form>
+                                    {% elif card_state == 'locked' %}
+                                    <form method="POST" action="{{ url_for('cards.unlock_card', card_type='credit', card_number=card.card_number) }}" class="d-inline">
+                                        <button class="btn btn-sm btn-outline-success" type="submit"><i class="bi bi-unlock"></i> Unlock</button>
+                                    </form>
+                                    {% endif %}
                                 </div>
                                 {% if card.card_token %}<div class="text-center mt-2"><img src="{{ card_qr.get(card.card_number, '') }}" alt="Card QR" style="max-width:90px;background:#fff;padding:3px;"></div>{% endif %}
                             </div>
@@ -302,6 +357,19 @@
 </div>
 
 <script>
+function copyCardDetails(cardNumber, pin, expiry) {
+    const text = `CFB card: ${cardNumber}\nExpiry: ${expiry}\nPIN: ${pin}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+            alert('Card number, expiry, and PIN copied.');
+        }).catch(function () {
+            window.prompt('Copy your card details:', text);
+        });
+    } else {
+        window.prompt('Copy your card details:', text);
+    }
+}
+
 function showCardDetails(cardNumber) {
     document.getElementById('cardDetailsContent').innerHTML = `
         <div class="text-center">

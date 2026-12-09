@@ -67,12 +67,12 @@ strategy described at the end.
 |----|---------|-----------------|
 | CARD-1 | Customer card overview | `GET /cards` |
 | CARD-2 | Request a debit, prepaid, or credit card | `GET/POST /cards/request`, `CardRequest` |
-| CARD-3 | Debit card linked to the bank account with daily/per-transaction limits | `DebitCard`, `GET/POST /cards/request` |
+| CARD-3 | Multiple debit cards per user, each with its own daily/per-transaction limits | `DebitCard`, `GET/POST /cards/request` |
 | CARD-4 | Prepaid card issuance with hashed PIN | `PrepaidCard.create` |
 | CARD-5 | Credit card issuance with limit and interest rate | `CreditCard.create` |
 | CARD-6 | Load a prepaid card from the bank account | `GET/POST /cards/load_balance` |
 | CARD-7 | Withdraw prepaid-card funds back to the bank account | `GET/POST /cards/withdraw` |
-| CARD-8 | Transfer between prepaid cards and pay a credit card | `GET/POST /cards/transfer` |
+| CARD-8 | Transfer between any active debit, prepaid, or credit cards with the sender card PIN | `GET/POST /cards/transfer` |
 | CARD-9 | Pay a credit-card bill from the bank account | `GET/POST /cards/pay-credit` |
 | CARD-10 | Card checkout for products, tickets, and vouchers | `POST /cards/checkout` |
 | CARD-11 | Card validation API for debit, prepaid, and credit | `GET /api/cards/validate/<card_number>` |
@@ -84,7 +84,10 @@ strategy described at the end.
 | CARD-17 | Admin create debit/prepaid/credit cards | `GET/POST /admin/cards/{debit,prepaid,credit}/create` |
 | CARD-18 | Admin edit cards, PIN, limit, and balance | `GET/POST /admin/cards/<type>/<number>/edit` |
 | CARD-19 | Admin activate, suspend, deactivate, archive cards | `POST /admin/cards/<type>/<number>/{activate,suspend,deactivate,archive}` |
-| CARD-20 | Prepaid refund on archive | Archive route refunds remaining balance atomically |
+| CARD-20 | Cardholder lock and unlock their own cards | `POST /cards/<type>/<number>/{lock,unlock}` |
+| CARD-21 | Owner sees card number and PIN on the dashboard and My Cards | `pin_display`, `templates/dashboard.html`, `templates/cards/my_cards.html` |
+| CARD-22 | Any active card can pay or transfer anywhere with card number and PIN | `charge_card(..., allow_any_owner=True)`, `pay_from_form`, `POST /pay` |
+| CARD-23 | Prepaid refund on archive | Archive route refunds remaining balance atomically |
 
 ## 6. Developer payment API
 
@@ -275,7 +278,7 @@ strategy described at the end.
 | ID | Requirement |
 |----|-------------|
 | NFR-1 | All financial mutations are atomic and revalidate balances server-side. |
-| NFR-2 | Card PINs and passwords are hashed; no plaintext PINs are stored. |
+| NFR-2 | Card PINs and passwords are hashed; PINs also have a Fernet-encrypted owner-visible copy, never plaintext. |
 | NFR-3 | Admin routes enforce `admin_required` on the server, not just in the UI. |
 | NFR-4 | APIs return JSON errors (401/403/400/409/429) instead of HTML login redirects. |
 | NFR-5 | Encrypted database, key, session secret, uploads, receipts, and backups are git-ignored. |
@@ -309,7 +312,7 @@ Last verified: 2026-12-09. The automated suite has 82 tests and passes with
 | One-command startup on `0.0.0.0:12000` | Verified | `python run.py` printed the local and LAN URLs; `/health` returned 200. |
 | Login, persistent session, restart survival | Verified | Automated cookie/session test; real-server login after restart. |
 | Banking transfer, withdrawal, deposit lock, QR, receipts | Verified | Automated atomicity, nonce, replay, and receipt tests. |
-| Card request, approval, PIN hashing, load, withdraw, transfer, credit repayment, suspend/archive | Verified | Automated card tests plus real admin/user page smoke tests. |
+| Card request, approval, PIN hashing/display, load, withdraw, any-card transfer, credit repayment, lock/unlock, suspend/archive | Verified | Automated card tests plus real admin/user page smoke tests. |
 | Card developer API | Verified | Bearer/API-key callers get 401 without a key, limited data with a key, and full data only for the owner/admin. |
 | Cart card checkout | Verified | PIN is required and checked; wrong PIN leaves balances unchanged; correct PIN charges exactly once. |
 | Loans | Verified | Application, approval, disbursement, repayment, outstanding balance, and status transitions tested. |

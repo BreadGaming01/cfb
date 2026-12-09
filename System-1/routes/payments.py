@@ -9,7 +9,8 @@ from flask import (Blueprint, flash, jsonify, redirect, render_template, request
                    session, url_for)
 from flask_login import current_user, login_required
 
-from models import (CreditCard, DebitCard, PrepaidCard, User)
+from models import (CreditCard, DebitCard, PrepaidCard, User,
+                    find_card_by_number)
 from utils.db import db
 from utils.ledger import LedgerError, charge_card, credit, debit, pay_to_card
 from utils.payment_targets import card_from_source_qr, parse_target
@@ -56,8 +57,20 @@ def universal_pay():
         source_qr = (request.form.get("source_qr") or "").strip()
         purpose = (request.form.get("purpose") or "Card payment").strip()[:200]
         try:
+            if source_type == "other":
+                source_type = (request.form.get("other_card_type") or "").strip().lower()
+                source_id = (request.form.get("other_card_number") or "").strip()
+                pin = (request.form.get("other_card_pin") or pin).strip()
+                if source_type not in {"debit", "prepaid", "credit"}:
+                    raise LedgerError("Choose the card type you are paying from")
+                if not source_id:
+                    raise LedgerError("Enter the card number you are paying from")
+            if source_type not in {"balance", "debit", "prepaid", "credit"}:
+                raise LedgerError("Choose a valid payment source")
             recipient_kind, card_type, recipient = _parse_recipient(
                 request.form.get("recipient_qr") or request.form.get("recipient") or "")
+            recipient_owner_id = (recipient.id if recipient_kind == "user"
+                                  else recipient.user_id)
             if recipient_kind == "user" and recipient.id == current_user.id:
                 raise LedgerError("You cannot pay yourself")
             if recipient_kind == "card" and recipient.user_id == current_user.id:
@@ -69,8 +82,15 @@ def universal_pay():
                 source_card_type, source_card = card_from_source_qr(source_qr)
                 source_type = source_card_type
                 source_id = source_card.card_number
-                recipient_owner_id = (recipient.id if recipient_kind == "user"
-                                      else recipient.user_id)
+                if source_card.user_id == recipient_owner_id:
+                    raise LedgerError("The funding card belongs to the recipient")
+                if (recipient_kind == "card" and card_type == source_type
+                        and str(recipient.card_number) == str(source_id)):
+                    raise LedgerError("You cannot pay a card from itself")
+            elif source_type != "balance" and source_id:
+                found_type, source_card = find_card_by_number(source_id)
+                if source_card is None or found_type != source_type:
+                    raise LedgerError("Funding card not found")
                 if source_card.user_id == recipient_owner_id:
                     raise LedgerError("The funding card belongs to the recipient")
                 if (recipient_kind == "card" and card_type == source_type
@@ -90,7 +110,7 @@ def universal_pay():
                     charged = charge_card(data, current_user.id, source_type, source_id,
                                           amount, f"QR payment: {purpose}", pin=pin,
                                           idempotency_key=f"pay:{nonce}:source",
-                                          allow_any_owner=bool(source_qr))
+                                          allow_any_owner=True)
                     debit_ref = charged["reference"]
                 if recipient_kind == "user":
                     credit(data, recipient.id, amount,

@@ -135,6 +135,11 @@ def request_card():
                                              'initial balance', 0)
             credit_limit = _finite_amount(request.form.get('credit_limit', 0),
                                           'credit limit', 0)
+            daily_limit = _finite_amount(request.form.get('daily_limit', 50000),
+                                         'daily limit', 0)
+            per_transaction_limit = _finite_amount(
+                request.form.get('per_transaction_limit', 25000),
+                'per-transaction limit', 0)
         except ValueError as exc:
             flash(str(exc), 'error')
             return redirect(url_for('cards.request_card'))
@@ -152,13 +157,18 @@ def request_card():
         elif card_type == 'debit':
             initial_balance = 0.0
             credit_limit = 0.0
+            if daily_limit <= 0 or per_transaction_limit <= 0:
+                flash('Enter positive daily and per-transaction limits.', 'error')
+                return redirect(url_for('cards.request_card'))
         else:
             flash('Choose a debit, prepaid, or credit card.', 'error')
             return redirect(url_for('cards.request_card'))
 
         try:
             card_req = CardRequest.create(current_user.id, card_type, initial_balance,
-                                          credit_limit, pin=pin)
+                                          credit_limit, pin=pin,
+                                          daily_limit=daily_limit,
+                                          per_transaction_limit=per_transaction_limit)
         except ValueError as exc:
             flash(str(exc), 'error')
             return redirect(url_for('cards.my_cards'))
@@ -167,7 +177,8 @@ def request_card():
             for admin in [u for u in User.get_all() if u.is_admin]:
                 details = (f"initial balance {initial_balance:.2f} BRAD" if card_type == 'prepaid'
                            else f"requested limit {credit_limit:.2f} BRAD" if card_type == 'credit'
-                           else "linked to their bank account")
+                           else f"daily limit {daily_limit:.2f} BRAD and "
+                                f"per-transaction limit {per_transaction_limit:.2f} BRAD")
                 Notice.create(
                     f"New Card Request - {current_user.username}",
                     f"{current_user.username} requested a {card_type.title()} card with "
@@ -187,80 +198,80 @@ def request_card():
 @login_required
 @rate_limit('card_transfer', limit=20, window_seconds=60)
 def transfer_money():
-    """Transfer money between cards atomically."""
+    """Transfer between any CFB cards using the card number and PIN.
+
+    The bearer of a card can move money from it even when it belongs to another
+    account; the card PIN is the authorisation. Debit cards draw from the
+    owner's bank account, prepaid cards from their stored balance, and credit
+    cards increase the owner's outstanding balance.
+    """
     if request.method == 'POST':
         sender_card = (request.form.get('sender_card') or '').strip()
         receiver_card = (request.form.get('receiver_card') or '').strip()
+        pin = (request.form.get('card_pin') or '').strip()
         description = (request.form.get('description') or '').strip()[:200]
+        transfer_nonce = ((request.form.get('card_transfer_nonce') or '').strip()
+                          or secrets.token_urlsafe(16))
         try:
+            _require_card_nonce('card_transfer')
             amount = _finite_amount(request.form.get('amount', 0), 'amount', 0.01)
         except ValueError as exc:
             flash(str(exc), 'error')
             return redirect(url_for('cards.transfer_money'))
 
         if not sender_card or not receiver_card:
-            flash('Please provide card numbers', 'error')
+            flash('Please provide sender and receiver card numbers.', 'error')
             return redirect(url_for('cards.transfer_money'))
         if sender_card == receiver_card:
-            flash('Sender and receiver cards must be different', 'error')
+            flash('Sender and receiver cards must be different.', 'error')
+            return redirect(url_for('cards.transfer_money'))
+        if len(pin) != 4 or not pin.isdigit():
+            flash('Enter the 4-digit PIN for the sender card.', 'error')
             return redirect(url_for('cards.transfer_money'))
 
-        with db.atomic() as data:
-            user = next((u for u in data.get('users', []) if u.get('id') == current_user.id), None)
-            if user is None or user.get('is_frozen'):
-                flash('Your account is unavailable for card transfers', 'error')
-                return redirect(url_for('cards.transfer_money'))
-            sender = next((c for c in data.get('prepaid_cards', [])
-                           if str(c.get('card_number')) == sender_card), None)
-            if sender is None or sender.get('user_id') != current_user.id or not sender.get('is_active', True):
-                flash('Invalid sender card', 'error')
-                return redirect(url_for('cards.transfer_money'))
-            sender_balance = float(sender.get('balance', 0))
-            if not math.isfinite(sender_balance) or sender_balance < amount:
-                flash('Insufficient balance', 'error')
-                return redirect(url_for('cards.transfer_money'))
+        sender_type, sender = find_card_by_number(sender_card)
+        receiver_type, receiver = find_card_by_number(receiver_card)
+        if not sender or not receiver:
+            flash('Sender or receiver card was not found.', 'error')
+            return redirect(url_for('cards.transfer_money'))
 
-            receiver = next((c for c in data.get('prepaid_cards', [])
-                             if str(c.get('card_number')) == receiver_card), None)
-            receiver_type = 'prepaid'
-            if receiver is None:
-                receiver = next((c for c in data.get('credit_cards', [])
-                                 if str(c.get('card_number')) == receiver_card), None)
-                receiver_type = 'credit'
-            if receiver is None or not receiver.get('is_active', True):
-                flash('Invalid receiver card', 'error')
-                return redirect(url_for('cards.transfer_money'))
-            if receiver_type == 'credit':
-                outstanding = float(receiver.get('outstanding_balance', 0))
-                available_credit = float(receiver.get('available_credit', 0))
-                if not math.isfinite(outstanding) or not math.isfinite(available_credit) or outstanding < amount:
-                    flash('Transfer exceeds the credit card outstanding balance', 'error')
-                    return redirect(url_for('cards.transfer_money'))
-            else:
-                receiver_balance = float(receiver.get('balance', 0))
-                if not math.isfinite(receiver_balance):
-                    flash('Receiver card balance is invalid', 'error')
-                    return redirect(url_for('cards.transfer_money'))
+        from utils.ledger import LedgerError, charge_card, pay_to_card
+        try:
+            with db.atomic() as data:
+                payer = next((u for u in data.get('users', [])
+                              if u.get('id') == current_user.id), None)
+                if payer is None or payer.get('is_frozen'):
+                    raise LedgerError('Your account is unavailable for card transfers')
+                charge_card(
+                    data, current_user.id, sender_type, sender.card_number, amount,
+                    f'Card transfer to {receiver_card}: {description}',
+                    pin=pin, allow_any_owner=True,
+                    idempotency_key=f'cardtransfer:{transfer_nonce}:out',
+                )
+                pay_to_card(
+                    data, receiver_type, receiver.card_number, amount,
+                    f'Card transfer from {sender_card}: {description}',
+                    idempotency_key=f'cardtransfer:{transfer_nonce}:in',
+                )
+        except LedgerError as exc:
+            flash(str(exc), 'error')
+            return redirect(url_for('cards.transfer_money'))
 
-            sender['balance'] = round(sender_balance - amount, 2)
-            _append_card_ledger(data, current_user.id, sender_card, 'prepaid', amount, 'debit',
-                                f'Transfer to {receiver_card}: {description}')
-            if receiver_type == 'prepaid':
-                receiver['balance'] = round(receiver_balance + amount, 2)
-                _append_card_ledger(data, receiver.get('user_id'), receiver_card, 'prepaid', amount,
-                                    'credit', f'Transfer from {sender_card}: {description}')
-            else:
-                receiver['outstanding_balance'] = round(outstanding - amount, 2)
-                receiver['available_credit'] = round(available_credit + amount, 2)
-                _append_card_ledger(data, receiver.get('user_id'), receiver_card, 'credit', amount,
-                                    'credit', f'Payment from {sender_card}: {description}')
-
-        audit('card_transfer', card=sender_card, recipient_card=receiver_card, amount=amount)
-        flash(f'Successfully transferred {amount:.2f} BRAD to card {receiver_card}', 'success')
+        session.pop('card_transfer_nonce', None)
+        audit('card_transfer', card=sender_card, recipient_card=receiver_card,
+              amount=amount, sender_type=sender_type, receiver_type=receiver_type)
+        flash(f'Successfully transferred {amount:.2f} BRAD from card ending '
+              f'{sender_card[-4:]} to card ending {receiver_card[-4:]}.', 'success')
         return redirect(url_for('cards.transfer_money'))
 
-    return render_template('cards/transfer.html',
-                           prepaid_cards=PrepaidCard.get_user_cards(current_user.id))
+    owned_cards = []
+    for card_type, model in (('debit', DebitCard), ('prepaid', PrepaidCard),
+                             ('credit', CreditCard)):
+        for card in model.get_user_cards(current_user.id):
+            if _card_status(card) == 'active':
+                owned_cards.append({'type': card_type, 'card': card})
+    return render_template('cards/transfer.html', owned_cards=owned_cards,
+                           card_transfer_nonce=_issue_card_nonce('card_transfer'))
 
 
 @cards_bp.route('/cards/load_balance', methods=['GET', 'POST'])
@@ -435,22 +446,32 @@ def card_checkout():
         flash('Your cart total is invalid.', 'error')
         return redirect(url_for('products.cart'))
 
-    card = PrepaidCard.get_by_card_number(card_number) if card_type == 'prepaid' else \
-        CreditCard.get_by_card_number(card_number) if card_type == 'credit' else None
-    if not card or card.user_id != current_user.id or not card.is_active:
+    found_type, card = find_card_by_number(card_number)
+    if not card or found_type not in {'prepaid', 'credit', 'debit'}:
         flash('Invalid card', 'error')
+        return redirect(url_for('products.cart'))
+    card_type = found_type
+    if _card_status(card) != 'active':
+        flash('This card is not active.', 'error')
         return redirect(url_for('products.cart'))
     if not card_pin or not card.verify_pin(card_pin):
         flash('Invalid PIN', 'error')
         return redirect(url_for('products.cart'))
-    available = card.balance if card_type == 'prepaid' else card.available_credit
+    if card_type == 'prepaid':
+        available = card.balance
+    elif card_type == 'credit':
+        available = card.available_credit
+    else:
+        available = card.balance
     if not math.isfinite(available) or available < total_amount:
         flash('Insufficient card funds', 'error')
         return redirect(url_for('products.cart'))
 
-    payment_method = 'prepaid_card' if card_type == 'prepaid' else 'credit_card'
+    payment_method = {'prepaid': 'prepaid_card', 'credit': 'credit_card',
+                      'debit': 'debit_card'}[card_type]
+    from utils.ledger import LedgerError, charge_card
     try:
-        with db.atomic():
+        with db.atomic() as data:
             for item in cart_items:
                 if item.item_type == 'product':
                     ok, _, message = Product.purchase(item.item_id, current_user.id,
@@ -464,30 +485,25 @@ def card_checkout():
                     if not ticket:
                         raise _CheckoutError('A ticket in your cart is no longer available.')
                     cost = round(ticket.price * item.quantity, 2)
-                    if not _charge_card(card, card_type, cost, f'Ticket purchase: {ticket.name}'):
-                        raise _CheckoutError('Card payment failed.')
+                    charge_card(data, current_user.id, card_type, card_number, cost,
+                                f'Ticket purchase: {ticket.name}', pin=card_pin,
+                                allow_any_owner=True)
                     for _ in range(item.quantity):
                         UserTicket.create(current_user.id, ticket.id)
                 elif item.item_type == 'voucher':
                     from models import Voucher
                     cost = round(float(item.voucher_amount or 0), 2)
-                    if not _charge_card(card, card_type, cost, 'Voucher purchase'):
-                        raise _CheckoutError('Card payment failed.')
+                    charge_card(data, current_user.id, card_type, card_number, cost,
+                                'Voucher purchase', pin=card_pin,
+                                allow_any_owner=True)
                     Voucher.create(cost, current_user.id)
             CartItem.clear_user_cart(current_user.id)
-    except _CheckoutError as exc:
+    except (LedgerError, _CheckoutError) as exc:
         flash(str(exc), 'error')
         return redirect(url_for('products.cart'))
 
     flash(f'Payment successful! Paid {total_amount:.2f} BRAD with {card_type} card', 'success')
     return redirect(url_for('products.my_orders'))
-
-
-def _charge_card(card, card_type: str, amount: float, description: str) -> bool:
-    if amount <= 0:
-        return True
-    return card.deduct_balance(amount, description) if card_type == 'prepaid' \
-        else card.make_purchase(amount, description)
 
 
 # ─── Card QR, PDF, and PIN utilities ────────────────────────────────────────
@@ -595,6 +611,43 @@ def change_card_pin(card_type, card_number):
         else:
             flash('Could not update the card PIN.', 'error')
     return render_template('cards/change_pin.html', card=card, card_type=card_type)
+
+
+@cards_bp.route('/cards/<card_type>/<card_number>/lock', methods=['POST'])
+@login_required
+def lock_card(card_type, card_number):
+    """Let a cardholder freeze their own card without involving an admin."""
+    card = _owned_card(card_type, card_number)
+    if not card:
+        flash('Card not found.', 'error')
+        return redirect(url_for('cards.my_cards'))
+    if _card_status(card) != 'active':
+        flash('Only an active card can be locked.', 'error')
+    elif card.lock():
+        audit('card_locked', card_type=card_type, card_number=card_number)
+        flash(f'Card ending {str(card_number)[-4:]} is now locked. '
+              'Payments and transfers with it are blocked.', 'success')
+    else:
+        flash('Could not lock the card.', 'error')
+    return redirect(url_for('cards.my_cards'))
+
+
+@cards_bp.route('/cards/<card_type>/<card_number>/unlock', methods=['POST'])
+@login_required
+def unlock_card(card_type, card_number):
+    """Let a cardholder unlock a card they locked themselves."""
+    card = _owned_card(card_type, card_number)
+    if not card:
+        flash('Card not found.', 'error')
+        return redirect(url_for('cards.my_cards'))
+    if _card_status(card) != 'locked':
+        flash('Only a locked card can be unlocked here.', 'error')
+    elif card.unlock():
+        audit('card_unlocked', card_type=card_type, card_number=card_number)
+        flash(f'Card ending {str(card_number)[-4:]} is active again.', 'success')
+    else:
+        flash('Could not unlock the card.', 'error')
+    return redirect(url_for('cards.my_cards'))
 
 
 @cards_bp.route('/api/cards/resolve', methods=['POST'])
@@ -719,8 +772,8 @@ def admin_approve_card_request(request_id):
         audit('card_request_approved', target=request_id, card_type=card_request.card_type)
         flash(message, 'success')
     else:
-        flash('Could not approve: the user may have insufficient funds, a frozen account, '
-              'or an existing card of this type.', 'error')
+        flash('Could not approve: check the user\'s funds, frozen status, '
+              'and any existing card limit.', 'error')
     return redirect(url_for('cards.admin_cards'))
 
 
@@ -825,9 +878,6 @@ def admin_create_debit():
         if user.is_frozen:
             flash('Cannot issue a card to a frozen account.', 'error')
             return redirect(url_for('cards.admin_create_debit'))
-        if _existing_card(user_id, 'debit'):
-            flash('This user already has a debit card.', 'error')
-            return redirect(url_for('cards.admin_cards'))
         card = DebitCard.create(user_id, card_holder_name or user.username,
                                 daily_limit, per_txn, pin=pin)
         audit('admin_card_created', target=user_id, card_type='debit',

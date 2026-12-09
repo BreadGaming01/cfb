@@ -252,7 +252,14 @@ def create_app(config: dict | None = None) -> Flask:
     @app.route("/dashboard")
     @login_required
     def dashboard():
-        return render_template("dashboard.html")
+        from models import CreditCard, DebitCard, PrepaidCard
+        dashboard_cards = []
+        for card_type, model in (("debit", DebitCard), ("prepaid", PrepaidCard),
+                                 ("credit", CreditCard)):
+            for card in model.get_user_cards(current_user.id):
+                if (card.status or ("active" if card.is_active else "inactive")) != "archived":
+                    dashboard_cards.append({"type": card_type, "card": card})
+        return render_template("dashboard.html", dashboard_cards=dashboard_cards[:6])
 
     @app.route("/health")
     def health():

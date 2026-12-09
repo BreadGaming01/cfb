@@ -101,14 +101,19 @@ account. An administrator approves or rejects each request in **Admin → Cards*
 The card system supports:
 
 - Cardholders choose a 4-digit PIN when requesting a card; administrators choose the
-  PIN when issuing one directly. Only a Werkzeug hash is stored. Legacy requests that
-  predate PIN selection receive a one-time PIN at approval.
-- Debit-card payments linked directly to the bank account, with daily and
-  per-transaction limits.
-- Load, withdraw and card-to-card transfer for prepaid cards.
+  PIN when issuing one directly. The PIN is stored as a Werkzeug hash and also
+  encrypted so its owner can see it on the dashboard and **My Cards**. Legacy requests
+  that predate PIN selection receive a one-time PIN at approval.
+- Debit-card payments linked directly to the bank account, with per-card daily and
+  per-transaction limits. Users may hold several debit cards with different limits.
+- Cards can be locked and unlocked by their owner from **My Cards**; locked cards
+  cannot spend, transfer, or receive card-to-card payments.
+- Load, withdraw and card-to-card transfer for prepaid cards. Transfers can also run
+  between debit and credit cards, not only prepaid cards.
 - Credit-card spending with available-credit and outstanding-balance tracking.
 - Credit-card bill payments from the bank account at **Cards -> Pay Credit Card**.
-- Server-side card status checks (`active`, `inactive`, `suspended`, `archived`).
+- Server-side card status checks (`active`, `inactive`, `suspended`, `locked`,
+  `archived`).
 - Admin creation, limit/balance adjustment, activation, suspension, archiving and
   replacement of archived cards with a new PIN.
 - Refunding a prepaid card balance to the owner's bank account when it is archived.
@@ -118,6 +123,12 @@ The card system supports:
 Card payments made through the merchant payment API, the universal Scan & Pay page,
 marketplace checkout, and movie booking are PIN-protected and settle atomically with
 the recipient credit. Debit-card limits are enforced on the server.
+
+Any active CFB card can be used anywhere in the system by entering its card number
+and PIN, including by someone other than the card owner. This is intentional shared-card
+behaviour: the PIN is the authorisation factor. A cardholder who does not want this can
+lock the card, and administrators can still suspend or archive it. Card numbers and PINs
+are shown only to the signed-in card owner, never in public pages or API lookups.
 
 ## Payments, movies, autopay, and payroll
 
@@ -205,7 +216,8 @@ The suite uses a temporary database and never touches production data.
 
 ## Security notes
 
-- Passwords and card PINs are hashed with Werkzeug.
+- Passwords and card PINs are hashed with Werkzeug; a separate Fernet-encrypted copy of
+  each PIN lets its owner see it while keeping it out of plaintext storage.
 - All state-changing requests require a CSRF token (injected automatically into forms
   and same-origin `fetch` calls).
 - Financial operations are executed inside `db.atomic()` transactions.

@@ -4,7 +4,8 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify, render_template, redirect, url_for, flash
 from flask_login import login_required, current_user
 from urllib.parse import urlencode
-from models import APIToken, CreditCard, DebitCard, PaymentRequest, PrepaidCard
+from models import (APIToken, CreditCard, DebitCard, PaymentRequest, PrepaidCard,
+                    find_card_by_number)
 from utils.db import db
 from utils.ledger import LedgerError, charge_card, credit, debit
 from utils.payment_service import cards_for, charge_source, issue_nonce, require_nonce
@@ -314,7 +315,7 @@ def _settle_payment(payment_req, payer_id: int, amount: float, payment_method: s
                     source_card_number,
                     (form.get('qr_pin') if form else '') or '',
                     idempotency_key=f'payreq:{request["id"]}:payer',
-                    allow_any_owner=bool(source_qr),
+                    allow_any_owner=True,
                 )
                 pay_target(data, target, amount, description,
                            idempotency_key=f'payreq:{request["id"]}:target')
@@ -331,10 +332,14 @@ def _settle_payment(payment_req, payer_id: int, amount: float, payment_method: s
                         source_type, source_card = card_from_source_qr(source_qr)
                         card_type = source_type
                         card_number = source_card.card_number
+                    else:
+                        _, source_card = find_card_by_number(card_number)
+                    if source_card is not None and source_card.user_id == merchant['id']:
+                        raise LedgerError('The funding card belongs to the recipient')
                     charge_card(data, payer_id, card_type, card_number, amount, description,
                                 pin=card_pin,
                                 idempotency_key=f'payreq:{request["id"]}:payer',
-                                allow_any_owner=bool(source_qr))
+                                allow_any_owner=True)
                 credit(data, merchant['id'], amount,
                        f'Payment received from {payer.get("username")} (Ref #{request["id"]})',
                        payment_method=method)

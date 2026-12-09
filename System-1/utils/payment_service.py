@@ -6,7 +6,7 @@ import secrets
 
 from flask import current_app, session
 
-from models import CreditCard, DebitCard, PrepaidCard
+from models import CreditCard, DebitCard, PrepaidCard, find_card_by_number
 from utils.ledger import LedgerError, charge_card, debit
 from utils.payment_targets import card_from_source_qr, parse_target, pay_target
 
@@ -73,6 +73,16 @@ def pay_from_form(data: dict, user_id: int, amount: float, description: str,
     source_qr = (form.get("source_qr") or "").strip()
     source_card_type = None
     source_card = None
+    other_card_number = (form.get("other_card_number") or "").strip()
+    other_card_type = (form.get("other_card_type") or "").strip().lower()
+    other_card_pin = (form.get("other_card_pin") or "").strip()
+    use_other_card = method == "other_card"
+    if use_other_card:
+        if other_card_type not in {"debit", "prepaid", "credit"}:
+            raise LedgerError("Choose the card type for the card you are entering")
+        if not other_card_number:
+            raise LedgerError("Enter the card number you are paying from")
+        method = f"{other_card_type}_card"
     if source_qr:
         source_card_type, source_card = card_from_source_qr(source_qr)
 
@@ -95,13 +105,17 @@ def pay_from_form(data: dict, user_id: int, amount: float, description: str,
         else:
             source_type = (form.get("qr_source_type") or "balance").strip().lower()
             source_card_number = form.get("qr_card_number") or ""
+            if source_type != "balance" and source_card_number:
+                _, entered_source = find_card_by_number(source_card_number)
+                if entered_source is not None and entered_source.user_id == target.user_id:
+                    raise LedgerError("The funding card belongs to the recipient")
         if source_type not in SOURCE_TYPES:
             raise LedgerError("Choose a valid QR payment source")
         charged = charge_source(
             data, user_id, amount, description, source_type,
             source_card_number, form.get("qr_pin") or "",
             idempotency_key=f"{idempotency_key}:source" if idempotency_key else None,
-            allow_any_owner=source_card is not None,
+            allow_any_owner=True,
         )
         paid = pay_target(
             data, target, amount, f"QR payment: {description}",
@@ -117,13 +131,22 @@ def pay_from_form(data: dict, user_id: int, amount: float, description: str,
     if source_card is not None:
         method = source_card_type
         card_number = source_card.card_number
+        card_pin = form.get("card_pin") or ""
+    elif use_other_card:
+        card_number = other_card_number
+        card_pin = other_card_pin
     else:
         card_number = form.get("card_number") or ""
+        card_pin = form.get("card_pin") or ""
+    if (expected_user_id is not None and method != "balance" and card_number):
+        _, source_owner_card = find_card_by_number(card_number)
+        if source_owner_card is not None and source_owner_card.user_id == expected_user_id:
+            raise LedgerError("The funding card belongs to the recipient")
     charged = charge_source(
         data, user_id, amount, description, method,
-        card_number, form.get("card_pin") or "",
+        card_number, card_pin,
         idempotency_key=f"{idempotency_key}:source" if idempotency_key else None,
-        allow_any_owner=source_card is not None,
+        allow_any_owner=True,
     )
     return {
         "method": method, "source_type": method, "target": None,
