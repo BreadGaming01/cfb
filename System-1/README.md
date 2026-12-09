@@ -69,8 +69,13 @@ dashboard. The module supports:
 - One-click **Print debit cards for all users** with 1, 2, 4 or 8 cards per A4 page,
   portrait or landscape, cutting guides, monochrome premium designs and high-error-
   correction QR codes.
+- An explicit, admin-only **Include card PINs in PDF** option. When selected, each
+  card prints a bold, clearly labelled **CARD PIN** section. PIN-inclusive PDFs are
+  generated only for authenticated administrators, are marked confidential, use
+  no-store responses and are recorded in the audit log. PINs are excluded by default.
 - A one-time, access-controlled credential report for temporary passwords and initial
-  card PINs. It is deleted after the CSV download and is never included in a card PDF.
+  card PINs. It is deleted after the CSV download and is not included in card PDFs
+  unless an administrator explicitly selects the PIN-printing option.
 
 Bulk writes are processed in bounded chunks and rolled back on failure. Card and
 account numbers are checked for uniqueness before insertion. All bulk routes require

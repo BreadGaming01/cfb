@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import os
 import tempfile
 from datetime import datetime
@@ -28,6 +29,7 @@ from utils.security import admin_required, audit
 
 bulk_bp = Blueprint("bulk", __name__)
 PER_PAGE = 50
+logger = logging.getLogger(__name__)
 
 
 def _int(value, default=0) -> int:
@@ -170,6 +172,7 @@ def _selected_card_rows(user_ids: list, *, ensure: bool = True,
             "is_premium": card.is_premium,
             "activation_status": card.activation_status,
             "pin_set": card.pin_set,
+            "pin_print_enc": getattr(card, "pin_print_enc", None),
         })
     return rows, summary
 
@@ -186,15 +189,40 @@ def _resolve_print_user_ids() -> list:
     return _selected_user_ids()
 
 
+def _decrypt_print_pin(encrypted) -> str | None:
+    if not encrypted:
+        return None
+    try:
+        return db.fernet.decrypt(str(encrypted).encode()).decode()
+    except Exception:
+        logger.exception("Could not decrypt a card PIN for bulk printing")
+        return None
+
+
 def _pdf_response(rows: list, *, layout: str, orientation: str,
-                  template: str, cutting_guides: bool) -> object:
+                  template: str, cutting_guides: bool,
+                  include_pin: bool = False) -> object:
+    if include_pin:
+        missing = []
+        for row in rows:
+            row["plain_pin"] = _decrypt_print_pin(row.get("pin_print_enc"))
+            if not row["plain_pin"]:
+                missing.append(row.get("card_number") or row.get("card_reference") or "unknown")
+        if missing:
+            shown = ", ".join(missing[:5])
+            if len(missing) > 5:
+                shown += f" and {len(missing) - 5} more"
+            raise BulkError(
+                "PIN-inclusive PDF requested, but no printable PIN is stored for: "
+                + shown + ". Generate or reset those cards first, or exclude PINs."
+            )
     fd = tempfile.NamedTemporaryFile(prefix="cfb-bulk-cards-", suffix=".pdf", delete=False)
     path = fd.name
     fd.close()
     try:
         generate_bulk_card_pdf(rows, path, layout=layout, orientation=orientation,
                                template=template, cutting_guides=cutting_guides,
-                               include_pin=False)
+                               include_pin=include_pin)
         response = send_file(path, mimetype="application/pdf", as_attachment=True,
                              download_name=f"cfb-debit-cards-{datetime.utcnow():%Y%m%d-%H%M}.pdf",
                              max_age=0, conditional=False, etag=False)
@@ -491,7 +519,8 @@ def card_action():
             return redirect(url_for("bulk.bulk_cards"))
         return redirect(url_for("bulk.preview_cards", target="selected",
                                 user_ids=",".join(str(uid) for uid in user_ids),
-                                ensure_cards="0", layout="4"))
+                                ensure_cards="0", layout="4",
+                                include_pin="1" if request.form.get("include_pin") == "1" else "0"))
     try:
         result = bulk_update_cards(current_user.id, ids, action)
     except (BulkError, ValueError) as exc:
@@ -517,6 +546,7 @@ def preview_cards():
     ensure = request.values.get("ensure_cards", "1") == "1"
     design = request.values.get("design") or "classic"
     is_premium = request.values.get("is_premium") == "1"
+    include_pin = request.values.get("include_pin") == "1"
     rows, summary = _selected_card_rows(
         user_ids, ensure=ensure, design=design, is_premium=is_premium,
         expiry_months=_int(request.values.get("expiry_months"), 48),
@@ -531,6 +561,7 @@ def preview_cards():
         orientation=request.values.get("orientation") or "portrait",
         design=design, is_premium=is_premium,
         cutting_guides=request.values.get("cutting_guides", "1") == "1",
+        include_pin=include_pin,
         ensure_cards=ensure,
         expiry_months=_int(request.values.get("expiry_months"), 48),
         daily_limit=request.values.get("daily_limit") or 50000,
@@ -549,6 +580,7 @@ def cards_pdf():
     ensure = request.values.get("ensure_cards", "1") == "1"
     design = request.values.get("design") or "classic"
     is_premium = request.values.get("is_premium") == "1"
+    include_pin = request.values.get("include_pin") == "1"
     try:
         rows, summary = _selected_card_rows(
             user_ids, ensure=ensure, design=design, is_premium=is_premium,
@@ -561,16 +593,20 @@ def cards_pdf():
             rows, layout=request.values.get("layout") or "4",
             orientation=request.values.get("orientation") or "portrait",
             template=design,
-            cutting_guides=request.values.get("cutting_guides", "1") == "1")
+            cutting_guides=request.values.get("cutting_guides", "1") == "1",
+            include_pin=include_pin)
         if summary:
             response.headers["X-CFB-Credential-Batch"] = summary.get("batch_id", "")
             audit("bulk_cards_pdf_created", count=len(rows),
                   created=summary.get("created_count", 0),
-                  credential_batch=summary.get("batch_id"))
+                  credential_batch=summary.get("batch_id"),
+                  include_pin=include_pin)
         else:
-            audit("bulk_cards_pdf_created", count=len(rows))
+            audit("bulk_cards_pdf_created", count=len(rows), include_pin=include_pin)
         return response
     except (BulkError, ValueError) as exc:
+        audit("bulk_cards_pdf_failed", requested=len(user_ids),
+              include_pin=include_pin, error=str(exc))
         flash(str(exc), "error")
         return redirect(url_for("bulk.bulk_cards"))
 
@@ -580,6 +616,7 @@ def cards_pdf():
 @admin_required
 def print_all_cards():
     user_ids = [u.id for u in User.get_all() if not u.is_admin]
+    include_pin = request.form.get("include_pin") == "1"
     try:
         rows, summary = _selected_card_rows(
             user_ids, ensure=True,
@@ -594,13 +631,17 @@ def print_all_cards():
             rows, layout=request.form.get("layout") or "4",
             orientation=request.form.get("orientation") or "portrait",
             template=request.form.get("design") or "classic",
-            cutting_guides=request.form.get("cutting_guides", "1") == "1")
+            cutting_guides=request.form.get("cutting_guides", "1") == "1",
+            include_pin=include_pin)
         if summary:
             response.headers["X-CFB-Credential-Batch"] = summary.get("batch_id", "")
         audit("bulk_cards_print_all", count=len(rows),
-              created=(summary or {}).get("created_count", 0))
+              created=(summary or {}).get("created_count", 0),
+              include_pin=include_pin)
         return response
     except (BulkError, ValueError) as exc:
+        audit("bulk_cards_print_all_failed", requested=len(user_ids),
+              include_pin=include_pin, error=str(exc))
         flash(str(exc), "error")
         return redirect(url_for("bulk.dashboard"))
 

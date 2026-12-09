@@ -4,7 +4,7 @@
 {% block content %}
 <div class="container-fluid py-4"><div class="bulk-shell" data-bulk-root>
   <div class="bulk-header">
-    <div><div class="bulk-kicker">Bulk management</div><h2>Debit cards</h2><div class="bulk-help">Issue, activate, replace, export and print cards. Card PDFs never contain PINs.</div></div>
+    <div><div class="bulk-kicker">Bulk management</div><h2>Debit cards</h2><div class="bulk-help">Issue, activate, replace, export and print cards. PINs are excluded by default and can be included only by an authorized administrator.</div></div>
     <div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.dashboard') }}">Bulk home</a><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.bulk_accounts') }}">Accounts</a></div>
   </div>
 
@@ -22,6 +22,10 @@
     <form method="POST" action="{{ url_for('bulk.print_all_cards') }}" class="d-flex gap-2">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="layout" value="4"><input type="hidden" name="orientation" value="portrait"><input type="hidden" name="design" value="classic"><input type="hidden" name="cutting_guides" value="1">
+      <label class="form-check form-check-inline mb-0 align-self-center">
+        <input class="form-check-input" type="checkbox" name="include_pin" value="1">
+        <span class="form-check-label">Include PINs</span>
+      </label>
       <button class="btn btn-outline-dark" type="submit"><i class="bi bi-printer"></i> Print all users</button>
     </form>
   </div>
@@ -38,6 +42,10 @@
       </select></div>
       <button class="btn btn-dark" type="submit">Apply</button>
       <button class="btn btn-outline-dark" type="button" data-select-all-filtered>Select all filtered</button>
+      <label class="form-check form-check-inline mb-0 align-self-center">
+        <input class="form-check-input" type="checkbox" name="include_pin" value="1">
+        <span class="form-check-label">Include PINs when previewing/printing</span>
+      </label>
       <span class="bulk-help"><strong data-selected-count>0</strong> selected on this page</span>
     </div>
 

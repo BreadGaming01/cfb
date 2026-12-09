@@ -37,7 +37,7 @@
           <div>
             <div class="bulk-kicker">Most important workflow</div>
             <h5 class="mb-1">Print debit cards for all users</h5>
-            <div class="bulk-help">Ensures every non-admin user has one card, then builds a single printable PDF. No PIN or password is printed.</div>
+            <div class="bulk-help">Ensures every non-admin user has one card, then builds a single printable PDF. PINs are excluded by default; authorized admins can opt in to print them for confidential distribution.</div>
           </div>
           <span class="bulk-badge active">One click</span>
         </div>
@@ -78,6 +78,10 @@
           <div class="col-12 d-flex flex-wrap gap-2 align-items-center">
             <button class="btn btn-dark" type="submit"><i class="bi bi-printer"></i> Generate all cards PDF</button>
             <a class="btn btn-outline-dark" href="{{ url_for('bulk.preview_cards', target='all', ensure_cards='1', layout='4') }}">Preview all cards</a>
+            <label class="form-check form-check-inline mb-0">
+              <input class="form-check-input" type="checkbox" name="include_pin" value="1">
+              <span class="form-check-label">Include card PINs in PDF (confidential)</span>
+            </label>
             <span class="bulk-help">Existing cards are reused. Missing cards are issued as pending activation.</span>
           </div>
         </form>

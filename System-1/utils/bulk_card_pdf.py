@@ -371,11 +371,15 @@ def _draw_card(c, x: float, y: float, w: float, h: float, card: dict,
     _draw_fitted(c, "ACCOUNT REFERENCE", px(5), py(3.4), FONT_BOLD, fs(3.3),
                  30 * mm * unit, uppercase=True, min_size=2.5)
     reference = _safe(card.get("card_reference"), 32)
-    _draw_fitted(c, "REF " + reference, px(45.0), py(5.8), FONT_BOLD, fs(3.7),
+    ref_y = 7.8 if include_pin else 5.8
+    _draw_fitted(c, "REF " + reference, px(45.0), py(ref_y), FONT_BOLD, fs(3.7),
                  15.0 * mm * unit, min_size=2.8)
-    if include_pin and pin:
-        _draw_fitted(c, "PIN " + str(pin), px(45.0), py(3.4), FONT_BOLD, fs(4.2),
-                     15.0 * mm * unit, min_size=3.2)
+    if include_pin:
+        _draw_fitted(c, "CARD PIN", px(45.0), py(5.3), FONT_BOLD, fs(3.4),
+                     15.0 * mm * unit, uppercase=True, min_size=2.5)
+        _draw_fitted(c, str(pin) if pin else "NOT AVAILABLE", px(45.0), py(3.3),
+                     FONT_BOLD, fs(5.2 if pin else 3.4), 15.0 * mm * unit,
+                     min_size=2.6)
     elif card.get("activation_status") == "pending" or card.get("pin_set") is False:
         _draw_fitted(c, "PIN: ACTIVATION REQUIRED", px(45.0), py(3.4),
                      FONT_BOLD, fs(3.2), 15.0 * mm * unit, min_size=2.5)

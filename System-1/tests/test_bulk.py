@@ -2,6 +2,8 @@
 
 import io
 import re
+import shutil
+import subprocess
 
 import pytest
 
@@ -31,6 +33,9 @@ def test_bulk_pages_require_admin(admin_client, client, make_user):
     client.post("/auth/login", data={"email": "bulknormal@example.com",
                                      "password": "UserPass123"})
     assert client.get("/admin/bulk").status_code == 302
+    assert client.post("/admin/bulk/cards/pdf", data={
+        "target": "all", "include_pin": "1", "layout": "4",
+    }).status_code == 302
 
 
 def test_bulk_account_generation_route_creates_unique_accounts_and_credentials(admin_client):
@@ -192,6 +197,70 @@ def test_card_pdf_all_layouts_and_page_counts(admin_client, make_user):
             assert response.status_code == 200
             assert response.data.startswith(b"%PDF")
             assert _pdf_pages(response.data) == (len(users) + per_page - 1) // per_page
+
+
+def test_bulk_pin_pdf_is_admin_opt_in_and_audited(admin_client, make_user):
+    users = [make_user(f"pinprint{i}", balance=75) for i in range(2)]
+    admin_client.post("/admin/bulk/cards/generate", data={
+        "target": "selected", "user_ids": [str(user.id) for user in users]})
+    batch = _batch("cards")
+    _, credentials = get_credentials(batch["batch_id"])
+    pins = {row["card_number"]: row["initial_pin"] for row in credentials}
+    cards = [next(card for card in DebitCard.get_all() if card.user_id == user.id)
+             for user in users]
+    assert all(card.card_number in pins for card in cards)
+
+    default = admin_client.post("/admin/bulk/cards/pdf", data={
+        "user_ids": [str(user.id) for user in users], "layout": "1",
+        "orientation": "portrait", "design": "classic", "ensure_cards": "1",
+        "cutting_guides": "1",
+    })
+    assert default.status_code == 200
+    assert default.data.startswith(b"%PDF")
+    default_audit = db.find_all("audit_log")[-1]
+    assert default_audit["action"] == "bulk_cards_pdf_created"
+    assert default_audit["details"]["include_pin"] == "False"
+
+    included = admin_client.post("/admin/bulk/cards/pdf", data={
+        "user_ids": [str(user.id) for user in users], "layout": "1",
+        "orientation": "portrait", "design": "classic", "ensure_cards": "1",
+        "cutting_guides": "1", "include_pin": "1",
+    })
+    assert included.status_code == 200
+    assert included.data.startswith(b"%PDF")
+    included_audit = db.find_all("audit_log")[-1]
+    assert included_audit["action"] == "bulk_cards_pdf_created"
+    assert included_audit["details"]["include_pin"] == "True"
+
+    if shutil.which("pdftotext"):
+        text = subprocess.run(
+            ["pdftotext", "-layout", "-", "-"], input=included.data,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True,
+        ).stdout.decode("utf-8")
+        pages = [page for page in text.split("\f") if page.strip()]
+        assert len(pages) == len(cards)
+        for card in cards:
+            grouped = " ".join(card.card_number[i:i + 4]
+                               for i in range(0, len(card.card_number), 4))
+            page = next((item for item in pages if grouped in item), None)
+            assert page is not None
+            assert "CARD PIN" in page
+            assert pins[card.card_number] in page
+
+
+def test_bulk_pin_pdf_refuses_cards_without_print_pin(admin_client, make_user):
+    user = make_user("pinmissing", balance=25)
+    admin_client.post("/admin/bulk/cards/generate", data={
+        "target": "selected", "user_ids": [str(user.id)]})
+    card = next(card for card in DebitCard.get_all() if card.user_id == user.id)
+    db.update_one("debit_cards", {"id": card.id}, {"pin_print_enc": None})
+
+    response = admin_client.post("/admin/bulk/cards/pdf", data={
+        "user_ids": [str(user.id)], "layout": "4", "ensure_cards": "1",
+        "include_pin": "1",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert b"no printable PIN is stored" in response.data
 
 
 def test_preview_and_print_all_workflow(admin_client, make_user):

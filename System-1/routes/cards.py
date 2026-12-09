@@ -560,9 +560,13 @@ def card_pdf(card_type, card_number):
                 pass
             return response
 
-        return send_file(path, mimetype='application/pdf', as_attachment=True,
-                         download_name=f'cfb-{card_type}-card-{card_number[-4:]}.pdf',
-                         max_age=0, conditional=False, etag=False)
+        audit('card_pdf_generated', card_type=card_type,
+              card_number_last4=card_number[-4:], include_pin=include_pin)
+        response = send_file(path, mimetype='application/pdf', as_attachment=True,
+                             download_name=f'cfb-{card_type}-card-{card_number[-4:]}.pdf',
+                             max_age=0, conditional=False, etag=False)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
     except Exception:
         logger.exception('Card PDF generation failed')
         try:

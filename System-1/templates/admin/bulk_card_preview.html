@@ -4,12 +4,15 @@
 {% block content %}
 <div class="container-fluid py-4"><div class="bulk-shell">
   <div class="bulk-header">
-    <div><div class="bulk-kicker">Print workflow</div><h2>Card preview</h2><div class="bulk-help">{{ cards|length }} card(s) selected. Review layout and generate the print-ready PDF. No PIN or password is printed.</div></div>
+    <div><div class="bulk-kicker">Print workflow</div><h2>Card preview</h2><div class="bulk-help">{{ cards|length }} card(s) selected. Review layout and generate the print-ready PDF. PINs are excluded by default and can be included only by an authorized administrator.</div></div>
     <div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.bulk_cards') }}">Back to cards</a><a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.dashboard') }}">Bulk home</a></div>
   </div>
 
   {% if summary and summary.created_count %}
   <div class="bulk-alert">Created {{ summary.created_count }} missing card(s). {% if summary.credentials_available %}<a href="{{ url_for('bulk.credentials', batch_id=summary.batch_id) }}">Open one-time activation credentials</a>.{% endif %}</div>
+  {% endif %}
+  {% if include_pin %}
+  <div class="bulk-alert"><strong>Confidential PDF:</strong> each card will print its assigned CARD PIN. Generate, distribute and store the PDF as a confidential document.</div>
   {% endif %}
 
   <form method="POST" action="{{ url_for('bulk.preview_cards') }}" class="bulk-toolbar">
@@ -20,6 +23,7 @@
     <div><label class="form-label">Orientation</label><select class="form-select" name="orientation"><option value="portrait" {% if orientation == 'portrait' %}selected{% endif %}>Portrait</option><option value="landscape" {% if orientation == 'landscape' %}selected{% endif %}>Landscape</option></select></div>
     <div><label class="form-label">Design</label><select class="form-select" name="design">{% for value in ['classic','premium','heritage','minimal'] %}<option value="{{ value }}" {% if design == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}</select></div>
     <div><label class="form-label">Cutting guides</label><select class="form-select" name="cutting_guides"><option value="1" {% if cutting_guides %}selected{% endif %}>Include</option><option value="0" {% if not cutting_guides %}selected{% endif %}>Hide</option></select></div>
+    <div><label class="form-label">Card PINs</label><select class="form-select" name="include_pin"><option value="0" {% if not include_pin %}selected{% endif %}>Exclude</option><option value="1" {% if include_pin %}selected{% endif %}>Include in PDF (confidential)</option></select></div>
     <button class="btn btn-outline-dark" type="submit">Update preview</button>
     <button class="btn btn-dark" type="submit" formaction="{{ url_for('bulk.cards_pdf') }}"><i class="bi bi-file-earmark-pdf"></i> Generate PDF</button>
   </form>
@@ -37,7 +41,7 @@
         <div class="row"><div><div class="label">ACCOUNT</div><div class="value">{{ card.account_number }}</div></div><div><div class="label">STATUS</div><div class="value">{{ 'PENDING' if card.activation_status == 'pending' or not card.pin_set else 'ACTIVE' }}</div></div></div>
         <div class="qr">{% if card.qr_data %}<img src="{{ card.qr_data }}" alt="Card QR">{% endif %}</div>
         <div class="ref">REF {{ card.card_reference }}</div>
-        <div class="pin">PIN: {{ 'ACTIVATION REQUIRED' if card.activation_status == 'pending' or not card.pin_set else 'PRIVATE' }}</div>
+        <div class="pin">{% if include_pin %}PIN: INCLUDED IN PDF{% else %}PIN: {{ 'ACTIVATION REQUIRED' if card.activation_status == 'pending' or not card.pin_set else 'PRIVATE' }}{% endif %}</div>
       </div>
       <div class="bulk-help mt-1">{{ card.full_name }} · {{ card.username }} · {{ card.card_reference }}</div>
     </div>
