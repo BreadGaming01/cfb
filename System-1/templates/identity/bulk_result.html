@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/identity.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="identity-shell">
+    <header class="identity-header">
+        <div>
+            <div class="identity-kicker">Admin Panel &middot; Bulk Identity Cards &middot; Result</div>
+            <h1 class="h3 mb-1">Bulk job ready</h1>
+            <div class="identity-note">Job <span class="identity-code">{{ job.job_id }}</span> &middot; created {{ job.created_at[:19]|replace('T', ' ') }} UTC</div>
+        </div>
+        <div class="identity-actions-row">
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.admin_dashboard') }}"><i class="bi bi-arrow-left"></i> Registry</a>
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.admin_bulk') }}"><i class="bi bi-collection"></i> New bulk job</a>
+        </div>
+    </header>
+
+    <div class="identity-summary-grid">
+        <div class="box"><div class="big">{{ summary.selected }}</div><div class="label">Selected users</div></div>
+        <div class="box"><div class="big">{{ summary.generated }}</div><div class="label">New cards</div></div>
+        <div class="box"><div class="big">{{ summary.reused }}</div><div class="label">Existing cards</div></div>
+        <div class="box"><div class="big">{{ summary.failed }}</div><div class="label">Failures</div></div>
+        <div class="box"><div class="big">{{ summary.pages }}</div><div class="label">A4 pages</div></div>
+    </div>
+
+    {% if summary.failures %}
+    <div class="identity-alert">
+        <strong>Failures:</strong>
+        <ul class="mb-0 mt-2">
+            {% for failure in summary.failures %}<li>{{ failure.username }} (user {{ failure.user_id }}): {{ failure.error }}</li>{% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    <div class="identity-panel">
+        <h3 class="h6">Generation summary</h3>
+        <dl class="row small mb-0">
+            <dt class="col-sm-4">Job ID</dt><dd class="col-sm-8 identity-code">{{ job.job_id }}</dd>
+            <dt class="col-sm-4">Users in job</dt><dd class="col-sm-8">{{ job.user_ids|length }}</dd>
+            <dt class="col-sm-4">Cards in PDF</dt><dd class="col-sm-8">{{ summary.cards }}</dd>
+            <dt class="col-sm-4">Layout</dt><dd class="col-sm-8">{{ options.layout }} per page &middot; {{ options.orientation }} &middot; {{ options.design }}</dd>
+            <dt class="col-sm-4">Cutting guides</dt><dd class="col-sm-8">{{ 'Yes' if options.cutting_guides else 'No' }}</dd>
+            <dt class="col-sm-4">QR codes</dt><dd class="col-sm-8">{{ 'Yes' if options.include_qr else 'No' }}</dd>
+            <dt class="col-sm-4">Skipped</dt><dd class="col-sm-8">0</dd>
+        </dl>
+        <div class="identity-actions-row">
+            <a class="btn btn-dark" href="{{ url_for('identity.bulk_pdf', job_id=job.job_id) }}"><i class="bi bi-file-earmark-arrow-down"></i> Download bulk PDF</a>
+            <a class="btn btn-outline-dark" href="{{ url_for('identity.bulk_pdf', job_id=job.job_id) }}" target="_blank" rel="noopener"><i class="bi bi-printer"></i> Open / print PDF</a>
+        </div>
+        <p class="identity-note mt-3 mb-0">The PDF is generated on download from the current card records and uses the same central renderer as individual cards. The file is streamed from a temporary path and deleted after the response.</p>
+    </div>
+</div>
+{% endblock %}

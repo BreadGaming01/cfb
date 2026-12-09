@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/identity.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="identity-shell">
+    <header class="identity-header">
+        <div>
+            <div class="identity-kicker">Admin Panel &middot; Bulk Identity Cards</div>
+            <h1 class="h3 mb-1">Bulk Identity Card Generator</h1>
+            <div class="identity-note">Choose users, configure the print sheet, preview the exact cards, then generate one A4 PDF. Existing cards are reused; missing cards are created once.</div>
+        </div>
+        <div class="identity-actions-row">
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.admin_dashboard') }}"><i class="bi bi-arrow-left"></i> Registry</a>
+        </div>
+    </header>
+
+    <form method="GET" action="{{ url_for('identity.admin_bulk') }}" class="identity-filters">
+        <div>
+            <label class="form-label" for="q">Search</label>
+            <input class="form-control form-control-sm" id="q" name="q" value="{{ filters.q }}" placeholder="Name, username, ID, account">
+        </div>
+        <div>
+            <label class="form-label" for="category">Category</label>
+            <select class="form-select form-select-sm" id="category" name="category">
+                <option value="">All categories</option>
+                {% for category in categories %}<option value="{{ category }}" {% if filters.category == category %}selected{% endif %}>{{ category|title }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label" for="account_status">Account</label>
+            <select class="form-select form-select-sm" id="account_status" name="account_status">
+                <option value="">All accounts</option>
+                {% for value in ['active', 'inactive', 'frozen'] %}<option value="{{ value }}" {% if filters.account_status == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label" for="card_status">Card status</label>
+            <select class="form-select form-select-sm" id="card_status" name="card_status">
+                <option value="">All card states</option>
+                {% for value in ['active', 'inactive', 'suspended', 'revoked', 'missing'] %}<option value="{{ value }}" {% if filters.card_status == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label" for="generation_status">Generation</label>
+            <select class="form-select form-select-sm" id="generation_status" name="generation_status">
+                <option value="">All</option>
+                <option value="generated" {% if filters.generation_status == 'generated' %}selected{% endif %}>Generated</option>
+                <option value="missing" {% if filters.generation_status == 'missing' %}selected{% endif %}>Awaiting generation</option>
+            </select>
+        </div>
+        <div>
+            <button class="btn btn-dark btn-sm" type="submit"><i class="bi bi-funnel"></i> Filter</button>
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.admin_bulk') }}">Reset</a>
+        </div>
+    </form>
+
+    <form method="POST" action="{{ url_for('identity.admin_bulk') }}" id="identity-bulk-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="q" value="{{ filters.q }}">
+        <input type="hidden" name="category" value="{{ filters.category }}">
+        <input type="hidden" name="account_status" value="{{ filters.account_status }}">
+        <input type="hidden" name="card_status" value="{{ filters.card_status }}">
+        <input type="hidden" name="generation_status" value="{{ filters.generation_status }}">
+
+        <div class="identity-panel">
+            <div class="d-flex flex-wrap justify-content-between gap-2 align-items-end">
+                <div>
+                    <h3 class="h6 mb-1">1. User selection</h3>
+                    <div class="identity-note">{{ rows|length }} user{{ '' if rows|length == 1 else 's' }} in the current filter.</div>
+                </div>
+                <div class="d-flex gap-2 align-items-end">
+                    <div>
+                        <label class="form-label" for="target">Selection mode</label>
+                        <select class="form-select form-select-sm" id="target" name="target">
+                            <option value="all" {% if filters.target == 'all' %}selected{% endif %}>All filtered users</option>
+                            <option value="selected" {% if filters.target == 'selected' %}selected{% endif %}>Only checked users</option>
+                            <option value="no_card" {% if filters.target == 'no_card' %}selected{% endif %}>Users awaiting a card</option>
+                            <option value="active" {% if filters.target == 'active' %}selected{% endif %}>Active accounts</option>
+                            <option value="inactive" {% if filters.target == 'inactive' %}selected{% endif %}>Inactive / frozen accounts</option>
+                        </select>
+                    </div>
+                    <div class="identity-note"><strong id="selected-count">0</strong> checked <span id="selected-hint"></span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="table-responsive identity-panel">
+            <table class="identity-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" id="select-all" aria-label="Select all visible users"></th>
+                        <th>User</th><th>Username</th><th>ID</th><th>Category</th><th>Account</th><th>Card</th><th>Photo</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                    {% set user = row.user %}
+                    {% set card = row.card %}
+                    <tr>
+                        <td><input type="checkbox" class="identity-user-check" name="user_ids" value="{{ user.id }}" aria-label="Select {{ user.display_name }}"></td>
+                        <td><strong>{{ user.display_name }}</strong></td>
+                        <td class="mono">{{ user.username }}</td>
+                        <td class="mono">{{ user.id }}</td>
+                        <td>{{ (user.account_category or '—')|title }}</td>
+                        <td><span class="identity-pill {% if user.account_status == 'active' and not user.is_frozen %}identity-pill--active{% endif %}">{{ 'frozen' if user.is_frozen else user.account_status }}</span></td>
+                        <td>{% if card %}<span class="identity-pill {% if card.status == 'active' %}identity-pill--active{% endif %}">{{ card.status }}</span>{% else %}<span class="identity-pill identity-pill--missing">Missing</span>{% endif %}</td>
+                        <td>{{ 'Yes' if user.profile_photo else 'No' }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="8" class="text-center py-4"><strong>No users match the current filter.</strong></td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="identity-panel">
+            <h3 class="h6 mb-1">2. Print layout</h3>
+            <div class="identity-bulk-options">
+                <div>
+                    <label class="form-label" for="layout">Cards per A4 page</label>
+                    <select class="form-select form-select-sm" id="layout" name="layout">
+                        {% for value in ['1', '2', '4', '6', '8'] %}<option value="{{ value }}" {% if options.layout == value %}selected{% endif %}>{{ value }} per page{% if value in ['6','8'] %} (landscape){% endif %}</option>{% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label" for="orientation">Page orientation</label>
+                    <select class="form-select form-select-sm" id="orientation" name="orientation">
+                        <option value="portrait" {% if options.orientation == 'portrait' %}selected{% endif %}>Portrait</option>
+                        <option value="landscape" {% if options.orientation == 'landscape' %}selected{% endif %}>Landscape</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label" for="design">Card design</label>
+                    <select class="form-select form-select-sm" id="design" name="design">
+                        <option value="institutional" {% if options.design == 'institutional' %}selected{% endif %}>Institutional</option>
+                        <option value="classic" {% if options.design == 'classic' %}selected{% endif %}>Classic</option>
+                        <option value="minimal" {% if options.design == 'minimal' %}selected{% endif %}>Minimal</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label" for="preview_theme">Preview screen</label>
+                    <select class="form-select form-select-sm" id="preview_theme" name="preview_theme">
+                        <option value="light" {% if options.preview_theme == 'light' %}selected{% endif %}>White print preview</option>
+                        <option value="dark" {% if options.preview_theme == 'dark' %}selected{% endif %}>Dark screen preview</option>
+                    </select>
+                </div>
+                <div class="identity-check"><input type="checkbox" id="cutting_guides" name="cutting_guides" value="1" {% if options.cutting_guides %}checked{% endif %}><label for="cutting_guides">Cutting guides</label></div>
+                <div class="identity-check"><input type="checkbox" id="include_qr" name="include_qr" value="1" {% if options.include_qr %}checked{% endif %}><label for="include_qr">Verification QR</label></div>
+            </div>
+            <div class="identity-note mt-2">Card size is fixed at 60 &times; 95 mm for every card and every page. The PDF is always white-background, black-ink and printer-first; the dark option affects only the HTML preview.</div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-dark" type="submit" name="action" value="preview"><i class="bi bi-eye"></i> Preview cards</button>
+            <button class="btn btn-outline-dark" type="submit" name="action" value="generate" onclick="return confirm('Generate cards for the selected users and create a bulk PDF job?');"><i class="bi bi-file-earmark-pdf"></i> Generate bulk PDF</button>
+            <span class="identity-note align-self-center">Limit: {{ max_bulk }} users per operation. Failures are reported; no partial PDF is created.</span>
+        </div>
+    </form>
+</div>
+
+<script>
+(function () {
+    const checks = Array.from(document.querySelectorAll('.identity-user-check'));
+    const all = document.getElementById('select-all');
+    const count = document.getElementById('selected-count');
+    const hint = document.getElementById('selected-hint');
+    const target = document.getElementById('target');
+    const modeNotes = {
+        all: 'all filtered users will be included',
+        no_card: 'all filtered users awaiting a card will be included',
+        active: 'all active accounts in this filter will be included',
+        inactive: 'all inactive or frozen accounts in this filter will be included'
+    };
+    function update() {
+        const n = checks.filter(c => c.checked).length;
+        if (count) count.textContent = n;
+        if (hint && target) {
+            hint.textContent = target.value === 'selected'
+                ? (n === 0 ? '· choose at least one user' : '')
+                : '· ' + (modeNotes[target.value] || '');
+        }
+        if (all) {
+            all.checked = checks.length > 0 && n === checks.length;
+            all.indeterminate = n > 0 && n < checks.length;
+        }
+    }
+    if (all) all.addEventListener('change', function () {
+        checks.forEach(c => { c.checked = all.checked; });
+        update();
+    });
+    if (target) target.addEventListener('change', update);
+    checks.forEach(c => c.addEventListener('change', update));
+    update();
+})();
+</script>
+{% endblock %}

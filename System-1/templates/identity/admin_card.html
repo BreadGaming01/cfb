@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% from "identity/_card.html" import identity_card %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/identity.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="identity-shell">
+    <header class="identity-header no-print">
+        <div>
+            <div class="identity-kicker">Admin Panel &middot; Identity Card</div>
+            <h1 class="h3 mb-1">{{ user.display_name }}</h1>
+            <div class="identity-note">{{ user.username }} &middot; user ID {{ user.id }} &middot; account {{ user.account_number }}</div>
+        </div>
+        <div class="identity-actions-row">
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.admin_dashboard') }}"><i class="bi bi-arrow-left"></i> Registry</a>
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.admin_bulk') }}"><i class="bi bi-collection"></i> Bulk</a>
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.admin_card', user_id=user.id, theme='dark' if theme != 'dark' else 'light') }}"><i class="bi bi-circle-half"></i> {{ 'Light' if theme == 'dark' else 'Dark' }} preview</a>
+            {% if card_record %}
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.verify', token=card_record.verification_token) }}" target="_blank" rel="noopener"><i class="bi bi-qr-code"></i> Verification page</a>
+            {% endif %}
+        </div>
+    </header>
+
+    <div class="row g-4">
+        <div class="col-lg-6 identity-print-area">
+            {{ identity_card(card, theme=theme, printable=true) }}
+        </div>
+        <div class="col-lg-6 no-print">
+            <div class="identity-panel">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                    <div>
+                        <div class="identity-kicker">Card control</div>
+                        <h2 class="h4 mb-1">{{ card.status }}</h2>
+                    </div>
+                    {% if card_record %}
+                    <span class="identity-pill {% if card_record.status == 'active' %}identity-pill--active{% endif %}">{{ card_record.status }}</span>
+                    {% endif %}
+                </div>
+                {% if not card_record %}
+                <div class="identity-alert">This user does not have an identity card yet.</div>
+                <form method="POST" action="{{ url_for('identity.admin_generate', user_id=user.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="btn btn-dark" type="submit"><i class="bi bi-plus-lg"></i> Generate identity card</button>
+                </form>
+                {% else %}
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <a class="btn btn-dark btn-sm" href="{{ url_for('identity.admin_card_pdf', user_id=user.id) }}"><i class="bi bi-download"></i> Download PDF</a>
+                    <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.admin_card_pdf', user_id=user.id, download=0) }}" target="_blank" rel="noopener"><i class="bi bi-printer"></i> Print / Open PDF</a>
+                    <form method="POST" action="{{ url_for('identity.admin_generate', user_id=user.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="regenerate" value="1">
+                        <button class="btn btn-outline-dark btn-sm" type="submit" onclick="return confirm('Regenerate this card and issue a new card number?');"><i class="bi bi-arrow-clockwise"></i> Regenerate</button>
+                    </form>
+                </div>
+                <div class="row g-2 small mb-3">
+                    <div class="col-6"><strong>Card number</strong><div class="identity-code">{{ card.card_number }}</div></div>
+                    <div class="col-6"><strong>Version</strong><div>{{ card_record.version }}</div></div>
+                    <div class="col-6"><strong>Issued</strong><div>{{ card.issued_at }}</div></div>
+                    <div class="col-6"><strong>Expires</strong><div>{{ card.expires_at }}</div></div>
+                    <div class="col-6"><strong>Identity no.</strong><div>{{ card.identity_number }}</div></div>
+                    <div class="col-6"><strong>Account</strong><div>{{ card.account_number }}</div></div>
+                </div>
+                <form method="POST" action="{{ url_for('identity.admin_status', user_id=user.id) }}" class="d-flex gap-2 align-items-end">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="flex-grow-1">
+                        <label class="form-label" for="status">Card status</label>
+                        <select class="form-select form-select-sm" id="status" name="status">
+                            {% for status in statuses %}<option value="{{ status }}" {% if card_record.status == status %}selected{% endif %}>{{ status|title }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <button class="btn btn-dark btn-sm" type="submit">Update status</button>
+                </form>
+                {% endif %}
+            </div>
+
+            {% if card_record %}
+            <div class="identity-panel">
+                <h3 class="h6">Card information</h3>
+                <form method="POST" action="{{ url_for('identity.admin_update', user_id=user.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label" for="department">Department (optional)</label>
+                            <input class="form-control form-control-sm" id="department" name="department" value="{{ card_record.department }}" maxlength="80" placeholder="Leave blank if not applicable">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="designation">Designation (optional)</label>
+                            <input class="form-control form-control-sm" id="designation" name="designation" value="{{ card_record.designation }}" maxlength="80" placeholder="Defaults to account role">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="issued_at">Issue date</label>
+                            <input class="form-control form-control-sm" id="issued_at" name="issued_at" type="date" value="{{ card_record.issued_at[:10] }}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="expires_at">Expiry date</label>
+                            <input class="form-control form-control-sm" id="expires_at" name="expires_at" type="date" value="{{ card_record.expires_at[:10] }}">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="notes">Administrative note (not printed)</label>
+                            <input class="form-control form-control-sm" id="notes" name="notes" value="{{ card_record.notes }}" maxlength="300">
+                        </div>
+                    </div>
+                    <button class="btn btn-dark btn-sm mt-3" type="submit">Save card information</button>
+                </form>
+            </div>
+            {% endif %}
+
+            <div class="identity-panel">
+                <h3 class="h6">Card history</h3>
+                {% if events %}
+                <ul class="list-unstyled identity-history mb-0">
+                    {% for event in events %}
+                    <li>
+                        <strong>{{ event.action|replace('_', ' ')|title }}</strong>
+                        <span class="muted"> &middot; {{ event.timestamp[:19]|replace('T', ' ') }} UTC &middot; actor {{ event.actor_id or 'system' }}</span>
+                        {% if event.card_number %}<div class="mono">{{ event.card_number }}</div>{% endif %}
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <div class="identity-note">No card history yet.</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

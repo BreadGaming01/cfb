@@ -159,6 +159,40 @@ behaviour: the PIN is the authorisation factor. A cardholder who does not want t
 lock the card, and administrators can still suspend or archive it. Card numbers and PINs
 are shown only to the signed-in card owner, never in public pages or API lookups.
 
+## Identity cards
+
+Every user has a private application identity card, separate from debit, prepaid and
+credit cards. The card is generated from the current account profile and contains the
+cardholder's name, CIF/identity number, account number, role and category, plus an
+optional photo. It never contains a password, PIN, session token, balance or
+transaction history.
+
+- Users open **My Identity Card** from the sidebar or dashboard and can preview the
+  card, download a 60 x 95 mm CR80-style PDF, print it, refresh it from their current
+  profile, or open the QR verification page.
+- Administrators manage every card from **Admin -> Identity Cards**: search and filter
+  the registry, generate or regenerate a card, update issue/expiry dates, department,
+  designation and notes, and change the lifecycle status (active, inactive, suspended,
+  revoked).
+- **Bulk Identity Card Generator** renders selected users, active accounts, inactive
+  accounts, users awaiting a card, or all filtered users. It supports 1, 2, 4, 6 or 8
+  cards per A4 page, portrait or landscape, cutting guides and verification QR codes.
+  A preview is shown before generation. Existing cards are reused; missing cards are
+  created once. A failure produces no partial PDF.
+- Each card has a random verification token. The public verification page shows only
+  the cardholder name, card number, organization, credential type, dates, role and
+  status. It never exposes the account number, CIF, balance or transactions.
+- Set `PUBLIC_BASE_URL` to the exact address users will scan when the app is behind a
+  reverse proxy or port forwarder. Without it, the QR uses the request host.
+- Identity cards, their history and bulk jobs are included in the encrypted database
+  backup and are cleared by **Admin -> Reset System** together with the rest of the
+  application data. Administrators are preserved by the reset.
+
+All card generation, status changes and bulk downloads require an authenticated
+administrator. User and administrator mutations require CSRF validation. Card PDFs are
+served with `Cache-Control: no-store` and are written to a temporary file that is
+deleted after the response.
+
 ## Payments, movies, autopay, and payroll
 
 - **Scan & Pay** (`/pay`) accepts a user QR, account number, or any card QR. It can pay

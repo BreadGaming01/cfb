@@ -187,6 +187,7 @@ def create_app(config: dict | None = None) -> Flask:
     from routes.courses import courses_bp
     from routes.email_test import email_test_bp
     from routes.gamification import gamification_bp
+    from routes.identity import identity_bp
     from routes.loans import loans_bp
     from routes.mini_games import mini_games_bp
     from routes.movies import movies_bp
@@ -222,6 +223,7 @@ def create_app(config: dict | None = None) -> Flask:
     app.register_blueprint(autopay_bp)
     app.register_blueprint(movies_bp)
     app.register_blueprint(gamification_bp)
+    app.register_blueprint(identity_bp)
     app.register_blueprint(mini_games_bp)
     app.register_blueprint(courses_bp)
     app.register_blueprint(payment_api_bp)

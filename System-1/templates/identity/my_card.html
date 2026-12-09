@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "identity/_card.html" import identity_card %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/identity.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="identity-shell">
+    <header class="identity-header no-print">
+        <div>
+            <div class="identity-kicker">My Account &middot; My Identity Card</div>
+            <h1 class="h3 mb-1">Private Application Credential</h1>
+            <div class="identity-note">Your identity card is generated from your current account profile. It is a private application credential, not a government-issued document.</div>
+        </div>
+        <div class="identity-actions-row">
+            <a class="btn btn-dark btn-sm" href="{{ url_for('identity.my_card_pdf') }}">
+                <i class="bi bi-file-earmark-arrow-down"></i> Download PDF
+            </a>
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.my_card_pdf', download=0) }}" target="_blank" rel="noopener">
+                <i class="bi bi-printer"></i> Print / Open PDF
+            </a>
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.my_card', theme='dark' if theme != 'dark' else 'light') }}">
+                <i class="bi bi-circle-half"></i> {{ 'Light preview' if theme == 'dark' else 'Dark preview' }}
+            </a>
+        </div>
+    </header>
+
+    <div class="row g-4">
+        <div class="col-lg-6 identity-print-area">
+            {{ identity_card(card, theme=theme, printable=true) }}
+        </div>
+        <div class="col-lg-6 no-print">
+            <div class="identity-panel">
+                <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                    <div>
+                        <div class="identity-kicker">Card status</div>
+                        <h2 class="h4 mb-1">{{ card.status }}</h2>
+                    </div>
+                    <span class="identity-pill {% if card.status == 'ACTIVE' %}identity-pill--active{% endif %}">{{ card.status }}</span>
+                </div>
+                <dl class="row small mb-3">
+                    <dt class="col-5">Cardholder</dt><dd class="col-7 fw-bold">{{ card.full_name }}</dd>
+                    <dt class="col-5">Card number</dt><dd class="col-7 fw-bold font-monospace">{{ card.card_number }}</dd>
+                    <dt class="col-5">Identity number</dt><dd class="col-7 fw-bold">{{ card.identity_number }}</dd>
+                    <dt class="col-5">Account number</dt><dd class="col-7 fw-bold">{{ card.account_number }}</dd>
+                    <dt class="col-5">Role</dt><dd class="col-7 fw-bold">{{ card.designation }}</dd>
+                    <dt class="col-5">Issued</dt><dd class="col-7 fw-bold">{{ card.issued_at }}</dd>
+                    <dt class="col-5">Expires</dt><dd class="col-7 fw-bold">{{ card.expires_at }}</dd>
+                    <dt class="col-5">Version</dt><dd class="col-7 fw-bold">{{ card.version }}</dd>
+                </dl>
+                <div class="d-flex flex-wrap gap-2">
+                    <form method="POST" action="{{ url_for('identity.refresh_my_card') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-dark btn-sm">
+                            <i class="bi bi-arrow-clockwise"></i> Refresh card information
+                        </button>
+                    </form>
+                    <a class="btn btn-outline-dark btn-sm" href="{{ card.qr_payload }}" target="_blank" rel="noopener">
+                        <i class="bi bi-qr-code"></i> Open verification page
+                    </a>
+                </div>
+                <p class="identity-note mt-3 mb-0">
+                    The QR code contains only a private verification link. It never contains a password, PIN, session token or balance.
+                </p>
+            </div>
+
+            <div class="identity-panel">
+                <h3 class="h6">Recent card history</h3>
+                {% if events %}
+                <ul class="list-unstyled identity-history mb-0">
+                    {% for event in events %}
+                    <li>
+                        <strong>{{ event.action|replace('_', ' ')|title }}</strong>
+                        <span class="muted"> &middot; {{ event.timestamp[:19]|replace('T', ' ') }} UTC</span>
+                        {% if event.card_number %}<div class="mono">{{ event.card_number }}</div>{% endif %}
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <div class="identity-note">No card history yet.</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

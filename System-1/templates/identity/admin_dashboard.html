@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/identity.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="identity-shell">
+    <header class="identity-header">
+        <div>
+            <div class="identity-kicker">Admin Panel &middot; Identity Card Management</div>
+            <h1 class="h3 mb-1">Private Identity Card Registry</h1>
+            <div class="identity-note">Centralized card lifecycle, generation, status, history and bulk printing. Cards contain only the data held on the user account.</div>
+        </div>
+        <div class="identity-actions-row">
+            <a class="btn btn-dark btn-sm" href="{{ url_for('identity.admin_bulk') }}">
+                <i class="bi bi-collection"></i> Bulk Generator
+            </a>
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('admin.admin_dashboard') }}">
+                <i class="bi bi-arrow-left"></i> Admin Dashboard
+            </a>
+        </div>
+    </header>
+
+    <div class="identity-stat-grid">
+        <div class="identity-stat"><div class="value">{{ stats.total_users }}</div><div class="label">Registered users</div></div>
+        <div class="identity-stat"><div class="value">{{ stats.active_cards }}</div><div class="label">Active cards</div></div>
+        <div class="identity-stat"><div class="value">{{ stats.inactive_cards }}</div><div class="label">Inactive cards</div></div>
+        <div class="identity-stat"><div class="value">{{ stats.total_cards_generated }}</div><div class="label">Cards generated</div></div>
+        <div class="identity-stat"><div class="value">{{ stats.awaiting_generation }}</div><div class="label">Awaiting generation</div></div>
+        <div class="identity-stat"><div class="value">{{ stats.bulk_operations }}</div><div class="label">Bulk operations</div></div>
+        <div class="identity-stat"><div class="value" style="font-size:.9rem;">{{ stats.last_generation[:10] if stats.last_generation else '—' }}</div><div class="label">Last generation</div></div>
+    </div>
+
+    <form method="GET" action="{{ url_for('identity.admin_dashboard') }}" class="identity-filters">
+        <div>
+            <label class="form-label" for="q">Search</label>
+            <input class="form-control form-control-sm" id="q" name="q" value="{{ filters.q }}" placeholder="Name, username, ID, account">
+        </div>
+        <div>
+            <label class="form-label" for="category">Category</label>
+            <select class="form-select form-select-sm" id="category" name="category">
+                <option value="">All categories</option>
+                {% for category in categories %}<option value="{{ category }}" {% if filters.category == category %}selected{% endif %}>{{ category|title }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label" for="account_status">Account</label>
+            <select class="form-select form-select-sm" id="account_status" name="account_status">
+                <option value="">All accounts</option>
+                {% for value in ['active', 'inactive', 'frozen'] %}<option value="{{ value }}" {% if filters.account_status == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label" for="card_status">Card status</label>
+            <select class="form-select form-select-sm" id="card_status" name="card_status">
+                <option value="">All card states</option>
+                {% for value in ['active', 'inactive', 'suspended', 'revoked', 'missing'] %}<option value="{{ value }}" {% if filters.card_status == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label" for="generation_status">Generation</label>
+            <select class="form-select form-select-sm" id="generation_status" name="generation_status">
+                <option value="">All</option>
+                <option value="generated" {% if filters.generation_status == 'generated' %}selected{% endif %}>Generated</option>
+                <option value="missing" {% if filters.generation_status == 'missing' %}selected{% endif %}>Awaiting generation</option>
+            </select>
+        </div>
+        <div>
+            <button class="btn btn-dark btn-sm" type="submit"><i class="bi bi-search"></i> Filter</button>
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.admin_dashboard') }}">Reset</a>
+        </div>
+    </form>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <div class="identity-note"><strong>{{ pagination.total }}</strong> user{{ '' if pagination.total == 1 else 's' }} matched &middot; showing {{ pagination.start }}–{{ pagination.end }}</div>
+        <div class="identity-actions-row mt-0">
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.admin_bulk', target='no_card') }}">
+                <i class="bi bi-hourglass-split"></i> Awaiting cards ({{ stats.awaiting_generation }})
+            </a>
+        </div>
+    </div>
+
+    <div class="table-responsive">
+        <table class="identity-table">
+            <thead>
+                <tr>
+                    <th>User</th><th>Username</th><th>User ID</th><th>Photo</th>
+                    <th>Category</th><th>Account</th><th>Card status</th><th>Issue date</th>
+                    <th>Expiry</th><th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                {% set user = row.user %}
+                {% set card = row.card %}
+                <tr>
+                    <td><strong>{{ user.display_name }}</strong></td>
+                    <td class="mono">{{ user.username }}</td>
+                    <td class="mono">{{ user.id }}</td>
+                    <td>{{ 'Yes' if user.profile_photo else 'No' }}</td>
+                    <td>{{ (user.account_category or '—')|title }}</td>
+                    <td>
+                        {% set account_state = 'frozen' if user.is_frozen else user.account_status %}
+                        <span class="identity-pill {% if account_state == 'active' %}identity-pill--active{% endif %}">{{ account_state }}</span>
+                    </td>
+                    <td>
+                        {% if card %}
+                        <span class="identity-pill {% if card.status == 'active' %}identity-pill--active{% endif %}">{{ card.status }}</span>
+                        <div class="mono" style="font-size:.64rem;margin-top:.2rem;">{{ card.card_number }}</div>
+                        {% else %}
+                        <span class="identity-pill identity-pill--missing">Not generated</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ card.issued_at if card else '—' }}</td>
+                    <td>{{ card.expires_at if card else '—' }}</td>
+                    <td>
+                        <div class="identity-actions">
+                            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.admin_card', user_id=user.id) }}" title="View card"><i class="bi bi-eye"></i></a>
+                            {% if not card %}
+                            <form method="POST" action="{{ url_for('identity.admin_generate', user_id=user.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button class="btn btn-dark btn-sm" type="submit" title="Generate card"><i class="bi bi-plus-lg"></i></button>
+                            </form>
+                            {% else %}
+                            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.admin_card_pdf', user_id=user.id) }}" title="Download PDF"><i class="bi bi-download"></i></a>
+                            <form method="POST" action="{{ url_for('identity.admin_generate', user_id=user.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="regenerate" value="1">
+                                <button class="btn btn-outline-dark btn-sm" type="submit" title="Regenerate card" onclick="return confirm('Regenerate this card and issue a new card number?');"><i class="bi bi-arrow-clockwise"></i></button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="10" class="text-center py-4"><strong>No users match these filters.</strong></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if pagination.pages > 1 %}
+    <nav class="identity-pagination" aria-label="Identity card user pages">
+        {% if pagination.page > 1 %}
+        <a href="{{ url_for('identity.admin_dashboard', page=pagination.page - 1, q=filters.q, category=filters.category, account_status=filters.account_status, card_status=filters.card_status, generation_status=filters.generation_status) }}">&larr; Previous</a>
+        {% endif %}
+        <span class="current">{{ pagination.page }} / {{ pagination.pages }}</span>
+        {% if pagination.page < pagination.pages %}
+        <a href="{{ url_for('identity.admin_dashboard', page=pagination.page + 1, q=filters.q, category=filters.category, account_status=filters.account_status, card_status=filters.card_status, generation_status=filters.generation_status) }}">Next &rarr;</a>
+        {% endif %}
+    </nav>
+    {% endif %}
+
+    {% if recent_jobs %}
+    <div class="identity-panel mt-4">
+        <h3 class="h6">Recent bulk operations</h3>
+        <div class="table-responsive">
+            <table class="identity-preview-table">
+                <thead><tr><th>Job</th><th>Created</th><th>Users</th><th>Pages</th><th>Result</th></tr></thead>
+                <tbody>
+                    {% for job in recent_jobs %}
+                    <tr>
+                        <td class="identity-code">{{ job.job_id }}</td>
+                        <td>{{ job.created_at[:19]|replace('T', ' ') }} UTC</td>
+                        <td>{{ job.summary.selected if job.summary else '—' }}</td>
+                        <td>{{ job.summary.pages if job.summary else '—' }}</td>
+                        <td><a href="{{ url_for('identity.bulk_result', job_id=job.job_id) }}">Open result</a></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

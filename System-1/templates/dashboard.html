@@ -22,6 +22,7 @@
                 <div class="row g-2 mt-1">
                     <div class="col-6"><a href="{{ url_for('payments.universal_pay') }}" class="btn btn-info w-100"><i class="bi bi-qr-code-scan"></i> Scan &amp; Pay</a></div>
                     <div class="col-6"><a href="{{ url_for('cards.my_cards') }}" class="btn btn-outline-light w-100"><i class="bi bi-credit-card"></i> My Cards</a></div>
+                    <div class="col-6"><a href="{{ url_for('identity.my_card') }}" class="btn btn-outline-light w-100"><i class="bi bi-person-vcard"></i> My ID Card</a></div>
                     <div class="col-6"><a href="{{ url_for('autopay.index') }}" class="btn btn-outline-warning w-100"><i class="bi bi-arrow-repeat"></i> Autopay</a></div>
                     <div class="col-6"><a href="{{ url_for('movies.movie_list') }}" class="btn btn-outline-danger w-100"><i class="bi bi-film"></i> Movies</a></div>
                 </div>
@@ -44,6 +45,9 @@
                     <p class="mb-0 mt-2">Account Number: {{ current_user.account_number }}</p>
                     <a href="{{ url_for('auth.profile') }}" class="btn btn-sm btn-outline-light mt-2">
                         <i class="bi bi-pencil-square"></i> Edit Profile
+                    </a>
+                    <a href="{{ url_for('identity.my_card') }}" class="btn btn-sm btn-outline-light mt-2">
+                        <i class="bi bi-person-vcard"></i> My Identity Card
                     </a>
                 </div>
             </div>

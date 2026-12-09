@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/identity.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="identity-shell" style="max-width:760px;margin:2rem auto;">
+    <header class="identity-header">
+        <div>
+            <div class="identity-kicker">Chaddi Fun Bank &middot; Private Credential Verification</div>
+            {% if card.status == 'ACTIVE' %}
+            <h1 class="h3 mb-1">Identity card verified</h1>
+            <div class="identity-note">This page confirms only the card's private-application status. It does not expose balances, passwords, PINs, email addresses or account transactions.</div>
+            {% elif card.status == 'EXPIRED' %}
+            <h1 class="h3 mb-1">Identity card expired</h1>
+            <div class="identity-note">This credential is past its expiry date. Do not rely on it for identification or access.</div>
+            {% else %}
+            <h1 class="h3 mb-1">Identity card not active</h1>
+            <div class="identity-note">This credential is marked {{ card.status|lower }}. Do not rely on it for identification or access.</div>
+            {% endif %}
+        </div>
+    </header>
+
+    <div class="identity-panel">
+        <div class="d-flex flex-wrap justify-content-between gap-2 align-items-start">
+            <div>
+                <div class="identity-kicker">Cardholder</div>
+                <div class="h4 fw-bold mb-1">{{ card.full_name }}</div>
+                <div class="identity-code">{{ card.card_number }}</div>
+            </div>
+            <span class="identity-pill {% if card.status == 'ACTIVE' %}identity-pill--active{% endif %}">{{ card.status }}</span>
+        </div>
+        <dl class="row small mt-4 mb-0">
+            <dt class="col-sm-4">Organization</dt><dd class="col-sm-8 fw-bold">CHADDI FUN BANK &middot; REPUBLIC OF LANIA</dd>
+            <dt class="col-sm-4">Credential type</dt><dd class="col-sm-8 fw-bold">PRIVATE APPLICATION CREDENTIAL</dd>
+            <dt class="col-sm-4">Issued</dt><dd class="col-sm-8 fw-bold">{{ card.issued_at }}</dd>
+            <dt class="col-sm-4">Expires</dt><dd class="col-sm-8 fw-bold">{{ card.expires_at }}</dd>
+            <dt class="col-sm-4">Role</dt><dd class="col-sm-8 fw-bold">{{ card.designation }}</dd>
+        </dl>
+    </div>
+    <div class="identity-note">Verification is based on a random card token. If this page is unexpected, do not rely on the credential and contact the administrator.</div>
+</div>
+{% endblock %}

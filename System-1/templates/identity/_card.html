@@ -1,0 +1,73 @@
+{% macro identity_card(card, theme='light', printable=false) -%}
+<div class="id-card id-card--{{ theme }}{% if printable %} id-card--printable{% endif %}"
+     data-card-number="{{ card.card_number }}" aria-label="Private identity card for {{ card.full_name }}">
+    <div class="id-card__border">
+        <span class="id-card__corner id-card__corner--tl"></span>
+        <span class="id-card__corner id-card__corner--tr"></span>
+        <span class="id-card__corner id-card__corner--bl"></span>
+        <span class="id-card__corner id-card__corner--br"></span>
+
+        <header class="id-card__header">
+            <div class="id-card__title">PRIVATE IDENTITY CARD</div>
+            <div class="id-card__org">CHADDI FUN BANK</div>
+            <div class="id-card__sub">REPUBLIC OF LANIA &middot; PRIVATE APPLICATION CREDENTIAL</div>
+            <div class="id-card__emblem" aria-hidden="true"><span>CFB</span></div>
+        </header>
+
+        <div class="id-card__main">
+            <div class="id-card__photo">
+                {% if card.photo_url %}
+                <img src="{{ card.photo_url }}" alt="Profile photograph of {{ card.full_name }}">
+                {% else %}
+                <div class="id-card__photo-empty">
+                    <strong>{{ card.initials }}</strong>
+                    <span>NO PHOTO</span>
+                </div>
+                {% endif %}
+            </div>
+            <div class="id-card__identity">
+                <div class="id-card__label">CARDHOLDER</div>
+                <div class="id-card__name">{{ card.full_name }}</div>
+                <dl class="id-card__rows">
+                    <div><dt>ID NO</dt><dd>{{ card.identity_number }}</dd></div>
+                    <div><dt>ACCOUNT</dt><dd>{{ card.account_number }}</dd></div>
+                    {% if card.department %}
+                    <div><dt>DEPT</dt><dd>{{ card.department }}</dd></div>
+                    {% else %}
+                    <div><dt>CATEGORY</dt><dd>{{ card.category or 'NOT SET' }}</dd></div>
+                    {% endif %}
+                    <div><dt>ROLE</dt><dd>{{ card.designation }}</dd></div>
+                    <div><dt>ISSUED</dt><dd>{{ card.issued_at }}</dd></div>
+                    <div><dt>EXPIRES</dt><dd>{{ card.expires_at }}</dd></div>
+                    <div><dt>STATUS</dt><dd>{{ card.status }}</dd></div>
+                </dl>
+            </div>
+        </div>
+
+        <div class="id-card__lower">
+            <div class="id-card__marks" aria-hidden="true">
+                <span class="id-card__fingerprint"></span>
+                <span class="id-card__chip"></span>
+            </div>
+            <div class="id-card__signature">
+                <span>{{ card.full_name }}</span>
+                <small>AUTHORIZED HOLDER</small>
+            </div>
+            <div class="id-card__qr">
+                {% if card.qr_data %}
+                <img src="{{ card.qr_data }}" alt="Verification QR code for {{ card.card_number }}">
+                {% else %}
+                <span class="id-card__qr-pending">PENDING</span>
+                {% endif %}
+                <small>SCAN TO VERIFY</small>
+            </div>
+        </div>
+
+        <div class="id-card__bottom">
+            <div class="id-card__barcode" aria-hidden="true"></div>
+            <div class="id-card__number">CARD {{ card.card_number }}</div>
+            <div class="id-card__private">PRIVATE APPLICATION CREDENTIAL</div>
+        </div>
+    </div>
+</div>
+{%- endmacro %}

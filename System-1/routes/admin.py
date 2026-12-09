@@ -10,7 +10,7 @@ import re
 import secrets
 from datetime import datetime
 
-from flask import (Blueprint, flash, jsonify, make_response, redirect, render_template,
+from flask import (Blueprint, flash, jsonify, redirect, render_template,
                    request, session, url_for)
 from flask_login import current_user, login_required
 from werkzeug.security import generate_password_hash
@@ -182,6 +182,8 @@ def admin_dashboard():
     payments = db.find_all("payment_requests")
     audit_entries = db.find_all("audit_log")
     audit_entries.sort(key=lambda item: item.get("timestamp", ""), reverse=True)
+    from models_identity import card_stats
+    identity_stats = card_stats(users)
     stats = {
         "users": len(users),
         "debit_cards": db.count("debit_cards"),
@@ -197,6 +199,8 @@ def admin_dashboard():
         "game_saves": db.count("game_saves"),
         "api_tokens": db.count("api_tokens"),
         "audit_events": len(audit_entries),
+        "identity_cards": identity_stats["active_cards"],
+        "identity_awaiting": identity_stats["awaiting_generation"],
     }
     api_status = {
         "internal_payments": True,
@@ -520,20 +524,14 @@ def send_notice(user_id):
 @login_required
 @admin_required
 def generate_id_card(user_id):
+    """Backward-compatible PDF link for the centralized identity-card system."""
     user = User.get_by_id(user_id)
     if not user:
         flash("User not found.", "error")
         return redirect(url_for("admin.admin_dashboard"))
-
-    from utils.id_card_generator import generate_republic_lania_id_card
-
-    buffer = generate_republic_lania_id_card(user)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    response = make_response(buffer.getvalue())
-    response.headers["Content-Type"] = "application/pdf"
-    response.headers["Content-Disposition"] = f'inline; filename=republic_lania_id_{user.username}_{timestamp}.pdf'
-    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-    return response
+    from models_identity import IdentityCard
+    IdentityCard.ensure_for_user(user.id, current_user.id)
+    return redirect(url_for("identity.admin_card_pdf", user_id=user.id))
 
 
 @admin_bp.route("/admin/reset_system", methods=["POST"])

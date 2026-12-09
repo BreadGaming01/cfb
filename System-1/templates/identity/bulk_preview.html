@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "identity/_card.html" import identity_card %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/identity.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="identity-shell">
+    <header class="identity-header">
+        <div>
+            <div class="identity-kicker">Admin Panel &middot; Bulk Identity Cards &middot; Preview</div>
+            <h1 class="h3 mb-1">Preview before generation</h1>
+            <div class="identity-note">Every selected user is shown below in the same order and with the same data that will be used in the PDF.</div>
+        </div>
+        <div class="identity-actions-row">
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('identity.admin_bulk') }}"><i class="bi bi-arrow-left"></i> Back to selection</a>
+        </div>
+    </header>
+
+    <div class="identity-summary-grid">
+        <div class="box"><div class="big">{{ summary.selected }}</div><div class="label">Selected users</div></div>
+        <div class="box"><div class="big">{{ summary.cards }}</div><div class="label">Cards ready</div></div>
+        <div class="box"><div class="big">{{ summary.reused }}</div><div class="label">Existing cards</div></div>
+        <div class="box"><div class="big">{{ summary.failed }}</div><div class="label">Failures</div></div>
+        <div class="box"><div class="big">{{ summary.pages }}</div><div class="label">A4 pages</div></div>
+    </div>
+
+    {% if failures %}
+    <div class="identity-alert">
+        <strong>Generation stopped:</strong> {{ failures|length }} card{{ '' if failures|length == 1 else 's' }} could not be prepared. No partial PDF was created.
+        <ul class="mb-0 mt-2">
+            {% for failure in failures %}<li>{{ failure.username }} (user {{ failure.user_id }}): {{ failure.error }}</li>{% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    <div class="identity-panel">
+        <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center mb-2">
+            <h3 class="h6 mb-0">Card proof &middot; {{ options.layout }} per page &middot; {{ options.orientation }}</h3>
+            <span class="identity-note">PDF output is always white background / black ink.</span>
+        </div>
+        <div class="identity-grid">
+            {% for row in rows %}
+            <div class="identity-card-wrap">
+                {{ identity_card(row.view, theme=options.preview_theme) }}
+                <div class="identity-note mt-2"><strong>{{ row.user.display_name }}</strong> &middot; {{ row.user.username }} &middot; user {{ row.user.id }}</div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <form method="POST" action="{{ url_for('identity.admin_bulk') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="generate">
+        <input type="hidden" name="target" value="selected">
+        <input type="hidden" name="q" value="{{ filters.q }}">
+        <input type="hidden" name="category" value="{{ filters.category }}">
+        <input type="hidden" name="account_status" value="{{ filters.account_status }}">
+        <input type="hidden" name="card_status" value="{{ filters.card_status }}">
+        <input type="hidden" name="generation_status" value="{{ filters.generation_status }}">
+        <input type="hidden" name="layout" value="{{ options.layout }}">
+        <input type="hidden" name="orientation" value="{{ options.orientation }}">
+        <input type="hidden" name="design" value="{{ options.design }}">
+        <input type="hidden" name="cutting_guides" value="{{ '1' if options.cutting_guides else '0' }}">
+        <input type="hidden" name="include_qr" value="{{ '1' if options.include_qr else '0' }}">
+        <input type="hidden" name="preview_theme" value="{{ options.preview_theme }}">
+        {% for user_id in selected_ids %}<input type="hidden" name="user_ids" value="{{ user_id }}">{% endfor %}
+        <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-dark" type="submit" {% if failures %}disabled{% endif %}><i class="bi bi-file-earmark-pdf"></i> Generate final bulk PDF</button>
+            <a class="btn btn-outline-dark" href="{{ url_for('identity.admin_bulk') }}">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

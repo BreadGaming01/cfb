@@ -267,6 +267,9 @@
                         <a href="{{ url_for('bulk.dashboard') }}" class="menu-item">
                             <i class="bi bi-collection"></i> Bulk Management
                         </a>
+                        <a href="{{ url_for('identity.admin_dashboard') }}" class="menu-item">
+                            <i class="bi bi-person-vcard"></i> Identity Cards
+                        </a>
                         <a href="{{ url_for('admin.admin_passbook') }}" class="menu-item">
                             <i class="bi bi-journal-text"></i> Universal Passbook
                         </a>
@@ -291,6 +294,9 @@
                     </a>
                     <a href="{{ url_for('cards.my_cards') }}" class="menu-item">
                         <i class="bi bi-credit-card-2-front"></i> My Cards
+                    </a>
+                    <a href="{{ url_for('identity.my_card') }}" class="menu-item">
+                        <i class="bi bi-person-vcard"></i> My Identity Card
                     </a>
                     <a href="{{ url_for('autopay.index') }}" class="menu-item">
                         <i class="bi bi-arrow-repeat"></i> Autopay
