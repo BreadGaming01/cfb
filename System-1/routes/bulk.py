@@ -146,7 +146,8 @@ def _batch_user_ids(batch_id: str) -> list:
 def _selected_card_rows(user_ids: list, *, ensure: bool = True,
                         design: str = "classic", is_premium: bool = False,
                         expiry_months: int = 48, daily_limit: float = 50000.0,
-                        per_transaction_limit: float = 25000.0) -> tuple[list, dict | None]:
+                        per_transaction_limit: float = 25000.0,
+                        include_pin_data: bool = False) -> tuple[list, dict | None]:
     selected, summary = cards_for_users(
         user_ids, ensure=ensure, admin_id=current_user.id, design=design,
         is_premium=is_premium, expiry_months=expiry_months,
@@ -172,7 +173,7 @@ def _selected_card_rows(user_ids: list, *, ensure: bool = True,
             "is_premium": card.is_premium,
             "activation_status": card.activation_status,
             "pin_set": card.pin_set,
-            "pin_print_enc": getattr(card, "pin_print_enc", None),
+            "pin_print_enc": getattr(card, "pin_print_enc", None) if include_pin_data else None,
         })
     return rows, summary
 
@@ -586,7 +587,8 @@ def cards_pdf():
             user_ids, ensure=ensure, design=design, is_premium=is_premium,
             expiry_months=_int(request.values.get("expiry_months"), 48),
             daily_limit=request.values.get("daily_limit") or 50000,
-            per_transaction_limit=request.values.get("per_transaction_limit") or 25000)
+            per_transaction_limit=request.values.get("per_transaction_limit") or 25000,
+            include_pin_data=include_pin)
         if not rows:
             raise BulkError("No cards were available for the selected users")
         response = _pdf_response(
@@ -624,7 +626,8 @@ def print_all_cards():
             is_premium=request.form.get("is_premium") == "1",
             expiry_months=_int(request.form.get("expiry_months"), 48),
             daily_limit=request.form.get("daily_limit") or 50000,
-            per_transaction_limit=request.form.get("per_transaction_limit") or 25000)
+            per_transaction_limit=request.form.get("per_transaction_limit") or 25000,
+            include_pin_data=include_pin)
         if not rows:
             raise BulkError("There are no users eligible for cards")
         response = _pdf_response(
