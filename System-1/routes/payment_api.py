@@ -116,7 +116,7 @@ def initiate_payment():
         'ref': payment_req.id,
         'session_key': payment_req.session_key,
         'status': payment_req.status,
-        'idempotent_reuse': payment_req.status != 'pending' or bool(payment_req.idempotency_key),
+        'idempotent_reuse': getattr(payment_req, 'reused', False),
     })
 
 

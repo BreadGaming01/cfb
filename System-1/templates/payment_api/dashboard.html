@@ -220,6 +220,36 @@
 }</code></pre>
                     <p class="small mt-2 text-muted">If <code>status</code> is <code>"paid"</code> → money is in your account. Grant the customer access.</p>
                 </div>
+
+                <hr>
+
+                <!-- Card validation API -->
+                <div>
+                    <h6>
+                        <span class="badge bg-success">GET</span>
+                        <code>/api/cards/validate/&lt;card_number&gt;</code>
+                        <span class="text-muted small ms-2">— Validate a CFB card</span>
+                    </h6>
+                    <p class="small text-muted">
+                        Send your API key as <code>?token=</code> or the <code>X-API-Key</code> header.
+                        API-key responses are deliberately limited: they confirm whether the card exists and is active,
+                        but never expose balances, limits, or holder details.
+                    </p>
+                    <div class="bg-dark text-light rounded p-2 font-monospace small mb-2">
+                        GET /api/cards/validate/<span class="text-info">4000000000000000</span>?token=<span class="text-warning">YOUR_API_KEY</span>
+                    </div>
+                    <pre class="bg-dark text-light rounded p-3 small mb-0"><code>{
+  "valid": true,
+  "type": "prepaid",
+  "status": "active",
+  "is_active": true
+}</code></pre>
+                    <p class="small mt-2 text-muted">
+                        The related <code>/api/cards/lookup/&lt;card_number&gt;</code> endpoint returns the same limited
+                        validation data for transfer-recipient checks. Requests without a valid session or API key receive
+                        <code>401 application/json</code>, never an HTML login page.
+                    </p>
+                </div>
             </div>
         </div>
     </div>

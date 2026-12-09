@@ -296,14 +296,14 @@ def checkout_course(course_id):
                 <html><body style="font-family: Arial, sans-serif; background-color: #0d1117; color: white;">
                     <div style="max-width: 600px; margin: 30px auto; padding: 20px; background: linear-gradient(135deg, #101530 0%, #1d2951 100%); border-radius: 10px; border: 1px solid #4a90e2;">
                         <h2 style="color: #4a90e2;">💰 Course Sale Notification</h2>
-                        <p>Hi {creator.username},</p>
+                        <p>Hi {creator.get('username', 'there')},</p>
                         <p>{current_user.username} has purchased your course <strong>{course.name}</strong></p>
                         <p>Amount Received: <strong>{course.price} BRAD</strong></p>
                         <p style="color: #90EE90; margin-top: 20px;">New student enrolled! 🎉</p>
                     </div>
                 </body></html>
                 """
-                send_email(creator.email, f"Course Sale: {course.name}", html_content)
+                send_email(creator.get('email'), f"Course Sale: {course.name}", html_content)
         except Exception as exc:
             logger.warning("Course purchase email failed: %s", exc)
         

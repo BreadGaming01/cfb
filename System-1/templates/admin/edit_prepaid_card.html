@@ -39,9 +39,9 @@
                     </div>
                     <div class="col-md-6">
                         <div class="mb-3">
-                            <label for="pin" class="form-label">PIN</label>
-                            <input type="password" class="form-control" id="pin" name="pin" 
-                                   value="{{ card.pin or '' }}" maxlength="4" required>
+                            <label for="pin" class="form-label">PIN (Optional - Leave blank to keep current)</label>
+                            <input type="password" class="form-control" id="pin" name="pin" maxlength="4" pattern="[0-9]{4}">
+                            <div class="form-text">Enter a new 4-digit PIN only if you want to change it</div>
                         </div>
                     </div>
                 </div>

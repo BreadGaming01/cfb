@@ -1,0 +1,38 @@
+# Runtime data and secrets
+System-1/data/
+System-1/receipts/
+System-1/.migration_backup/
+System-1/.env
+System-1/.env.*
+!System-1/.env.example
+*.pem
+*.key
+
+# Generated uploads
+System-1/static/profile_photos/*
+System-1/static/product_images/*
+System-1/static/course_uploads/*
+!System-1/static/profile_photos/.gitkeep
+!System-1/static/product_images/.gitkeep
+!System-1/static/course_uploads/.gitkeep
+
+# Python and test artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs, temporary files, and OS metadata
+*.log
+.agent_tmp/
+.DS_Store
+Thumbs.db
+
+# Generated documents
+System-1/test_id_card.pdf
+System-1/updated_id_card.pdf

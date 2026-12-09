@@ -16,7 +16,7 @@ pip install -r requirements.txt
 python run.py
 ```
 
-The server binds to `0.0.0.0` on port `5000` by default and prints the local URL and
+The server binds to `0.0.0.0` on port `12000` by default and prints the local URL and
 health-check URL at startup. Override with environment variables:
 
 ```bash
@@ -32,7 +32,7 @@ reach it. At startup it prints the LAN URL, for example:
 
 ```text
 LAN access (same Wi-Fi/network):
-  http://192.168.1.42:5000
+  http://192.168.1.42:12000
 ```
 
 Open that URL on a phone or another computer connected to the same Wi-Fi.
@@ -40,11 +40,11 @@ Open that URL on a phone or another computer connected to the same Wi-Fi.
 If the page does not load:
 
 1. Keep `HOST=0.0.0.0` (the default). Binding to `127.0.0.1` only allows this machine.
-2. Allow TCP port `5000` through the host firewall. On Windows, allow Python on
-   private networks, or create an inbound rule for TCP 5000. On Linux:
-   `sudo ufw allow 5000/tcp`.
+2. Allow TCP port `12000` through the host firewall. On Windows, allow Python on
+   private networks, or create an inbound rule for TCP 12000. On Linux:
+   `sudo ufw allow 12000/tcp`.
 3. Keep `SESSION_COOKIE_SECURE=0` while testing over plain HTTP on the LAN.
-4. If port 5000 is already in use, choose another port:
+4. If port 12000 is already in use, choose another port:
    `PORT=12001 python run.py`.
 5. Some Wi-Fi networks use client isolation. If devices cannot reach each other,
    disable isolation on the router or use a hotspot.
@@ -56,14 +56,14 @@ set `PUBLIC_BASE_URL` to the public URL.
 
 Logins are persistent by design:
 
-- Session and remember-me cookies last 30 days and refresh on every request.
+- Session and remember-me cookies last 365 days by default (SESSION_LIFETIME_DAYS) and refresh on every request.
 - The cookies use app-specific names (`cfb_session`, `cfb_remember`) so they do not
   collide with another Flask app on the same host but a different port.
 - The signing secret is stored under `data/`, so sessions survive application restarts.
 - Logging out explicitly expires both cookies.
 
 Use one address consistently. Cookies are scoped to a hostname, so a session created
-at `http://localhost:5000` is not sent to `http://192.168.1.42:5000`, and vice versa.
+at `http://localhost:12000` is not sent to `http://192.168.1.42:12000`, and vice versa.
 Opening the app through a port forwarder with a different hostname is effectively a
 different browser origin.
 

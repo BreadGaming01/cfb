@@ -1248,3 +1248,113 @@ def test_payment_initiation_api_accepts_post_without_browser_csrf(client, make_u
         assert response.get_json()["status"] == "pending"
     finally:
         app.config["CSRF_ENABLED"] = False
+
+
+def test_card_developer_api_requires_auth_and_never_leaks_balance(client, make_user):
+    from models import APIToken, PrepaidCard
+
+    merchant = make_user("cardapimerchant")
+    owner = make_user("cardapiowner")
+    stranger = make_user("cardapistranger")
+    card = PrepaidCard.create(owner.id, 77, "API Owner")
+    token = APIToken.create(merchant.id, label="card-api", merchant_name="Card API")
+
+    unauth = client.get(f"/api/cards/validate/{card.card_number}", headers={"Accept": "application/json"})
+    assert unauth.status_code == 401
+    assert unauth.is_json
+
+    login(client, "cardapistranger@example.com")
+    forbidden = client.get(f"/api/cards/validate/{card.card_number}")
+    assert forbidden.status_code == 403
+    assert forbidden.is_json
+
+    client.get("/auth/logout")
+    limited = client.get(f"/api/cards/validate/{card.card_number}", query_string={"token": token.token})
+    assert limited.status_code == 200
+    payload = limited.get_json()
+    assert payload["valid"] is True and payload["type"] == "prepaid"
+    assert "balance" not in payload and "holder_name" not in payload
+
+    lookup = client.get(f"/api/cards/lookup/{card.card_number}", query_string={"token": token.token})
+    assert lookup.status_code == 200
+    assert "balance" not in lookup.get_json()
+
+
+def test_cart_card_checkout_requires_correct_pin(client, make_user):
+    from models import CartItem, PrepaidCard, Product
+
+    seller = make_user("pinseller")
+    buyer = make_user("pinbuyer")
+    product = Product.create("PIN Widget", "Needs a PIN", 10, seller.id, 5, "", "General")
+    card = PrepaidCard.create(buyer.id, 100, "PIN Buyer")
+    CartItem.create(buyer.id, "product", product.id, 1)
+    login(client, "pinbuyer@example.com")
+
+    response = client.post("/cart/checkout", data={
+        "payment_method": "prepaid_card",
+        "card_number": card.card_number,
+        "card_pin": "0000" if card.plain_pin != "0000" else "1111",
+    })
+    assert response.status_code == 302
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(100)
+    assert User.get_by_id(seller.id).balance == pytest.approx(0)
+
+    response = client.post("/cart/checkout", data={
+        "payment_method": "prepaid_card",
+        "card_number": card.card_number,
+        "card_pin": card.plain_pin,
+    })
+    assert response.status_code == 302
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(100 - 11.80)
+    assert User.get_by_id(seller.id).balance == pytest.approx(10)
+    assert CartItem.get_user_cart(buyer.id) == []
+
+
+def test_loan_repayment_reduces_balance_and_outstanding(client, make_user):
+    from models import Loan, LoanApplication, LoanType
+
+    borrower = make_user("loanpayer", balance=10)
+    login(client, "loanpayer@example.com")
+    client.get("/loans")
+    loan_type = LoanType.get_all()[0]
+    amount = max(loan_type.min_amount, 500.0)
+    term = loan_type.min_term_days
+    client.post(f"/loans/apply/{loan_type.id}", data={
+        "amount": str(amount), "term_days": str(term), "purpose": "Buy a laptop for study",
+        "monthly_income": "5000", "employment_status": "employed",
+    })
+    application = LoanApplication.get_by_user(borrower.id)[0]
+
+    client.get("/auth/logout")
+    login(client, "admin@bank.com", "TestAdminPass123")
+    client.post(f"/admin/loans/approve/{application.id}", data={
+        "approved_amount": str(amount), "approved_rate": "2.0", "admin_notes": "ok",
+    })
+    loan = Loan.get_by_user(borrower.id)[0]
+    assert loan.outstanding_balance > amount
+
+    client.get("/auth/logout")
+    login(client, "loanpayer@example.com")
+    before = User.get_by_id(borrower.id).balance
+    response = client.post(f"/loans/pay/{loan.id}", data={"amount": "100"})
+    assert response.status_code == 302
+    after = User.get_by_id(borrower.id).balance
+    assert after == pytest.approx(before - 100)
+    refreshed = Loan.get_by_id(loan.id)
+    assert refreshed.total_paid == pytest.approx(100)
+    assert refreshed.outstanding_balance == pytest.approx(loan.outstanding_balance - 100)
+
+
+def test_remember_cookie_restores_session_in_a_new_app_instance(app, make_user):
+    from app import create_app
+
+    make_user("restartuser", balance=0)
+    client = app.test_client()
+    login(client, "restartuser@example.com")
+    remember = client.get_cookie("cfb_remember")
+    assert remember is not None
+
+    second_app = create_app({"TESTING": True, "CSRF_ENABLED": False})
+    second_client = second_app.test_client()
+    second_client.set_cookie("cfb_remember", remember.value)
+    assert second_client.get("/dashboard").status_code == 200

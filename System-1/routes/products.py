@@ -3,6 +3,7 @@ from datetime import datetime
 
 from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify
 from flask_login import login_required, current_user
+from werkzeug.security import check_password_hash
 from models import Product, Order, User, CartItem, PrepaidCard, CreditCard
 from utils.email_sender import send_transaction_email, send_product_order_email
 from utils.db import db
@@ -473,7 +474,7 @@ def checkout():
     # POST method - process payment
     payment_method = request.form.get('payment_method')
     card_number = request.form.get('card_number')
-    card_pin = request.form.get('card_pin')
+    card_pin = (request.form.get('card_pin') or '').strip()
     
     if not cart_items:
         flash('Your cart is empty', 'error')
@@ -556,6 +557,8 @@ def checkout():
                              if str(c.get('card_number')) == str(card_number)), None)
                 if card is None or card.get('user_id') != buyer['id'] or not card.get('is_active', True):
                     raise _CheckoutError('Invalid or inactive prepaid card')
+                if not card_pin or not check_password_hash(card.get('pin_hash', ''), card_pin):
+                    raise _CheckoutError('Invalid card PIN')
                 card_balance = float(card.get('balance', 0))
                 if not math.isfinite(card_balance) or card_balance < total_due:
                     raise _CheckoutError('Insufficient card balance.')
@@ -567,6 +570,8 @@ def checkout():
                              if str(c.get('card_number')) == str(card_number)), None)
                 if card is None or card.get('user_id') != buyer['id'] or not card.get('is_active', True):
                     raise _CheckoutError('Invalid or inactive credit card')
+                if not card_pin or not check_password_hash(card.get('pin_hash', ''), card_pin):
+                    raise _CheckoutError('Invalid card PIN')
                 available_credit = float(card.get('available_credit', 0))
                 outstanding = float(card.get('outstanding_balance', 0))
                 if not math.isfinite(available_credit) or not math.isfinite(outstanding) or available_credit < total_due:

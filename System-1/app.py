@@ -111,6 +111,10 @@ def create_app(config: dict | None = None) -> Flask:
     )
 
     app = Flask(__name__)
+    try:
+        session_days = max(1, int(os.environ.get("SESSION_LIFETIME_DAYS", "365")))
+    except ValueError:
+        session_days = 365
     app.config.update(
         SECRET_KEY=_load_or_create_session_secret(),
         SESSION_COOKIE_NAME=os.environ.get("SESSION_COOKIE_NAME", "cfb_session"),
@@ -120,10 +124,10 @@ def create_app(config: dict | None = None) -> Flask:
         SESSION_COOKIE_SAMESITE=os.environ.get("SESSION_COOKIE_SAMESITE", "Lax"),
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "0") == "1",
         SESSION_REFRESH_EACH_REQUEST=True,
-        PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+        PERMANENT_SESSION_LIFETIME=timedelta(days=session_days),
         REMEMBER_COOKIE_NAME=os.environ.get("REMEMBER_COOKIE_NAME", "cfb_remember"),
         REMEMBER_COOKIE_DOMAIN=os.environ.get("SESSION_COOKIE_DOMAIN") or None,
-        REMEMBER_COOKIE_DURATION=timedelta(days=30),
+        REMEMBER_COOKIE_DURATION=timedelta(days=session_days),
         REMEMBER_COOKIE_HTTPONLY=True,
         REMEMBER_COOKIE_SAMESITE=os.environ.get("SESSION_COOKIE_SAMESITE", "Lax"),
         REMEMBER_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "0") == "1",

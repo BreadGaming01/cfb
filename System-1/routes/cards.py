@@ -3,12 +3,13 @@
 import logging
 import math
 from datetime import datetime
+from functools import wraps
 
-from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, flash, g, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
-from models import (CardRequest, CartItem, CreditCard, PrepaidCard, Product, User,
-                    _append_card_ledger, _append_transaction)
+from models import (APIToken, CardRequest, CartItem, CreditCard, PrepaidCard, Product,
+                    User, _append_card_ledger, _append_transaction)
 from utils.db import db
 from utils.security import admin_required, audit, rate_limit
 
@@ -45,6 +46,21 @@ def _find_card(card_type: str, card_number: str):
     if card_type == 'credit':
         return CreditCard.get_by_card_number(card_number)
     return None
+
+
+def api_or_login_required(view):
+    """Allow a browser session or a developer API key, and always answer JSON on failure."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if current_user.is_authenticated:
+            return view(*args, **kwargs)
+        token = (request.args.get('token') or request.headers.get('X-API-Key') or '').strip()
+        api_token = APIToken.get_by_token(token) if token else None
+        if api_token is None:
+            return jsonify({'valid': False, 'error': 'Authentication required'}), 401
+        g.card_api_token = api_token
+        return view(*args, **kwargs)
+    return wrapped
 
 
 # ─── User card routes ───────────────────────────────────────────────────────
@@ -790,29 +806,41 @@ def admin_archive_card(card_type, card_number):
 
 
 @cards_bp.route('/api/cards/validate/<card_number>')
-@login_required
+@api_or_login_required
 def validate_card(card_number):
+    """Validate a card. API-key callers get limited data; owners/admins get full data."""
     prepaid = PrepaidCard.get_by_card_number(card_number)
     credit = CreditCard.get_by_card_number(card_number)
-    if prepaid and prepaid.user_id != current_user.id and not current_user.is_admin:
-        return jsonify({'valid': False}), 403
-    if credit and credit.user_id != current_user.id and not current_user.is_admin:
-        return jsonify({'valid': False}), 403
+    if prepaid is None and credit is None:
+        return jsonify({'valid': False, 'error': 'Card not found'}), 404
+
+    is_owner = current_user.is_authenticated and (
+        (prepaid and prepaid.user_id == current_user.id)
+        or (credit and credit.user_id == current_user.id)
+        or current_user.is_admin
+    )
+    if current_user.is_authenticated and not is_owner:
+        return jsonify({'valid': False, 'error': 'Not your card'}), 403
     if prepaid:
-        return jsonify({'valid': True, 'type': 'prepaid',
-                        'holder_name': prepaid.card_holder_name or 'N/A',
-                        'balance': prepaid.balance, 'status': _card_status(prepaid),
-                        'is_active': prepaid.is_active})
-    if credit:
-        return jsonify({'valid': True, 'type': 'credit',
-                        'holder_name': credit.card_holder_name or 'N/A',
+        payload = {'valid': True, 'type': 'prepaid', 'status': _card_status(prepaid),
+                   'is_active': prepaid.is_active}
+        if is_owner:
+            payload.update({'holder_name': prepaid.card_holder_name or 'N/A',
+                            'balance': prepaid.balance, 'expiry_date': prepaid.expiry_date})
+        return jsonify(payload)
+    payload = {'valid': True, 'type': 'credit', 'status': _card_status(credit),
+               'is_active': credit.is_active}
+    if is_owner:
+        payload.update({'holder_name': credit.card_holder_name or 'N/A',
                         'available_credit': credit.available_credit,
-                        'status': _card_status(credit), 'is_active': credit.is_active})
-    return jsonify({'valid': False})
+                        'outstanding_balance': credit.outstanding_balance,
+                        'credit_limit': credit.credit_limit,
+                        'expiry_date': credit.expiry_date})
+    return jsonify(payload)
 
 
 @cards_bp.route('/api/cards/lookup/<card_number>')
-@login_required
+@api_or_login_required
 def lookup_card(card_number):
     """Limited recipient lookup for transfers; never exposes balances."""
     prepaid = PrepaidCard.get_by_card_number(card_number)
@@ -823,4 +851,4 @@ def lookup_card(card_number):
     if credit:
         return jsonify({'valid': True, 'type': 'credit', 'holder_name': 'Recipient card',
                         'status': _card_status(credit), 'is_active': credit.is_active})
-    return jsonify({'valid': False})
+    return jsonify({'valid': False, 'error': 'Card not found'}), 404

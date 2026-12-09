@@ -2,7 +2,8 @@
 
 ## Running the app
 - One command from the repository root: `python run.py`
-- The launcher changes into `System-1/`, binds to `0.0.0.0:5000`, and prints the
+- The complete feature inventory lives in `features.md`; update it when adding or removing a feature.
+- The launcher changes into `System-1/`, binds to `0.0.0.0:12000`, and prints the
   local and LAN URLs.
 - Override with `HOST`, `PORT`, `FLASK_DEBUG`, and other variables documented in
   `System-1/.env.example`.

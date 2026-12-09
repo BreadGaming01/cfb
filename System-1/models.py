@@ -1812,17 +1812,24 @@ class Loan:
         interest_rate = float(interest_rate or 0)
         if not math.isfinite(amount) or amount <= 0 or not math.isfinite(interest_rate) or interest_rate < 0:
             raise ValueError("Loan amount and interest rate must be valid positive numbers")
+        term_days = int(term_days) if term_days else None
+        term_months = max(1, int(term_months or 1))
+        days = max(1, term_days or term_months * 30)
+        total_due = round(amount * ((1 + interest_rate / (365 * 100)) ** days), 2)
         loan_data = {
             'user_id': user_id,
             'loan_type_id': loan_type_id,
             'amount': float(amount),
-            'term_months': max(1, int(term_months or 1)),
-            'term_days': int(term_days) if term_days else None,
+            'term_months': term_months,
+            'term_days': term_days,
             'interest_rate': round(interest_rate, 2),
             'application_id': application_id,
             'created_at': datetime.utcnow().isoformat(),
             'status': 'active',
+            'outstanding_balance': total_due,
             'total_paid': 0.0,
+            'next_due_date': (datetime.utcnow() + timedelta(days=30)).isoformat(),
+            'monthly_emi': round(total_due / max(1, (days // 30) if term_days else term_months), 2),
         }
         result = db.insert('loans', loan_data)
         return Loan(**result)
@@ -1861,7 +1868,8 @@ class Loan:
                 return False
             if loan.get('status') != 'active':
                 return False
-            balance = float(loan.get('outstanding_balance', 0))
+            raw_balance = loan.get('outstanding_balance')
+            balance = float(raw_balance) if raw_balance is not None else self._calculate_total_amount()
             if amount > balance:
                 amount = balance
             if float(user.get('balance', 0)) < amount:
@@ -2952,7 +2960,9 @@ class PaymentRequest:
                              and ((session_key and r.get('session_key') == session_key)
                                   or (idempotency_key and r.get('idempotency_key') == idempotency_key))), None)
             if existing:
-                return PaymentRequest(**existing)
+                payment = PaymentRequest(**existing)
+                payment.reused = True
+                return payment
             document = {
                 'merchant_user_id': merchant_user_id,
                 'amount': float(amount),
@@ -2967,7 +2977,9 @@ class PaymentRequest:
                 'created_at': datetime.utcnow().isoformat()
             }
             result = db.insert('payment_requests', document)
-        return PaymentRequest(**result)
+        payment = PaymentRequest(**result)
+        payment.reused = False
+        return payment
 
     @staticmethod
     def get_by_txn(txn_code: str) -> Optional['PaymentRequest']:
