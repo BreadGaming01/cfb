@@ -7,9 +7,9 @@ import os
 import secrets
 import sys
 import threading
-from datetime import datetime, timedelta
+from datetime import timedelta
 
-from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, jsonify, redirect, render_template, request, url_for
 from flask_login import LoginManager, current_user, login_required
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -68,24 +68,10 @@ def _ensure_admin() -> None:
         return
 
     username = os.environ.get("ADMIN_USERNAME", "admin").strip() or "admin"
-    password = os.environ.get("ADMIN_PASSWORD")
-    generated = False
-    if not password:
-        password = secrets.token_urlsafe(12)
-        generated = True
+    # Default admin password is "admin" when ADMIN_PASSWORD is not set
+    password = os.environ.get("ADMIN_PASSWORD") or "admin"
 
     User.create(username=username, email=email, password=password, is_admin=True)
-    if generated:
-        credentials_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                        "data", "ADMIN_CREDENTIALS.txt")
-        try:
-            with open(credentials_path, "w", encoding="utf-8") as handle:
-                handle.write(f"email={email}\npassword={password}\n")
-            os.chmod(credentials_path, 0o600)
-        except OSError:
-            logger.error("Could not write the initial administrator credentials file")
-        logger.warning("Created administrator account %s. Temporary password written to %s "
-                       "(delete this file after changing the password).", email, credentials_path)
 
 
 def _start_background_tasks(app: Flask) -> None:
@@ -113,22 +99,10 @@ def create_app(config: dict | None = None) -> Flask:
     app = Flask(__name__)
     app.config.update(
         SECRET_KEY=_load_or_create_session_secret(),
-        SESSION_COOKIE_NAME=os.environ.get("SESSION_COOKIE_NAME", "cfb_session"),
-        SESSION_COOKIE_DOMAIN=os.environ.get("SESSION_COOKIE_DOMAIN") or None,
-        SESSION_COOKIE_PATH="/",
         SESSION_COOKIE_HTTPONLY=True,
-        SESSION_COOKIE_SAMESITE=os.environ.get("SESSION_COOKIE_SAMESITE", "Lax"),
+        SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "0") == "1",
-        SESSION_REFRESH_EACH_REQUEST=True,
-        # Long-lived sessions: users stay signed in across browser restarts and
-        # application restarts, and every authenticated request refreshes the cookie.
-        PERMANENT_SESSION_LIFETIME=timedelta(days=3650),
-        REMEMBER_COOKIE_NAME=os.environ.get("REMEMBER_COOKIE_NAME", "cfb_remember"),
-        REMEMBER_COOKIE_DOMAIN=os.environ.get("SESSION_COOKIE_DOMAIN") or None,
-        REMEMBER_COOKIE_DURATION=timedelta(days=3650),
-        REMEMBER_COOKIE_HTTPONLY=True,
-        REMEMBER_COOKIE_SAMESITE=os.environ.get("SESSION_COOKIE_SAMESITE", "Lax"),
-        REMEMBER_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "0") == "1",
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
         MAX_CONTENT_LENGTH=16 * 1024 * 1024,
         CSRF_ENABLED=os.environ.get("CSRF_ENABLED", "1") != "0",
         TESTING=False,
@@ -139,30 +113,11 @@ def create_app(config: dict | None = None) -> Flask:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
     app.config["GET_BASE_URL"] = get_base_url
 
-    @app.template_filter("money")
-    def _money_filter(value):
-        try:
-            return f"{float(value or 0):,.2f}"
-        except (TypeError, ValueError):
-            return "0.00"
-
-    @app.template_filter("date_display")
-    def _date_display_filter(value):
-        try:
-            return datetime.strptime(str(value)[:10], "%Y-%m-%d").strftime("%d %b %Y")
-        except (TypeError, ValueError):
-            return str(value or "")
-
     login_manager = LoginManager()
     login_manager.init_app(app)
     login_manager.login_view = "auth.login"
     login_manager.login_message = "Please log in to continue."
     login_manager.login_message_category = "warning"
-
-    @app.before_request
-    def _keep_session_alive():
-        if current_user.is_authenticated:
-            session.permanent = True
 
     @login_manager.user_loader
     def load_user(user_id):
