@@ -75,7 +75,9 @@
                             <div class="d-flex justify-content-between align-items-end">
                                 <div>
                                     <small class="text-muted">PIN</small>
-                                    <div class="fs-5 fw-bold font-monospace">{{ item.card.pin_display or 'Not set' }}</div>
+                                    <div class="fs-5 fw-bold font-monospace">
+                                        {% if item.card.pin_display %}{{ item.card.pin_display }}{% else %}<a class="link-light" href="{{ url_for('cards.change_card_pin', card_type=item.type, card_number=item.card.card_number) }}">Set PIN</a>{% endif %}
+                                    </div>
                                 </div>
                                 <div class="text-end small text-muted">Exp {{ item.card.expiry_date }}</div>
                             </div>
