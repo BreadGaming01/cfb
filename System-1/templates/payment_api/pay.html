@@ -61,6 +61,7 @@
                     </ul>
 
                     <input type="hidden" name="payment_method" id="payment_method" value="balance">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                     <!-- Balance Panel -->
                     <div id="panel_balance">
