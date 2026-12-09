@@ -3,8 +3,9 @@
 import pytest
 from werkzeug.datastructures import MultiDict
 
-from models import (CartItem, DebitCard, Movie, MovieBooking, PaymentRequest,
-                    PrepaidCard, Product, Showtime, User)
+from models import (CartItem, Course, CourseEnrollment, DebitCard, Movie,
+                    MovieBooking, PaymentRequest, PrepaidCard, Product, Showtime,
+                    User)
 from tests.conftest import login
 
 
@@ -136,6 +137,26 @@ def test_product_qr_payment_must_target_the_seller(client, make_user):
     assert User.get_by_id(buyer.id).balance == pytest.approx(950)
     assert User.get_by_id(seller.id).balance == pytest.approx(50)
     assert User.get_by_id(stranger.id).balance == pytest.approx(0)
+
+
+def test_course_checkout_accepts_debit_card(client, make_user):
+    creator = make_user("cardcoursecreator", balance=0)
+    student = make_user("cardcoursestudent", balance=100)
+    course = Course.create("Card Course", "Pay by card", creator.id, 30)
+    card = DebitCard.create(student.id, "Course Student")
+    login(client, "cardcoursestudent@example.com")
+    nonce = _nonce(client, f"/courses/{course.id}/checkout")
+
+    response = client.post(f"/courses/{course.id}/checkout", data={
+        "payment_method": "debit_card",
+        "card_number": card.card_number,
+        "card_pin": card.plain_pin,
+        "payment_nonce": nonce,
+    }, follow_redirects=False)
+    assert response.status_code == 302
+    assert CourseEnrollment.check_enrollment(student.id, course.id) is True
+    assert User.get_by_id(student.id).balance == pytest.approx(70)
+    assert User.get_by_id(creator.id).balance == pytest.approx(30)
 
 
 def test_merchant_payment_api_accepts_merchant_qr(client, make_user):
