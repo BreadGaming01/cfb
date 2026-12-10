@@ -117,7 +117,7 @@ def book(showtime_id):
                     data, current_user.id, total,
                     f"Movie booking: {movie.title} seats {', '.join(selected_labels)}",
                     request.form,
-                    idempotency_key=f"movie:{request.form.get('payment_nonce')}",
+                    idempotency_key=f"movie:{current_user.id}:{request.form.get('payment_nonce')}",
                     allow_qr=False,
                 )
                 reference = payment["source_reference"]

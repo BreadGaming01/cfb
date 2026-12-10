@@ -33,9 +33,9 @@
         <div class="col-md-4">
             <div class="card bg-gradient-info text-white">
                 <div class="card-body text-center">
-                    <i class="bi bi-calendar-check" style="font-size: 2rem;"></i>
-                    <h3 class="mt-2">Daily</h3>
-                    <p>Challenge Available</p>
+                    <i class="bi bi-controller" style="font-size: 2rem;"></i>
+                    <h3 class="mt-2">{{ game_stats.plays }}</h3>
+                    <p>{{ game_stats.wins }} wins · best {{ '%.0f'|format(game_stats.best_score) }}</p>
                 </div>
             </div>
         </div>
@@ -353,12 +353,35 @@
                                 <i class="bi bi-{% if loop.index == 1 %}trophy-fill{% elif loop.index == 2 %}award-fill{% elif loop.index == 3 %}gem{% else %}star{% endif %}" style="font-size: 1.5rem;"></i>
                                 <div class="mt-1">
                                     <strong>{{ user.username }}</strong>
-                                    <br><small>Level {{ user.level }}</small>
+                                    <br><small>{{ '%.0f'|format(user.score) }} pts · {{ user.wins }} wins</small>
                                 </div>
                             </div>
                         </div>
                         {% endfor %}
                     </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent rounds -->
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="card bg-dark border-secondary">
+                <div class="card-header"><h5 class="mb-0"><i class="bi bi-clock-history"></i> Your recent rounds</h5></div>
+                <div class="card-body">
+                    {% if game_stats.recent %}
+                    <div class="table-responsive"><table class="table table-sm table-dark small mb-0">
+                        <thead><tr><th>Game</th><th>Score</th><th>Result</th><th>Reward</th><th>Platform</th><th>When</th></tr></thead>
+                        <tbody>
+                        {% for row in game_stats.recent[:10] %}
+                        <tr><td>{{ row.game_name }}</td><td>{{ '%.0f'|format(row.score) }}</td>
+                            <td>{% if row.won %}<span class="badge bg-success">win</span>{% else %}<span class="badge bg-secondary">played</span>{% endif %}</td>
+                            <td>{{ '%.2f'|format(row.reward) }} BRAD</td><td>{{ row.platform }}</td>
+                            <td class="text-muted">{{ row.created_at[:19]|replace('T', ' ') }}</td></tr>
+                        {% endfor %}
+                        </tbody></table></div>
+                    {% else %}<p class="text-muted mb-0">Play a game to start your cross-platform history.</p>{% endif %}
                 </div>
             </div>
         </div>

@@ -1,4 +1,5 @@
 import json
+import re
 import time
 
 import pytest
@@ -98,18 +99,43 @@ def test_self_service_deposit_is_disabled(client, make_user):
 def test_admin_routes_reject_normal_users(client, make_user):
     make_user("normal")
     login(client, "normal@example.com")
-    for path in ("/admin", "/admin/hidden-money", "/admin/audit-log"):
+    for path in ("/admin", "/admin/hidden-money", "/admin/audit-log",
+                 "/admin/developer"):
         response = client.get(path, follow_redirects=False)
         assert response.status_code == 302
         assert "/dashboard" in response.headers["Location"]
 
 
+def test_admin_deposit_nonce_replay_does_not_duplicate(admin_client, make_user):
+    target = make_user("deposit-target", balance=0)
+    page = admin_client.get(f"/banking/admin/deposit/{target.id}")
+    nonce = re.search(r'name="admin_deposit_nonce" value="([^"]+)"',
+                      page.data.decode()).group(1)
+    payload = {"amount": "25", "admin_deposit_nonce": nonce}
+    first = admin_client.post(f"/banking/admin/deposit/{target.id}", data=payload)
+    assert first.status_code == 302
+    assert User.get_by_id(target.id).balance == pytest.approx(25)
+    replay = admin_client.post(f"/banking/admin/deposit/{target.id}", data=payload)
+    assert replay.status_code in (200, 302)
+    assert User.get_by_id(target.id).balance == pytest.approx(25)
+
+
 def test_hidden_money_requires_admin_and_is_audited(client, admin_client, make_user):
     target = make_user("target", balance=0)
+    page = admin_client.get("/admin/hidden-money")
+    nonce = re.search(r'name="hidden_money_nonce" value="([^"]+)"',
+                      page.get_data(as_text=True)).group(1)
     response = admin_client.post("/admin/hidden-money", data={
         "user_id": str(target.id), "amount": "750", "reason": "test grant",
+        "hidden_money_nonce": nonce,
     }, follow_redirects=False)
     assert response.status_code == 302
+    assert User.get_by_id(target.id).balance == pytest.approx(750)
+    replay = admin_client.post("/admin/hidden-money", data={
+        "user_id": str(target.id), "amount": "750", "reason": "replay",
+        "hidden_money_nonce": nonce,
+    }, follow_redirects=False)
+    assert replay.status_code == 302
     assert User.get_by_id(target.id).balance == pytest.approx(750)
     audits = db.find_all("hidden_money_audit")
     assert len(audits) == 1
@@ -482,6 +508,49 @@ def test_card_load_and_transfer_are_atomic(client, make_user):
     assert PrepaidCard.get_by_card_number(sender_card.card_number).balance == pytest.approx(25)
 
 
+def test_credit_card_payment_uses_its_own_nonce_scope(client, make_user):
+    from models import CreditCard
+
+    user = make_user("creditnonce", balance=100)
+    card = CreditCard.create(user.id, 1000, "Credit Nonce", pin="1234")
+    db.update_one("credit_cards", {"id": card.id},
+                  {"outstanding_balance": 50.0, "available_credit": 950.0})
+    login(client, "creditnonce@example.com")
+    client.get("/cards/withdraw")
+    page = client.get("/cards/pay-credit")
+    nonce = re.search(r'name="credit_payment_nonce" value="([^"]+)"',
+                      page.get_data(as_text=True)).group(1)
+    client.post("/cards/pay-credit", data={
+        "card_number": card.card_number, "amount": "20",
+        "credit_payment_nonce": nonce,
+    })
+    assert User.get_by_id(user.id).balance == pytest.approx(80)
+    updated = CreditCard.get_by_card_number(card.card_number)
+    assert updated.outstanding_balance == pytest.approx(30)
+    assert updated.available_credit == pytest.approx(970)
+
+
+def test_card_load_nonce_is_independent_and_single_use(client, make_user):
+    from models import PrepaidCard
+
+    user = make_user("cardnonce", balance=100)
+    card = PrepaidCard.create(user.id, 0, "Nonce Card")
+    login(client, "cardnonce@example.com")
+    client.get("/cards/withdraw")
+    page = client.get("/cards/load_balance")
+    nonce = re.search(r'name="card_load_nonce" value="([^"]+)"',
+                      page.get_data(as_text=True)).group(1)
+    payload = {"card_number": card.card_number, "amount": "25",
+               "card_load_nonce": nonce}
+    client.post("/cards/load_balance", data=payload)
+    assert User.get_by_id(user.id).balance == pytest.approx(75)
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(25)
+    replay = client.post("/cards/load_balance", data=payload, follow_redirects=True)
+    assert replay.status_code == 200
+    assert User.get_by_id(user.id).balance == pytest.approx(75)
+    assert PrepaidCard.get_by_card_number(card.card_number).balance == pytest.approx(25)
+
+
 def test_prepaid_card_withdraw_is_atomic(client, make_user):
     from models import PrepaidCard
 
@@ -674,11 +743,8 @@ def test_payment_link_returns_to_payment_after_login(client, make_user):
 
     response = client.get(f"/pay?q={payment.txn_code}")
     assert response.status_code == 302
-    assert "/auth/login" in response.headers["Location"]
-    from urllib.parse import parse_qs, urlparse
-
-    location = urlparse(response.headers["Location"])
-    assert parse_qs(location.query)["next"][0] == f"/pay?q={payment.txn_code}"
+    assert "/pay/guest" in response.headers["Location"]
+    assert client.get(response.headers["Location"]).status_code == 200
 
     login(client, "payerpay@example.com")
     response = client.get(f"/pay?q={payment.txn_code}")
@@ -787,12 +853,14 @@ def test_passbook_date_filter_and_pdf_download(client, make_user):
 # ─── Card system and admin controls ─────────────────────────────────────────
 
 def test_admin_delete_user_cascades_owned_records(admin_client, make_user):
-    from models import Company, Product, ShareHolding
+    from models import APIToken, Company, GameResult, Product, ShareHolding
 
     owner = make_user("deleteowner", balance=100)
     company = Company.create("Delete Corp", "DEL", "Delete test", owner.id, 10)
     ShareHolding.create(owner.id, company.id, 10)
     product = Product.create("Delete Product", "Disposable", 10, owner.id, quantity=1)
+    token = APIToken.create(owner.id, "Delete key", "Delete merchant")
+    GameResult.create(owner.id, "math-quiz", "Math Quiz", 5, won=True, reward=1)
 
     response = admin_client.post(f"/admin/delete_user/{owner.id}", follow_redirects=True)
     assert response.status_code == 200
@@ -800,6 +868,8 @@ def test_admin_delete_user_cascades_owned_records(admin_client, make_user):
     assert db.find_one("companies", {"id": company.id}) is None
     assert db.find_one("share_holdings", {"company_id": company.id}) is None
     assert db.find_one("products", {"id": product.id}) is None
+    assert db.find_one("api_tokens", {"id": token.id}) is None
+    assert db.find_one("game_results", {"user_id": owner.id}) is None
     assert User.get_by_email("admin@bank.com") is not None
 
 

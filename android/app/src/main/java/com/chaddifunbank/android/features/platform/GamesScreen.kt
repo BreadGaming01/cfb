@@ -28,11 +28,19 @@ fun GamesScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
     var selected by remember { mutableStateOf<GameDto?>(null) }
+    var profile by remember { mutableStateOf<JsonObject?>(null) }
+    var history by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var leaders by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
 
     LaunchedEffect(refresh, session.user?.id) {
         if (session.user == null) return@LaunchedEffect
         loading = true; error = null
-        runCatching { games = viewModel.repository.games() }.onFailure { error = it.message }
+        runCatching {
+            games = viewModel.repository.games()
+            profile = viewModel.repository.gameProfile()
+            history = viewModel.repository.gameHistory(10)
+            leaders = viewModel.repository.gameLeaderboard()
+        }.onFailure { error = it.message }
         loading = false
     }
 
@@ -44,6 +52,58 @@ fun GamesScreen(viewModel: AppViewModel, onBack: () -> Unit) {
             else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 message?.let { Text(it, color = CfbMint, modifier = Modifier.padding(vertical = 6.dp)) }
                 error?.let { ErrorBanner(it, onDismiss = { error = null }); Spacer(Modifier.height(8.dp)) }
+                profile?.let { p ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text("Your gaming profile", style = MaterialTheme.typography.titleMedium)
+                            Text("${p["plays"]?.jsonPrimitive?.intOrNull ?: 0} rounds · " +
+                                "${p["wins"]?.jsonPrimitive?.intOrNull ?: 0} wins · " +
+                                "best ${p["best_score"]?.jsonPrimitive?.content ?: "0"}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Rewards earned: ${p["total_reward"]?.jsonPrimitive?.content ?: "0"} BRAD",
+                                color = CfbMint)
+                            val achievements = p["achievements"]?.jsonArray
+                            achievements?.forEach { item ->
+                                val obj = item.jsonObject
+                                if (obj["earned"]?.jsonPrimitive?.content == "true") {
+                                    Text("🏆 ${obj["name"]?.jsonPrimitive?.content.orEmpty()}",
+                                        style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (leaders.isNotEmpty()) {
+                    Text("Leaderboard", style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 8.dp))
+                    leaders.take(5).forEach { row ->
+                        val obj = row.jsonObject
+                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("#${obj["rank"]?.jsonPrimitive?.content ?: "?"} " +
+                                (obj["username"]?.jsonPrimitive?.content ?: "Player"))
+                            Text("${obj["score"]?.jsonPrimitive?.content ?: "0"} pts",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (history.isNotEmpty()) {
+                    Text("Recent rounds", style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 8.dp))
+                    history.take(5).forEach { row ->
+                        val obj = row.jsonObject
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(obj["game_name"]?.jsonPrimitive?.content ?: "Game",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${obj["score"]?.jsonPrimitive?.content ?: "0"} · " +
+                                (obj["platform"]?.jsonPrimitive?.content ?: "android"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 if (games.isEmpty()) EmptyPane("No games available")
                 games.forEach { game ->
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

@@ -1,74 +1,100 @@
 {% extends "base.html" %}
 {% from "partials/payment_widget.html" import payment_widget %}
 
+{% block title %}CFB Checkout{% endblock %}
 {% block content %}
 <div class="container my-5">
     <div class="row justify-content-center">
-        <div class="col-md-7 col-lg-6">
+        <div class="col-md-8 col-lg-7">
 
             {% if error %}
-            <!-- Error State -->
             <div class="space-card p-5 text-center">
                 <i class="bi bi-exclamation-circle text-danger" style="font-size: 3rem;"></i>
                 <h4 class="mt-3">Payment Error</h4>
                 <p class="text-muted">{{ error }}</p>
-                <a href="{{ url_for('dashboard') }}" class="btn space-button mt-2">
-                    <i class="bi bi-house"></i> Back to Dashboard
-                </a>
+                <a href="{{ url_for('dashboard') if current_user.is_authenticated else url_for('auth.login') }}"
+                   class="btn space-button mt-2"><i class="bi bi-house"></i> Continue</a>
+            </div>
+
+            {% elif status and status != 'pending' %}
+            <div class="space-card p-5 text-center">
+                {% if status == 'paid' %}
+                <i class="bi bi-check-circle-fill text-success" style="font-size: 4rem;"></i>
+                <h3 class="mt-3">Payment complete</h3>
+                <p class="text-muted">Your payment has been processed by Chaddi Fun Bank.</p>
+                {% elif status == 'refunded' %}
+                <i class="bi bi-arrow-counterclockwise text-info" style="font-size: 4rem;"></i>
+                <h3 class="mt-3">Payment refunded</h3>
+                <p class="text-muted">The merchant has refunded this payment.</p>
+                {% elif status == 'cancelled' %}
+                <i class="bi bi-x-circle text-warning" style="font-size: 4rem;"></i>
+                <h3 class="mt-3">Payment cancelled</h3>
+                <p class="text-muted">The merchant cancelled this payment request.</p>
+                {% elif status == 'expired' %}
+                <i class="bi bi-clock-history text-warning" style="font-size: 4rem;"></i>
+                <h3 class="mt-3">Payment expired</h3>
+                <p class="text-muted">This payment request is no longer active.</p>
+                {% else %}
+                <i class="bi bi-info-circle text-info" style="font-size: 4rem;"></i>
+                <h3 class="mt-3">Payment {{ status }}</h3>
+                {% endif %}
+                {% if payment_req %}
+                <div class="bg-dark rounded p-3 my-4 text-start small">
+                    <div class="d-flex justify-content-between"><span class="text-muted">Merchant</span><strong>{{ payment_req.merchant_name or (merchant.username if merchant else 'CFB merchant') }}</strong></div>
+                    <div class="d-flex justify-content-between"><span class="text-muted">Amount</span><strong>{{ '%.2f'|format(payment_req.amount) }} BRAD</strong></div>
+                    <div class="d-flex justify-content-between"><span class="text-muted">Reference</span><strong>#{{ payment_req.id }}</strong></div>
+                    {% if payment_req.paid_at %}<div class="d-flex justify-content-between"><span class="text-muted">Paid at</span><span>{{ payment_req.paid_at[:19]|replace('T', ' ') }} UTC</span></div>{% endif %}
+                </div>
+                {% endif %}
+                {% if payment_req and payment_req.final_url %}
+                <a href="{{ payment_req.final_url }}" class="btn space-button">Return to merchant</a>
+                {% elif current_user.is_authenticated %}
+                <a href="{{ url_for('dashboard') }}" class="btn space-button">Back to dashboard</a>
+                {% endif %}
             </div>
 
             {% else %}
-            <!-- Payment Card -->
-            <div class="space-card p-4">
-                <!-- Header -->
+            <div class="space-card p-4 p-md-5">
                 <div class="text-center mb-4">
-                    <div class="mb-2" style="font-size: 2.5rem;"><i class="bi bi-credit-card"></i></div>
-                    <h4>Merchant Payment</h4>
-                    <p class="text-muted small">You are paying via Chaddi Fun Bank</p>
-                </div>
-
-                <!-- Merchant + Amount -->
-                <div class="bg-dark rounded p-3 mb-4 text-center">
-                    <small class="text-muted d-block">Paying to</small>
-                    <strong class="fs-5">{{ payment_req.merchant_name if payment_req.merchant_name else merchant.username }}</strong>
-                    <div class="mt-2">
-                        <h2 class="fw-bold mb-0" style="color: var(--accent-color);">
-                            {{ payment_req.amount }} <span class="fs-5">BRAD</span>
-                        </h2>
-                        <small class="text-muted">Ref #{{ payment_req.id }}</small>
+                    <div class="rounded-circle bg-dark d-inline-flex align-items-center justify-content-center mb-2"
+                         style="width:72px;height:72px;font-size:2rem;">
+                        <i class="bi bi-shop"></i>
                     </div>
+                    <h4 class="mb-1">{{ payment_req.merchant_name or merchant.username }}</h4>
+                    <p class="text-muted small mb-0">Secure CFB merchant checkout</p>
+                    {% if payment_req.description %}<p class="text-muted small mt-1">{{ payment_req.description }}</p>{% endif %}
                 </div>
 
-                <!-- Payment Form -->
+                <div class="bg-dark rounded p-3 mb-4 text-center">
+                    <small class="text-muted d-block">Amount due</small>
+                    <h2 class="fw-bold mb-1" style="color: var(--accent-color);">
+                        {{ '%.2f'|format(payment_req.amount) }} <span class="fs-5">BRAD</span>
+                    </h2>
+                    <small class="text-muted">Reference #{{ payment_req.id }} · {{ payment_req.txn_code[:12] }}…</small>
+                    {% if payment_req.expires_at %}
+                    <div class="small text-warning mt-2"><i class="bi bi-clock"></i> Expires {{ payment_req.expires_at[:19]|replace('T', ' ') }} UTC</div>
+                    {% endif %}
+                </div>
+
                 <form method="POST" id="payForm">
-
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="q" value="{{ payment_req.txn_code }}">
                     {{ payment_widget(payment_cards, current_user.balance, payment_nonce) }}
-
-                    <button type="submit" id="submitBtn" class="btn space-button w-100 py-3 fs-5 mt-2">
-                        <i class="bi bi-check-circle"></i> Confirm Payment
+                    <button type="submit" id="submitBtn" class="btn space-button w-100 py-3 fs-5 mt-3">
+                        <i class="bi bi-shield-check"></i> Pay {{ '%.2f'|format(payment_req.amount) }} BRAD
                     </button>
                 </form>
 
                 <div class="text-center mt-3">
                     <small class="text-muted">
-                        After payment you will be redirected back to the merchant's website.
+                        <i class="bi bi-lock"></i> Processed securely by Chaddi Fun Bank.
+                        Payment status is verified on the server, never from the browser redirect alone.
                     </small>
                 </div>
-            </div>
-
-            <!-- Security Note -->
-            <div class="text-center mt-3">
-                <small class="text-muted">
-                    <i class="bi bi-shield-check"></i>
-                    Payment processed securely by <strong>Chaddi Fun Bank</strong>
-                </small>
             </div>
             {% endif %}
 
         </div>
     </div>
 </div>
-
-
 {% endblock %}

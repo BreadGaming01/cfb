@@ -246,6 +246,8 @@ object QrParser {
         data class Payment(val recipientId: Int, val amount: Double, val description: String) : Payload()
         data class Card(val token: String) : Payload()
         data class Account(val accountNumber: String) : Payload()
+        data class Upi(val upiId: String, val payeeName: String, val amount: Double,
+                       val note: String) : Payload()
         data class Raw(val value: String) : Payload()
     }
 
@@ -264,6 +266,22 @@ object QrParser {
         }
         if (value.startsWith("CFB-ACCOUNT:", ignoreCase = true)) {
             return Payload.Account(value.substringAfter(":").trim())
+        }
+        if (value.startsWith("upi://", ignoreCase = true)) {
+            val query = value.substringAfter('?', "")
+            val params = query.split('&').mapNotNull { part ->
+                val key = part.substringBefore('=', "")
+                if (key.isBlank()) null else key to java.net.URLDecoder.decode(
+                    part.substringAfter('=', ""), "UTF-8")
+            }.toMap()
+            val upiId = params["pa"].orEmpty()
+            if (upiId.isBlank()) return Payload.Raw(value)
+            return Payload.Upi(
+                upiId = upiId,
+                payeeName = params["pn"].orEmpty(),
+                amount = params["am"]?.toDoubleOrNull() ?: 0.0,
+                note = params["tn"].orEmpty(),
+            )
         }
         return Payload.Raw(value)
     }

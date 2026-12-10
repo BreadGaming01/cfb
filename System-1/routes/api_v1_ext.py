@@ -17,7 +17,7 @@ from flask import Blueprint, current_app, g, request, send_file
 from flask_login import current_user
 
 from models import (APIToken, CartItem, Company, Course, CourseContent,
-                    CourseEnrollment, CreditCard, DebitCard, Order, PaymentRequest,
+                    CourseEnrollment, CreditCard, DebitCard, GameResult, Order, PaymentRequest,
                     PrepaidCard, Product, SellOrder, ShareHolding, StockPriceHistory,
                     Ticket, User, UserTicket, Voucher, _append_transaction,
                     _next_id, find_card_by_token, find_card_by_number)
@@ -534,7 +534,7 @@ def courses_checkout(course_id: int):
                     str(payload.get("source_type") or "balance"),
                     str(payload.get("card_number") or ""),
                     str(payload.get("card_pin") or ""),
-                    idempotency_key=f"course-api:{request.headers.get('Idempotency-Key') or secrets.token_hex(8)}",
+                    idempotency_key=f"course-api:{current_user.id}:{request.headers.get('Idempotency-Key') or secrets.token_hex(8)}",
                 )
                 creator["balance"] = round(float(creator.get("balance", 0)) + price, 2)
                 _append_transaction(data, creator["id"], "credit", price,
@@ -641,7 +641,7 @@ def movie_book(showtime_id: int):
                 str(payload.get("source_type") or "balance"),
                 str(payload.get("card_number") or ""),
                 str(payload.get("card_pin") or ""),
-                idempotency_key=f"movie-api:{request.headers.get('Idempotency-Key') or secrets.token_hex(8)}",
+                idempotency_key=f"movie-api:{current_user.id}:{request.headers.get('Idempotency-Key') or secrets.token_hex(8)}",
             )
             bookings = data.setdefault("movie_bookings", [])
             booking_id = _next_id(bookings)
@@ -724,21 +724,41 @@ def developer_payment_request():
         amount = _number(payload.get("amount"), "amount", 0.01, 1_000_000_000)
     except ValueError as exc:
         return _fail(str(exc), 400, "invalid_amount")
-    final_url = str(payload.get("final_url") or "").strip()
-    if not final_url.startswith(("http://", "https://")):
+    from utils.security import safe_external_url
+    from utils.webhooks import validate_webhook_url
+    final_url = safe_external_url(str(payload.get("final_url") or "").strip())
+    if not final_url:
         return _fail("final_url must be an absolute http(s) URL", 400, "invalid_redirect")
+    callback_url = str(payload.get("callback_url") or api_token.callback_url or "").strip()[:500]
+    if callback_url and not safe_external_url(callback_url):
+        return _fail("callback_url must be an absolute http(s) URL", 400, "invalid_callback")
+    webhook_url = str(payload.get("webhook_url") or api_token.webhook_url or "").strip()[:500]
+    if webhook_url and not validate_webhook_url(webhook_url):
+        return _fail("webhook_url must be a public http(s) URL", 400, "invalid_webhook")
     session_key = str(payload.get("session_key") or secrets.token_urlsafe(16))[:128]
     request_obj = PaymentRequest.create(
         current_user.id, amount, final_url, session_key=session_key,
         merchant_name=api_token.merchant_name or current_user.username,
-        idempotency_key=str(payload.get("idempotency_key") or "")[:128])
+        idempotency_key=str(payload.get("idempotency_key") or "")[:128],
+        description=str(payload.get("description") or "")[:300],
+        callback_url=callback_url, webhook_url=webhook_url)
+    from utils.payment_links import build_upi_uri
     base = current_app.config["GET_BASE_URL"]().rstrip("/")
+    upi_id = f"{current_user.id}@cfb"
     return _ok({"payment_request": {
         "id": request_obj.id, "txn": request_obj.txn_code, "amount": request_obj.amount,
         "status": request_obj.status, "session_key": request_obj.session_key,
         "payment_url": f"{base}/pay?q={request_obj.txn_code}",
+        "guest_payment_url": f"{base}/pay/guest?q={request_obj.txn_code}",
+        "upi_id": upi_id,
+        "upi_uri": build_upi_uri(upi_id, request_obj.merchant_name or current_user.username,
+                                 request_obj.amount, request_obj.description,
+                                 request_obj.txn_code),
+        "qr_payload": (f"CFB-PAY:{current_user.id}:{request_obj.amount:.2f}:"
+                       f"{request_obj.description}"),
         "final_url": request_obj.final_url,
         "merchant_name": request_obj.merchant_name,
+        "description": request_obj.description,
         "created_at": request_obj.created_at,
     }}, 201)
 
@@ -775,38 +795,22 @@ def developer_pay_request(txn: str):
         return _fail("Payment request not found", 404, "not_found")
     if payment.status != "pending":
         return _fail("This payment request is no longer pending", 409, "not_pending")
-    if payment.merchant_user_id == current_user.id:
-        return _fail("You cannot pay your own payment request", 400, "own_request")
     payload = _body()
-    try:
-        with db.atomic() as data:
-            charge_source(
-                data, current_user.id, payment.amount,
-                f"Merchant payment: {payment.merchant_name or 'CFB merchant'} ({txn})",
-                str(payload.get("source_type") or "balance"),
-                str(payload.get("card_number") or ""),
-                str(payload.get("card_pin") or ""),
-                idempotency_key=f"merchant-api:{txn}",
-            )
-            merchant = next((u for u in data.get("users", [])
-                             if u.get("id") == payment.merchant_user_id), None)
-            if not merchant:
-                raise LedgerError("Merchant account not found")
-            merchant["balance"] = round(float(merchant.get("balance", 0)) + payment.amount, 2)
-            _append_transaction(data, merchant["id"], "credit", payment.amount,
-                                merchant["balance"],
-                                f"Merchant sale: {payment.merchant_name or 'CFB merchant'}")
-            live = next((p for p in data.get("payment_requests", [])
-                         if p.get("txn_code") == txn), None)
-            if not live or live.get("status") != "pending":
-                raise LedgerError("Payment request was already processed")
-            live["status"] = "paid"
-            live["paid_by_user_id"] = current_user.id
-            live["paid_at"] = datetime.utcnow().isoformat()
-            current_user.balance = next(u["balance"] for u in data["users"]
-                                        if u["id"] == current_user.id)
-    except (LedgerError, ValueError) as exc:
-        return _fail(str(exc), 400, "payment_failed")
+    source = str(payload.get("source_type") or "balance").strip().lower()
+    if source.endswith("_card"):
+        source = source[:-5]
+    method = "balance" if source in {"balance", "bank", "bank_account"} else f"{source}_card"
+    if method not in {"balance", "debit_card", "prepaid_card", "credit_card"}:
+        return _fail("Choose a valid payment source", 400, "invalid_source")
+    from routes.payment_api import _notify_payment, _settle_payment
+    ok, message = _settle_payment(
+        payment_req=payment, payer_id=current_user.id, amount=payment.amount,
+        payment_method=method, card_number=str(payload.get("card_number") or ""),
+        card_type=source if source != "balance" else None,
+        card_pin=str(payload.get("card_pin") or ""), form=None)
+    if not ok:
+        return _fail(message, 400, "payment_failed")
+    _notify_payment(payment, "payment.paid", None)
     audit("api_merchant_payment", target=payment.id, amount=payment.amount)
     return _ok({"message": "Payment successful", "status": "paid",
                 "txn": txn, "final_url": payment.final_url,
@@ -1054,6 +1058,84 @@ def games_list():
                  "kind": kind} for game_id, name, description, kind in GAME_DEFS])
 
 
+@api_v1_ext_bp.route("/games/profile", methods=["GET"])
+@_require_api_login
+def games_profile():
+    stats = GameResult.stats(current_user.id)
+    stats["balance"] = round(current_user.balance, 2)
+    stats["daily_challenge"] = {
+        "task": "Play three different games today",
+        "reward": 25,
+    }
+    return _ok(stats)
+
+
+@api_v1_ext_bp.route("/games/history", methods=["GET"])
+@_require_api_login
+def games_history():
+    game_id = request.args.get("game_id")
+    limit = request.args.get("limit", 50)
+    try:
+        limit = max(1, min(int(limit), 200))
+    except (TypeError, ValueError):
+        limit = 50
+    return _ok([result.__dict__ for result in
+                GameResult.get_user_results(current_user.id, limit=limit, game_id=game_id)])
+
+
+@api_v1_ext_bp.route("/games/leaderboard", methods=["GET"])
+@_require_api_login
+def games_leaderboard():
+    game_id = request.args.get("game_id")
+    limit = request.args.get("limit", 25)
+    try:
+        limit = max(1, min(int(limit), 100))
+    except (TypeError, ValueError):
+        limit = 25
+    return _ok(GameResult.leaderboard(game_id=game_id, limit=limit))
+
+
+SCORE_LIMITS = {
+    "fast-typer": (2500, 10), "pattern-match": (50, 3),
+    "color-match": (500, 10), "reaction-time": (1, 2),
+    "word-scramble": (50, 15), "number-memory": (30, 10),
+    "math-quiz": (50, 10), "trivia": (5, 3),
+}
+
+
+@api_v1_ext_bp.route("/games/<game_id>/score", methods=["POST"])
+@_require_api_login
+@rate_limit("api_game_score", limit=30, window_seconds=60)
+def game_score(game_id: str):
+    if game_id not in SCORE_LIMITS:
+        return _fail("Score submission is not available for this game", 400,
+                     "unsupported_game")
+    payload = _body()
+    try:
+        score = int(payload.get("score") or 0)
+        duration = float(payload.get("duration") or 0)
+    except (TypeError, ValueError):
+        return _fail("score and duration must be numbers", 400, "invalid_score")
+    max_score, min_duration = SCORE_LIMITS[game_id]
+    if score < 0 or score > max_score:
+        return _fail(f"score must be between 0 and {max_score}", 400, "invalid_score")
+    if duration < min_duration or duration > 3600:
+        return _fail("duration is outside the accepted range", 400, "invalid_duration")
+    key = (request.headers.get("Idempotency-Key")
+           or payload.get("submission_key") or "").strip()
+    before = GameResult.get_user_results(current_user.id, limit=1, game_id=game_id)
+    result = GameResult.create(current_user.id, game_id,
+                               game_id.replace("-", " ").title(), score,
+                               won=score > 0, reward=0,
+                               duration=duration,
+                               details={"client": "score-api"},
+                               platform="android" if request.headers.get("X-Client") == "android" else "api",
+                               submission_key=key)
+    duplicate = bool(key and before and before[0].id == result.id)
+    return _ok({"result": result.__dict__, "duplicate": duplicate,
+                "profile": GameResult.stats(current_user.id)})
+
+
 def _valid_bet(value) -> float:
     try:
         bet = float(value)
@@ -1066,6 +1148,13 @@ def _bet_result(net: float, description: str, payload: dict) -> dict:
     if not current_user.update_balance(net, description):
         return _fail("Insufficient balance", 400, "insufficient_balance")
     payload.update({"balance": round(current_user.balance, 2), "net": round(net, 2)})
+    try:
+        game_id = getattr(g, "cfb_game_id", "game")
+        GameResult.create(current_user.id, game_id, game_id.replace("-", " ").title(),
+                          abs(net), won=bool(payload.get("won")),
+                          reward=max(0.0, net), details=payload, platform="android")
+    except Exception:
+        current_app.logger.exception("Could not record API game result")
     return _ok(payload)
 
 
@@ -1073,6 +1162,7 @@ def _bet_result(net: float, description: str, payload: dict) -> dict:
 @_require_api_login
 @rate_limit("api_game_play", limit=60, window_seconds=60)
 def game_play(game_id: str):
+    g.cfb_game_id = game_id
     payload = _body()
     if game_id == "coin-flip":
         bet = _valid_bet(payload.get("bet"))
@@ -1108,6 +1198,8 @@ def game_play(game_id: str):
                                {"won": True, "player_card": player, "dealer_card": dealer,
                                 "winnings": round(bet * 2, 2)})
         if player == dealer:
+            GameResult.create(current_user.id, game_id, "Card Draw", 0, won=False,
+                              reward=0, details={"tie": True}, platform="android")
             return _ok({"won": None, "player_card": player, "dealer_card": dealer,
                         "balance": round(current_user.balance, 2), "net": 0})
         return _bet_result(-bet, "Card Draw loss",
@@ -1195,6 +1287,12 @@ def game_spin():
             current_user.balance = user["balance"]
             _append_transaction(data, current_user.id, "credit", prize[1],
                                 user["balance"], f"Lucky spin reward: {prize[0]}")
+    try:
+        GameResult.create(current_user.id, "spin-wheel", "Spin Wheel", prize[1],
+                          won=prize[1] > 0, reward=prize[1],
+                          details={"prize": prize[0]}, platform="android")
+    except Exception:
+        current_app.logger.exception("Could not record spin result")
     return _ok({"prize": prize[0], "amount": prize[1],
                 "balance": round(current_user.balance, 2)})
 
@@ -1213,10 +1311,15 @@ def game_complete(game_id: str):
     if score <= 0:
         return _ok({"reward": 0, "balance": round(current_user.balance, 2),
                     "message": "No reward for a zero score"})
+    max_score = SCORE_LIMITS.get(game_id, (0, 0))[0]
+    if score > max_score:
+        return _fail(f"score must be between 0 and {max_score}", 400, "invalid_score")
     today = datetime.utcnow().date().isoformat()
+    aliases = {game_id, game_id.replace("-", "_")}
     with db.atomic() as data:
         claims = data.setdefault("game_reward_claims", [])
-        already = any(c.get("user_id") == current_user.id and c.get("game") == game_id
+        already = any(c.get("user_id") == current_user.id
+                      and c.get("game") in aliases
                       and c.get("date") == today for c in claims)
         if already:
             return _ok({"reward": 0, "balance": round(current_user.balance, 2),
@@ -1232,6 +1335,12 @@ def game_complete(game_id: str):
         current_user.balance = user["balance"]
         _append_transaction(data, current_user.id, "credit", SKILL_DAILY_REWARD,
                             user["balance"], f"{game_id} daily participation reward")
+    try:
+        GameResult.create(current_user.id, game_id, game_id.replace("-", " ").title(),
+                          score, won=score > 0, reward=SKILL_DAILY_REWARD,
+                          details={"daily_limit": True}, platform="android")
+    except Exception:
+        current_app.logger.exception("Could not record skill result")
     return _ok({"reward": SKILL_DAILY_REWARD, "balance": round(current_user.balance, 2),
                 "daily_limit": True})
 
@@ -1300,6 +1409,12 @@ def game_trivia_award():
     earned = score * 50
     if earned and not current_user.update_balance(earned, f"Trivia reward - {score}/5 correct"):
         return _fail("Could not credit reward", 400, "credit_failed")
+    try:
+        GameResult.create(current_user.id, "trivia", "Financial Trivia", score,
+                          won=score > 0, reward=earned, details={"total": 5},
+                          platform="android")
+    except Exception:
+        current_app.logger.exception("Could not record trivia result")
     return _ok({"earned": earned, "score": score, "total": 5,
                 "balance": round(current_user.balance, 2)})
 
@@ -1612,7 +1727,7 @@ def cart_checkout():
                 str(payload.get("source_type") or "balance"),
                 str(payload.get("card_number") or ""),
                 str(payload.get("card_pin") or ""),
-                idempotency_key=f"cart-api:{request.headers.get('Idempotency-Key') or secrets.token_hex(8)}",
+                idempotency_key=f"cart-api:{current_user.id}:{request.headers.get('Idempotency-Key') or secrets.token_hex(8)}",
             )
             admins = [u for u in data.get("users", []) if u.get("is_admin")]
             for item in cart_items:

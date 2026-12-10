@@ -346,13 +346,53 @@ class AppRepository(context: Context) {
         unwrap(api.service().tokens())
     }
 
-    suspend fun createToken(label: String, merchant: String): DeveloperTokenDto =
+    suspend fun createToken(label: String, merchant: String,
+                            environment: String = "production",
+                            appName: String = "", expiresDays: Int? = null): DeveloperTokenDto =
         withContext(Dispatchers.IO) {
             api.ensureCsrf()
             unwrap(api.service().createToken(buildJsonObject {
                 put("label", label)
                 put("merchant_name", merchant)
+                put("environment", environment)
+                put("app_name", appName)
+                expiresDays?.let { put("expires_days", it) }
             })).token
+        }
+
+    suspend fun developerOverview(): JsonObject = withContext(Dispatchers.IO) {
+        unwrap(api.service().developerOverview())
+    }
+
+    suspend fun regenerateToken(id: Int): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(api.service().regenerateToken(id))
+    }
+
+    suspend fun configureTokenWebhook(id: Int, webhookUrl: String,
+                                      callbackUrl: String = ""): JsonObject =
+        withContext(Dispatchers.IO) {
+            api.ensureCsrf()
+            unwrap(api.service().configureDeveloperWebhook(id, buildJsonObject {
+                put("webhook_url", webhookUrl)
+                put("callback_url", callbackUrl)
+            }))
+        }
+
+    suspend fun cancelDeveloperPayment(txn: String): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(api.service().cancelDeveloperPayment(txn))
+    }
+
+    suspend fun refundDeveloperPayment(token: String, txn: String,
+                                       amount: Double? = null): JsonObject =
+        withContext(Dispatchers.IO) {
+            api.ensureCsrf()
+            unwrap(api.service().refundDeveloperPayment(buildJsonObject {
+                put("token", token)
+                put("txn", txn)
+                amount?.let { put("amount", it) }
+            }))
         }
 
     suspend fun revokeToken(id: Int) = withContext(Dispatchers.IO) {
@@ -581,6 +621,28 @@ class AppRepository(context: Context) {
     suspend fun games(): List<GameDto> = withContext(Dispatchers.IO) {
         unwrap(platform().games())
     }
+
+    suspend fun gameProfile(): JsonObject = withContext(Dispatchers.IO) {
+        unwrap(platform().gameProfile())
+    }
+
+    suspend fun gameHistory(limit: Int = 50): List<JsonObject> = withContext(Dispatchers.IO) {
+        unwrap(platform().gameHistory(limit))
+    }
+
+    suspend fun gameLeaderboard(gameId: String? = null): List<JsonObject> =
+        withContext(Dispatchers.IO) {
+            unwrap(platform().gameLeaderboard(gameId))
+        }
+
+    suspend fun submitGameScore(gameId: String, score: Int, duration: Int): JsonObject =
+        withContext(Dispatchers.IO) {
+            api.ensureCsrf()
+            unwrap(platform().submitGameScore(gameId, buildJsonObject {
+                put("score", score)
+                put("duration", duration)
+            }, UUID.randomUUID().toString()))
+        }
 
     suspend fun playGame(id: String, body: JsonObject): JsonObject = withContext(Dispatchers.IO) {
         api.ensureCsrf()

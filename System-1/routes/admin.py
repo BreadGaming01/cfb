@@ -15,7 +15,8 @@ from flask import (Blueprint, flash, jsonify, redirect, render_template,
 from flask_login import current_user, login_required
 from werkzeug.security import generate_password_hash
 
-from models import CardRequest, LoanApplication, Notice, Product, Report, User, _append_transaction
+from models import (APIToken, CardRequest, GameResult, LoanApplication, Notice,
+                    PaymentRequest, Product, Report, User, _append_transaction)
 from utils.ai_support import openai_available
 from utils.db import db
 from utils.security import admin_required, audit
@@ -302,6 +303,8 @@ def delete_user(user_id):
         "products": "seller_id", "payment_requests": "merchant_user_id",
         "api_tokens": "user_id", "password_reset_tokens": "user_id",
         "game_saves": "user_id", "game_resets": "user_id", "orders": "buyer_id",
+        "game_results": "user_id", "api_request_log": "user_id",
+        "game_reward_claims": "user_id",
     }
     with db.atomic() as data:
         data["users"] = [u for u in data.get("users", []) if u.get("id") != user_id]
@@ -652,13 +655,19 @@ def admin_reset_game(user_id, game_type):
     user = User.get_by_id(user_id)
     if not user or game_type not in GAME_TYPES:
         return jsonify({"success": False, "message": "User or game not found"}), 404
-    db.delete_many("game_saves", {"user_id": user_id, "game_type": game_type})
-    db.insert("game_resets", {
-        "user_id": user_id,
-        "game_type": game_type,
-        "reset_by": current_user.id,
-        "reset_at": datetime.utcnow().isoformat(),
-    })
+    with db.atomic() as data:
+        data["game_saves"] = [
+            save for save in data.get("game_saves", [])
+            if not (save.get("user_id") == user_id
+                    and save.get("game_type") == game_type)]
+        resets = data.setdefault("game_resets", [])
+        resets.append({
+            "id": max([item.get("id", 0) for item in resets] + [0]) + 1,
+            "user_id": user_id,
+            "game_type": game_type,
+            "reset_by": current_user.id,
+            "reset_at": datetime.utcnow().isoformat(),
+        })
     audit("admin_game_reset", target=user_id, game_type=game_type)
     return jsonify({"success": True, "message": f"{game_type} reset for {user.username}"})
 
@@ -700,12 +709,8 @@ def hidden_money():
     if request.method == "POST":
         expected = session.get("hidden_money_nonce")
         provided = (request.form.get("hidden_money_nonce") or "").strip()
-        if expected:
-            if not provided or not secrets.compare_digest(expected, provided):
-                flash("This form expired. Refresh the page and try again.", "error")
-                return redirect(url_for("admin.hidden_money"))
-        elif provided:
-            flash("This credit was already processed.", "error")
+        if not expected or not provided or not secrets.compare_digest(expected, provided):
+            flash("This form expired. Refresh the page and try again.", "error")
             return redirect(url_for("admin.hidden_money"))
         try:
             target_id = int(request.form.get("user_id", 0))
@@ -733,6 +738,12 @@ def hidden_money():
             if not math.isfinite(current_balance):
                 flash("Could not credit the account (invalid balance).", "error")
                 return redirect(url_for("admin.hidden_money"))
+            used = data.setdefault("hidden_money_nonces", [])
+            if provided in used:
+                flash("This credit was already processed.", "error")
+                return redirect(url_for("admin.hidden_money"))
+            used.append(provided)
+            del used[:-500]
             user["balance"] = round(current_balance + amount, 2)
             target.balance = user["balance"]
             _append_transaction(data, target.id, "credit", amount, user["balance"],
@@ -802,3 +813,49 @@ def remove_rbl_admin():
             return redirect(url_for("admin.admin_dashboard"))
     flash("Reserve Bank of Lania account not found.", "info")
     return redirect(url_for("admin.admin_dashboard"))
+
+
+@admin_bp.route("/admin/developer")
+@login_required
+@admin_required
+def admin_developer():
+    tokens = db.find_all("api_tokens")
+    tokens.sort(key=lambda item: item.get("created_at", ""), reverse=True)
+    payments = db.find_all("payment_requests")
+    payments.sort(key=lambda item: item.get("created_at", ""), reverse=True)
+    logs = db.find_all("api_request_log")
+    logs.sort(key=lambda item: item.get("timestamp", ""), reverse=True)
+    from utils.webhooks import recent_deliveries
+    games = GameResult.leaderboard(limit=25)
+    return render_template("admin/developer.html", tokens=tokens, payments=payments[:200],
+                           logs=logs[:200], deliveries=recent_deliveries(100),
+                           games=games)
+
+
+@admin_bp.route("/admin/developer/token/<int:token_id>/revoke", methods=["POST"])
+@login_required
+@admin_required
+def admin_revoke_api_token(token_id: int):
+    token = APIToken.get_by_id(token_id)
+    if not token:
+        flash("API key not found.", "error")
+        return redirect(url_for("admin.admin_developer"))
+    token.revoke()
+    audit("admin_api_token_revoked", target=token.id)
+    flash("API key revoked.", "success")
+    return redirect(url_for("admin.admin_developer"))
+
+
+@admin_bp.route("/admin/developer/payment/<int:payment_id>/cancel", methods=["POST"])
+@login_required
+@admin_required
+def admin_cancel_payment(payment_id: int):
+    payment = PaymentRequest.get_by_id(payment_id)
+    if not payment or not payment.mark_status("cancelled"):
+        flash("Only pending payments can be cancelled.", "error")
+    else:
+        from routes.payment_api import _notify_payment
+        _notify_payment(payment, "payment.cancelled")
+        audit("admin_payment_cancelled", target=payment.id)
+        flash("Payment cancelled.", "success")
+    return redirect(url_for("admin.admin_developer"))

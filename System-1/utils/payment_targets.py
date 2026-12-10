@@ -71,6 +71,13 @@ def parse_target(raw: str) -> PaymentTarget:
     raw = (raw or "").strip()
     if not raw:
         raise LedgerError("Scan or enter a recipient QR, account, or card")
+    if raw.lower().startswith("upi://"):
+        from utils.payment_links import parse_upi_uri, resolve_cfb_upi_id
+        parsed = parse_upi_uri(raw)
+        user = resolve_cfb_upi_id(parsed["upi_id"]) if parsed else None
+        if not user:
+            raise LedgerError("This UPI ID is not a supported CFB merchant")
+        return _user_target(user)
     if raw.startswith("CFB-CARD:"):
         card_type, card = find_card_by_token(raw.split(":", 1)[1])
         if card:

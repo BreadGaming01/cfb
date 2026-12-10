@@ -7,6 +7,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.Multipart
 import retrofit2.http.POST
@@ -44,6 +45,15 @@ interface PlatformApi {
     @POST("api/v1/movies/bookings/{id}/cancel") suspend fun cancelMovieBooking(@Path("id") id: Int): Response<ApiEnvelope<JsonObject>>
 
     @GET("api/v1/games") suspend fun games(): Response<ApiEnvelope<List<GameDto>>>
+    @GET("api/v1/games/profile") suspend fun gameProfile(): Response<ApiEnvelope<JsonObject>>
+    @GET("api/v1/games/history") suspend fun gameHistory(@Query("limit") limit: Int = 50): Response<ApiEnvelope<List<JsonObject>>>
+    @GET("api/v1/games/leaderboard") suspend fun gameLeaderboard(@Query("game_id") gameId: String? = null): Response<ApiEnvelope<List<JsonObject>>>
+    @POST("api/v1/games/{id}/score") suspend fun submitGameScore(
+        @Path("id") id: String,
+        @Body body: JsonObject,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Client") client: String = "android",
+    ): Response<ApiEnvelope<JsonObject>>
     @POST("api/v1/games/{id}/play") suspend fun playGame(@Path("id") id: String, @Body body: JsonObject): Response<ApiEnvelope<JsonObject>>
     @POST("api/v1/games/{id}/complete") suspend fun completeGame(@Path("id") id: String, @Body body: JsonObject): Response<ApiEnvelope<JsonObject>>
     @POST("api/v1/games/spin-wheel/spin") suspend fun spinWheel(): Response<ApiEnvelope<JsonObject>>

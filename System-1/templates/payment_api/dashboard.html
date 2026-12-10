@@ -1,316 +1,321 @@
 {% extends "base.html" %}
-
+{% block title %}Developer API{% endblock %}
 {% block content %}
 <div class="container my-5">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    <div>
+      <h2 class="mb-1"><i class="bi bi-code-slash"></i> Developer API</h2>
+      <p class="text-muted mb-0">One payment engine for your website, Android app, hosted checkout and UPI links.</p>
+    </div>
+    <a href="{{ url_for('payment_api.api_docs') }}" class="btn btn-outline-light" target="_blank">
+      <i class="bi bi-braces"></i> JSON endpoint index
+    </a>
+  </div>
 
-    <div class="row mb-4">
-        <div class="col">
-            <h2><i class="bi bi-code-slash"></i> Developer API</h2>
-            <p class="text-muted">Create unlimited API keys and integrate CFB payments into any website.</p>
+  {% if new_token %}
+  <div class="alert alert-warning border-warning">
+    <h5 class="alert-heading"><i class="bi bi-key-fill"></i>
+      {% if new_token.token %}Copy your new {{ new_token.environment }} key now{% else %}Webhook signing secret{% endif %}
+    </h5>
+    {% if new_token.token %}
+    <p class="mb-2">This secret is shown once. Only a hash is stored on the server.</p>
+    <div class="input-group">
+      <input class="form-control font-monospace" id="newTokenValue" value="{{ new_token.token }}" readonly>
+      <button class="btn btn-dark" type="button" onclick="copyText('newTokenValue', this)">
+        <i class="bi bi-clipboard"></i> Copy
+      </button>
+    </div>
+    {% endif %}
+    <p class="small mt-2 mb-1">Webhook signing secret (HMAC-SHA256, header <code>X-CFB-Signature</code>):</p>
+    <div class="input-group">
+      <input class="form-control font-monospace" id="newWebhookSecret" value="{{ new_token.webhook_secret }}" readonly>
+      <button class="btn btn-outline-dark" type="button" onclick="copyText('newWebhookSecret', this)">
+        <i class="bi bi-clipboard"></i> Copy
+      </button>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="row g-3 mb-4">
+    {% for label, value, icon in [('API requests', stats['requests'], 'activity'),
+       ('Successful requests', stats['successful_requests'], 'check2-circle'),
+       ('Successful payments', stats['successful_payments'], 'bag-check'),
+       ('Pending payments', stats['pending_payments'], 'hourglass-split'),
+       ('Failed payments', stats['failed_payments'], 'exclamation-triangle'),
+       ('Paid volume', '%.2f'|format(stats['revenue']) ~ ' BRAD', 'cash-stack')] %}
+    <div class="col-6 col-lg-2">
+      <div class="space-card p-3 h-100">
+        <div class="small text-muted"><i class="bi bi-{{ icon }}"></i> {{ label }}</div>
+        <div class="fs-4 fw-bold mt-1">{{ value }}</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="row g-4 mb-4">
+    <div class="col-lg-7">
+      <div class="space-card p-4 h-100">
+        <h5 class="mb-3"><i class="bi bi-plus-circle"></i> Create API key</h5>
+        <form method="POST" action="{{ url_for('payment_api.generate_token') }}">
+          <div class="row g-2">
+            <div class="col-md-6"><input class="form-control" name="label" maxlength="80" placeholder="Key label (e.g. My Shop)" required></div>
+            <div class="col-md-6"><input class="form-control" name="merchant_name" maxlength="120" placeholder="Merchant display name"></div>
+            <div class="col-md-6"><input class="form-control" name="app_name" maxlength="120" placeholder="Application / website name"></div>
+            <div class="col-md-3">
+              <select class="form-select" name="environment">
+                <option value="production">Production</option>
+                <option value="test">Test</option>
+              </select>
+            </div>
+            <div class="col-md-3"><input class="form-control" name="expires_days" type="number" min="1" max="3650" placeholder="Expiry days (optional)"></div>
+            <div class="col-12"><button class="btn space-button w-100" type="submit"><i class="bi bi-key"></i> Generate key</button></div>
+          </div>
+        </form>
+        <small class="text-muted d-block mt-2">Use test keys for integration testing. Revoke or regenerate immediately if a secret leaks.</small>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <div class="space-card p-4 h-100">
+        <h6><i class="bi bi-diagram-3"></i> Integration flow</h6>
+        <ol class="small ps-3 mb-0">
+          <li>Create a key and copy the secret once.</li>
+          <li>POST to <code>/api/pay/initiate</code> with amount, session key and final URL.</li>
+          <li>Redirect the customer to <code>payment_url</code>.</li>
+          <li>Verify with <code>/api/pay/verify</code> on your server.</li>
+          <li>Receive signed webhooks for paid, cancelled and refunded events.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <div class="space-card p-4 mb-4">
+    <h5 class="mb-3"><i class="bi bi-key-fill"></i> API keys</h5>
+    {% if tokens %}
+    <div class="table-responsive">
+      <table class="table table-hover small align-middle">
+        <thead><tr><th>Label</th><th>Merchant</th><th>Key</th><th>Env</th><th>Created</th><th>Last used</th><th>Requests</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        {% for t in tokens %}
+          <tr>
+            <td><strong>{{ t.label }}</strong>{% if t.app_name %}<div class="text-muted">{{ t.app_name }}</div>{% endif %}</td>
+            <td>{{ t.merchant_name or '—' }}</td>
+            <td><code>{{ t.masked_token }}</code></td>
+            <td><span class="badge bg-{{ 'warning text-dark' if t.environment == 'test' else 'success' }}">{{ t.environment }}</span></td>
+            <td class="text-muted">{{ t.created_at[:10] }}{% if t.expires_at %}<div>expires {{ t.expires_at[:10] }}</div>{% endif %}</td>
+            <td class="text-muted">{{ t.last_used_at[:19]|replace('T', ' ') if t.last_used_at else 'Never' }}</td>
+            <td>{{ t.request_count }}{% if t.failure_count %}<div class="text-danger small">{{ t.failure_count }} failed</div>{% endif %}</td>
+            <td><span class="badge bg-{{ 'success' if t.is_active and not t.is_expired else 'secondary' }}">{{ 'active' if t.is_active and not t.is_expired else 'revoked' }}</span></td>
+            <td class="text-nowrap">
+              {% if t.is_active %}
+              <form method="POST" action="{{ url_for('payment_api.regenerate_token', token_id=t.id) }}" class="d-inline" onsubmit="return confirm('Regenerate this key? The old secret stops working immediately.')">
+                <button class="btn btn-outline-warning btn-sm" type="submit"><i class="bi bi-arrow-repeat"></i></button>
+              </form>
+              <form method="POST" action="{{ url_for('payment_api.revoke_token', token_id=t.id) }}" class="d-inline" onsubmit="return confirm('Revoke this key?')">
+                <button class="btn btn-outline-danger btn-sm" type="submit"><i class="bi bi-trash"></i></button>
+              </form>
+              {% endif %}
+              <button class="btn btn-outline-info btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#hook-{{ t.id }}"><i class="bi bi-webhook"></i></button>
+            </td>
+          </tr>
+          <tr class="collapse" id="hook-{{ t.id }}">
+            <td colspan="9">
+              <form method="POST" action="{{ url_for('payment_api.configure_webhook', token_id=t.id) }}" class="row g-2">
+                <div class="col-md-5"><input class="form-control form-control-sm" name="webhook_url" value="{{ t.webhook_url }}" placeholder="https://your-server.com/cfb/webhook"></div>
+                <div class="col-md-4"><input class="form-control form-control-sm" name="callback_url" value="{{ t.callback_url }}" placeholder="https://your-site.com/paid"></div>
+                <div class="col-md-2"><button class="btn btn-sm space-button w-100" type="submit">Save</button></div>
+                <div class="col-md-1"><button class="btn btn-sm btn-outline-info w-100" type="submit" formaction="{{ url_for('payment_api.test_webhook', token_id=t.id) }}">Test</button></div>
+              </form>
+              {% if t.last_error %}<div class="small text-danger mt-1">Last error: {{ t.last_error }}</div>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p class="text-muted mb-0">No keys yet. Create one above.</p>{% endif %}
+  </div>
+
+  <div class="row g-4 mb-4">
+    <div class="col-lg-8">
+      <div class="space-card p-4">
+        <h5 class="mb-3"><i class="bi bi-clock-history"></i> Payment history</h5>
+        {% if payment_history %}
+        <div class="table-responsive">
+          <table class="table table-hover small">
+            <thead><tr><th>Ref</th><th>Amount</th><th>Status</th><th>Method</th><th>Session key</th><th>Created</th><th>Paid</th></tr></thead>
+            <tbody>
+            {% for pr in payment_history %}
+              <tr>
+                <td>#{{ pr.id }}</td>
+                <td><strong>{{ '%.2f'|format(pr.amount) }} BRAD</strong></td>
+                <td><span class="badge bg-{{ 'success' if pr.status == 'paid' else 'warning text-dark' if pr.status == 'pending' else 'secondary' }}">{{ pr.status }}</span></td>
+                <td>{{ pr.payment_method or '—' }}</td>
+                <td><code>{{ pr.session_key[:32] }}</code></td>
+                <td class="text-muted">{{ pr.created_at[:19]|replace('T', ' ') }}</td>
+                <td class="text-muted">{{ pr.paid_at[:19]|replace('T', ' ') if pr.paid_at else '—' }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
         </div>
+        {% else %}<p class="text-muted mb-0">No payment requests yet.</p>{% endif %}
+      </div>
+    </div>
+    <div class="col-lg-4">
+      <div class="space-card p-4 h-100">
+        <h5 class="mb-3"><i class="bi bi-webhook"></i> Recent webhooks</h5>
+        {% for d in deliveries %}
+        <div class="border-bottom py-2 small">
+          <div class="d-flex justify-content-between"><strong>{{ d.event }}</strong><span class="badge bg-{{ 'success' if d.status == 'delivered' else 'danger' }}">{{ d.status }}</span></div>
+          <div class="text-muted text-truncate">{{ d.url }}</div>
+          <div class="text-muted">{{ d.created_at[:19]|replace('T', ' ') }}{% if d.status_code %} · HTTP {{ d.status_code }}{% endif %}</div>
+        </div>
+        {% else %}<p class="text-muted mb-0">No deliveries yet. Configure a webhook on a key.</p>{% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="space-card p-4 mb-4">
+    <h5 class="mb-3"><i class="bi bi-book"></i> Complete API reference</h5>
+    <p class="small text-muted">Base URL: <code>{{ base_url }}</code>. Every endpoint below is implemented. Authenticate with <code>X-API-Key: YOUR_KEY</code>, <code>?token=</code>, or a <code>token</code> form field.</p>
+
+    <h6 class="mt-4"><span class="badge bg-success">POST</span> <code>/api/pay/initiate</code></h6>
+    <table class="table table-sm table-bordered small">
+      <thead><tr><th>Field</th><th>Required</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>token</code></td><td>Yes</td><td>API key</td></tr>
+        <tr><td><code>requiredamount</code></td><td>Yes</td><td>Amount in BRAD</td></tr>
+        <tr><td><code>session_key</code></td><td>Yes</td><td>Your unique order key; returned on redirect</td></tr>
+        <tr><td><code>final_url</code></td><td>Yes</td><td>Absolute http(s) return URL</td></tr>
+        <tr><td><code>idempotency_key</code></td><td>No</td><td>Prevents duplicate requests</td></tr>
+        <tr><td><code>description</code></td><td>No</td><td>Shown on checkout</td></tr>
+        <tr><td><code>callback_url</code></td><td>No</td><td>Overrides final URL for the browser return</td></tr>
+        <tr><td><code>webhook_url</code></td><td>No</td><td>Public server URL for signed events</td></tr>
+        <tr><td><code>expires_in</code></td><td>No</td><td>Seconds until expiry (60–2592000)</td></tr>
+        <tr><td><code>metadata</code></td><td>No</td><td>JSON object stored with the payment</td></tr>
+      </tbody>
+    </table>
+
+    <h6 class="mt-4"><span class="badge bg-success">GET</span> <code>/api/pay/verify</code></h6>
+    <p class="small text-muted">Alias: <code>/api/pay/status</code>. Send <code>session_key</code>, <code>txn</code>, or <code>ref</code>.</p>
+
+    <h6 class="mt-4"><span class="badge bg-warning text-dark">POST</span> <code>/api/pay/cancel</code></h6>
+    <p class="small text-muted">Cancel a pending request owned by the token. Send <code>ref</code>, <code>txn</code>, or <code>session_key</code>.</p>
+
+    <h6 class="mt-4"><span class="badge bg-info text-dark">POST</span> <code>/api/pay/refund</code></h6>
+    <p class="small text-muted">Refund a paid request. Send <code>ref</code>/<code>txn</code>/<code>session_key</code> and optional <code>amount</code> for a partial refund. Debits the merchant and returns funds to the original payment source.</p>
+
+    <h6 class="mt-4"><i class="bi bi-phone"></i> UPI and QR links</h6>
+    <p class="small text-muted">Your CFB UPI ID is <code>{{ current_user.id }}@cfb</code>. A UPI link such as <code>upi://pay?pa={{ current_user.id }}@cfb&amp;pn=Your+Shop&amp;am=100&amp;tn=Order</code> is recognized by the web and Android clients. A payment request also returns a <code>qr_payload</code> and <code>upi_uri</code>.</p>
+
+    <h6 class="mt-4">Webhook signature</h6>
+    <p class="small text-muted">CFB sends <code>X-CFB-Signature: sha256=...</code>, an HMAC-SHA256 of the raw JSON body using your webhook secret. Compare it before trusting the event. Events: <code>payment.paid</code>, <code>payment.cancelled</code>, <code>payment.refunded</code>.</p>
+
+    <h6 class="mt-4">Error codes</h6>
+    <div class="table-responsive"><table class="table table-sm table-bordered small">
+      <thead><tr><th>HTTP</th><th>Code</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td>400</td><td><code>missing_parameters</code>, <code>invalid_amount</code>, <code>invalid_redirect</code></td><td>Fix the request</td></tr>
+        <tr><td>401</td><td><code>invalid_token</code></td><td>Key missing, revoked or expired</td></tr>
+        <tr><td>403</td><td><code>forbidden</code></td><td>Payment belongs to another merchant</td></tr>
+        <tr><td>404</td><td><code>not_found</code></td><td>Unknown payment</td></tr>
+        <tr><td>409</td><td><code>idempotency_conflict</code>, <code>not_pending</code>, <code>refund_failed</code></td><td>State conflict</td></tr>
+        <tr><td>429</td><td>rate limit</td><td>Slow down</td></tr>
+      </tbody>
+    </table></div>
+
+    <h6 class="mt-4">Copyable examples</h6>
+    <ul class="nav nav-pills small mb-2" role="tablist">
+      <li class="nav-item"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#ex-python" type="button">Python</button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#ex-js" type="button">JavaScript</button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#ex-php" type="button">PHP</button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#ex-curl" type="button">cURL</button></li>
+    </ul>
+    <div class="tab-content">
+      <div class="tab-pane fade show active" id="ex-python"><pre class="bg-dark text-light rounded p-3 small"><code>import requests
+
+BASE = "{{ base_url }}"
+KEY = "YOUR_API_KEY"
+r = requests.post(f"{BASE}/api/pay/initiate", data={
+    "token": KEY,
+    "requiredamount": "100",
+    "session_key": "ORDER-45",
+    "final_url": "https://yoursite.com/paid",
+    "description": "Order 45",
+    "idempotency_key": "ORDER-45-v1",
+})
+r.raise_for_status()
+print(r.json()["payment_url"])
+
+# Verify on your server, never from the browser redirect alone.
+v = requests.get(f"{BASE}/api/pay/verify",
+                 params={"token": KEY, "session_key": "ORDER-45"})
+print(v.json()["status"])</code></pre></div>
+      <div class="tab-pane fade" id="ex-js"><pre class="bg-dark text-light rounded p-3 small"><code>const body = new URLSearchParams({
+  token: "YOUR_API_KEY",
+  requiredamount: "100",
+  session_key: "ORDER-45",
+  final_url: "https://yoursite.com/paid",
+  description: "Order 45",
+});
+const res = await fetch("{{ base_url }}/api/pay/initiate", {
+  method: "POST",
+  headers: { "Content-Type": "application/x-www-form-urlencoded" },
+  body,
+});
+const payment = await res.json();
+window.location.href = payment.payment_url;</code></pre></div>
+      <div class="tab-pane fade" id="ex-php"><pre class="bg-dark text-light rounded p-3 small"><code>&lt;?php
+$ch = curl_init("{{ base_url }}/api/pay/initiate");
+curl_setopt_array($ch, [
+  CURLOPT_POST =&gt; true,
+  CURLOPT_RETURNTRANSFER =&gt; true,
+  CURLOPT_POSTFIELDS =&gt; http_build_query([
+    "token" =&gt; "YOUR_API_KEY",
+    "requiredamount" =&gt; "100",
+    "session_key" =&gt; "ORDER-45",
+    "final_url" =&gt; "https://yoursite.com/paid",
+  ]),
+]);
+$payment = json_decode(curl_exec($ch), true);
+header("Location: " . $payment["payment_url"]);</code></pre></div>
+      <div class="tab-pane fade" id="ex-curl"><pre class="bg-dark text-light rounded p-3 small"><code>curl -X POST "{{ base_url }}/api/pay/initiate" \
+  -H "X-API-Key: YOUR_API_KEY" \
+  -d "requiredamount=100" \
+  -d "session_key=ORDER-45" \
+  -d "final_url=https://yoursite.com/paid" \
+  -d "description=Order 45"</code></pre></div>
     </div>
 
-    <!-- Create New Key -->
-    <div class="row mb-4">
-        <div class="col-lg-8">
-            <div class="space-card p-4">
-                <h5 class="mb-3"><i class="bi bi-plus-circle"></i> Create New API Key</h5>
-                <form method="POST" action="{{ url_for('payment_api.generate_token') }}">
-                    <div class="row g-2 mb-2">
-                        <div class="col-sm-5">
-                            <input type="text" name="label" class="form-control" placeholder="Key label (e.g. My Shop)">
-                        </div>
-                        <div class="col-sm-5">
-                            <input type="text" name="merchant_name" class="form-control" placeholder="Merchant display name (e.g. OREXA)">
-                        </div>
-                        <div class="col-sm-2">
-                            <button type="submit" class="btn space-button w-100 text-nowrap">
-                                <i class="bi bi-key"></i> Generate
-                            </button>
-                        </div>
-                    </div>
-                    <small class="text-muted">The <strong>merchant display name</strong> is shown to customers on the payment page (e.g. "Paying to OREXA"). You can create as many keys as you want.</small>
-                </form>
-            </div>
-        </div>
-        <div class="col-lg-4">
-            <div class="space-card p-4 h-100">
-                <h6 class="mb-2"><i class="bi bi-info-circle"></i> How it works</h6>
-                <ol class="small ps-3 mb-0">
-                    <li>Create an API key with a label</li>
-                    <li>Your website sends a GET to <code>/api/pay/initiate</code></li>
-                    <li>You get back a <code>payment_url</code> — redirect customer there</li>
-                    <li>Customer pays on CFB, gets redirected back with your <code>session_key</code></li>
-                    <li>Your site checks the <code>session_key</code> — if it matches, grant access</li>
-                </ol>
-            </div>
-        </div>
-    </div>
-
-    <!-- Active Keys -->
-    <div class="row mb-4">
-        <div class="col-12">
-            <div class="space-card p-4">
-                <h5 class="mb-3"><i class="bi bi-key-fill"></i> Your API Keys
-                    <span class="badge bg-secondary ms-2">{{ tokens | length }} active</span>
-                </h5>
-
-                {% if tokens %}
-                <div class="table-responsive">
-                    <table class="table table-hover small align-middle">
-                        <thead>
-                            <tr>
-                                <th>Label</th>
-                                <th>Merchant Name</th>
-                                <th>Token</th>
-                                <th>Created</th>
-                                <th></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for t in tokens %}
-                            <tr>
-                                <td><strong>{{ t.label }}</strong></td>
-                                <td>{{ t.merchant_name or '—' }}</td>
-                                <td>
-                                    <div class="input-group input-group-sm" style="max-width:340px;">
-                                        <input type="text" class="form-control font-monospace"
-                                               value="{{ t.token }}" readonly id="tok-{{ t.id }}">
-                                        <button class="btn btn-outline-secondary btn-sm"
-                                                onclick="copyTok('tok-{{ t.id }}', this)">
-                                            <i class="bi bi-clipboard"></i>
-                                        </button>
-                                    </div>
-                                </td>
-                                <td class="text-muted">{{ t.created_at[:10] }}</td>
-                                <td>
-                                    <form method="POST"
-                                          action="{{ url_for('payment_api.revoke_token', token_id=t.id) }}"
-                                          onsubmit="return confirm('Revoke key \'{{ t.label }}\'? Integrations using it will stop working.')">
-                                        <button type="submit" class="btn btn-danger btn-sm">
-                                            <i class="bi bi-trash"></i> Revoke
-                                        </button>
-                                    </form>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                {% else %}
-                <p class="text-muted">No API keys yet. Create one above to get started.</p>
-                {% endif %}
-            </div>
-        </div>
-    </div>
-
-    <!-- API Reference -->
-    <div class="row mb-4">
-        <div class="col-12">
-            <div class="space-card p-4">
-                <h5 class="mb-4"><i class="bi bi-book"></i> API Reference</h5>
-
-                <!-- Step 1: Initiate -->
-                <div class="mb-4">
-                    <h6>
-                        <span class="badge bg-success">GET</span>
-                        <code>/api/pay/initiate</code>
-                        <span class="text-muted small ms-2">— Step 1: Start a payment</span>
-                    </h6>
-                    <p class="small text-muted">Call this from your server when a customer wants to pay. You get back a URL to redirect them to.</p>
-                    <table class="table table-sm table-bordered small">
-                        <thead class="table-dark">
-                            <tr><th>Parameter</th><th>Type</th><th>Description</th></tr>
-                        </thead>
-                        <tbody>
-                            <tr><td><code>token</code></td><td>string</td><td>Your API key</td></tr>
-                            <tr><td><code>requiredamount</code></td><td>number</td><td>Amount in BRAD to charge the customer</td></tr>
-                            <tr>
-                                <td><code>session_key</code></td><td>string</td>
-                                <td>A unique key <strong>you generate</strong> for this transaction (e.g. order ID, random UUID). CFB will send this back in the redirect — you use it to confirm payment.</td>
-                            </tr>
-                            <tr><td><code>final_url</code></td><td>string</td><td>Your page URL where the customer lands after paying</td></tr>
-                        </tbody>
-                    </table>
-                    <p class="small mb-1"><strong>Example request:</strong></p>
-                    <div class="bg-dark text-light rounded p-3 font-monospace small mb-3" style="word-break:break-all; line-height:2;">
-                        GET /api/pay/initiate
-                        ?token=<span class="text-warning">YOUR_API_KEY</span>
-                        &amp;requiredamount=<span class="text-info">100</span>
-                        &amp;session_key=<span class="text-success">ORDER-45-XYZ</span>
-                        &amp;final_url=<span class="text-danger">https://yoursite.com/payment-done</span>
-                    </div>
-                    <p class="small mb-1"><strong>Response:</strong></p>
-                    <pre class="bg-dark text-light rounded p-3 small mb-0"><code>{
-  "payment_url": "https://cfb.com/pay?q=abc123...",
-  "txn": "abc123...",
-  "amount": 100.0,
-  "session_key": "ORDER-45-XYZ",
-  "ref": 42,
-  "status": "pending"
-}</code></pre>
-                    <p class="small mt-2 text-muted">→ Redirect the customer's browser to <code>payment_url</code>.</p>
-                </div>
-
-                <hr>
-
-                <!-- Step 2: CFB Payment Page -->
-                <div class="mb-4">
-                    <h6>
-                        <span class="badge bg-primary">GET / POST</span>
-                        <code>/pay?q=TXN_CODE</code>
-                        <span class="text-muted small ms-2">— Step 2: Customer pays (CFB-hosted)</span>
-                    </h6>
-                    <p class="small text-muted">
-                        The customer lands here. If not logged in to CFB, they log in first.
-                        They see your name, the amount, and a <strong>Confirm Payment</strong> button.
-                        After paying, CFB redirects them to your <code>final_url</code> with these parameters added:
-                    </p>
-                    <table class="table table-sm table-bordered small">
-                        <thead class="table-dark">
-                            <tr><th>Parameter returned</th><th>Description</th></tr>
-                        </thead>
-                        <tbody>
-                            <tr><td><code>status</code></td><td><code>success</code></td></tr>
-                            <tr><td><code>session_key</code></td><td>The exact same key you sent in Step 1 — this is how you verify it's your payment</td></tr>
-                            <tr><td><code>txn</code></td><td>CFB transaction code</td></tr>
-                            <tr><td><code>amount</code></td><td>Amount paid</td></tr>
-                            <tr><td><code>ref</code></td><td>CFB payment record number</td></tr>
-                        </tbody>
-                    </table>
-                    <p class="small text-muted mb-0"><strong>Example callback your server receives:</strong><br>
-                    <code>https://yoursite.com/payment-done?status=success&session_key=ORDER-45-XYZ&txn=abc123&amount=100.0&ref=42</code></p>
-                    <p class="small mt-2 text-info"><i class="bi bi-lightbulb"></i>
-                        Your server checks: <em>"I stored ORDER-45-XYZ for order #45 — it came back, so the payment is done → grant access."</em>
-                    </p>
-                </div>
-
-                <hr>
-
-                <!-- Step 3: Verify -->
-                <div>
-                    <h6>
-                        <span class="badge bg-success">GET</span>
-                        <code>/api/pay/verify</code>
-                        <span class="text-muted small ms-2">— Step 3: Confirm server-side (optional but recommended)</span>
-                    </h6>
-                    <p class="small text-muted">Call this from your server to double-check the payment actually went through, instead of trusting only the redirect URL.</p>
-                    <table class="table table-sm table-bordered small">
-                        <thead class="table-dark">
-                            <tr><th>Parameter</th><th>Description</th></tr>
-                        </thead>
-                        <tbody>
-                            <tr><td><code>token</code></td><td>Your API key</td></tr>
-                            <tr><td><code>session_key</code></td><td>The session_key you used (recommended)</td></tr>
-                            <tr><td><code>txn</code></td><td>Or the txn code (alternative)</td></tr>
-                        </tbody>
-                    </table>
-                    <p class="small mb-1"><strong>Example:</strong></p>
-                    <div class="bg-dark text-light rounded p-2 font-monospace small mb-2">
-                        GET /api/pay/verify?token=<span class="text-warning">YOUR_API_KEY</span>&amp;session_key=<span class="text-success">ORDER-45-XYZ</span>
-                    </div>
-                    <p class="small mb-1"><strong>Response:</strong></p>
-                    <pre class="bg-dark text-light rounded p-3 small mb-0"><code>{
-  "status": "paid",
-  "amount": 100.0,
-  "session_key": "ORDER-45-XYZ",
-  "paid_at": "2026-03-21T13:00:00",
-  "ref": 42,
-  "txn": "abc123..."
-}</code></pre>
-                    <p class="small mt-2 text-muted">If <code>status</code> is <code>"paid"</code> → money is in your account. Grant the customer access.</p>
-                </div>
-
-                <hr>
-
-                <!-- Card validation API -->
-                <div>
-                    <h6>
-                        <span class="badge bg-success">GET</span>
-                        <code>/api/cards/validate/&lt;card_number&gt;</code>
-                        <span class="text-muted small ms-2">— Validate a CFB card</span>
-                    </h6>
-                    <p class="small text-muted">
-                        Send your API key as <code>?token=</code> or the <code>X-API-Key</code> header.
-                        API-key responses are deliberately limited: they confirm whether the card exists and is active,
-                        but never expose balances, limits, or holder details.
-                    </p>
-                    <div class="bg-dark text-light rounded p-2 font-monospace small mb-2">
-                        GET /api/cards/validate/<span class="text-info">4000000000000000</span>?token=<span class="text-warning">YOUR_API_KEY</span>
-                    </div>
-                    <pre class="bg-dark text-light rounded p-3 small mb-0"><code>{
-  "valid": true,
-  "type": "prepaid",
-  "status": "active",
-  "is_active": true
-}</code></pre>
-                    <p class="small mt-2 text-muted">
-                        The related <code>/api/cards/lookup/&lt;card_number&gt;</code> endpoint returns the same limited
-                        validation data for transfer-recipient checks. Requests without a valid session or API key receive
-                        <code>401 application/json</code>, never an HTML login page.
-                    </p>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Payment History -->
-    <div class="row">
-        <div class="col-12">
-            <div class="space-card p-4">
-                <h5 class="mb-3"><i class="bi bi-clock-history"></i> Payment History</h5>
-                {% if payment_history %}
-                <div class="table-responsive">
-                    <table class="table table-hover small">
-                        <thead>
-                            <tr>
-                                <th>Ref #</th>
-                                <th>Amount</th>
-                                <th>Status</th>
-                                <th>Session Key</th>
-                                <th>Transaction Code</th>
-                                <th>Created</th>
-                                <th>Paid At</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for pr in payment_history | sort(attribute='id', reverse=True) %}
-                            <tr>
-                                <td>#{{ pr.id }}</td>
-                                <td><strong>{{ pr.amount }} BRAD</strong></td>
-                                <td>
-                                    {% if pr.status == 'paid' %}
-                                    <span class="badge bg-success">Paid</span>
-                                    {% else %}
-                                    <span class="badge bg-warning text-dark">Pending</span>
-                                    {% endif %}
-                                </td>
-                                <td><code class="small">{{ pr.session_key if pr.session_key else '—' }}</code></td>
-                                <td><code class="small">{{ pr.txn_code[:14] }}...</code></td>
-                                <td>{{ pr.created_at[:16].replace('T', ' ') }}</td>
-                                <td>{{ pr.paid_at[:16].replace('T', ' ') if pr.paid_at else '—' }}</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                {% else %}
-                <p class="text-muted">No payments received yet.</p>
-                {% endif %}
-            </div>
-        </div>
-    </div>
-
+    <h6 class="mt-4">Security recommendations</h6>
+    <ul class="small text-muted mb-0">
+      <li>Keep secret keys on your server. Never put them in browser JavaScript or an APK.</li>
+      <li>Verify every payment with <code>/api/pay/verify</code>; a redirect is only a hint.</li>
+      <li>Use unique <code>session_key</code> and <code>idempotency_key</code> values per order.</li>
+      <li>Validate the <code>X-CFB-Signature</code> header before acting on a webhook.</li>
+      <li>Revoke or regenerate a key immediately if it is exposed.</li>
+    </ul>
+  </div>
 </div>
-
 <script>
-function copyTok(inputId, btn) {
-    const input = document.getElementById(inputId);
+function copyText(id, button) {
+  const input = document.getElementById(id);
+  if (!input) return;
+  function done() {
+    const old = button.innerHTML;
+    button.innerHTML = '<i class="bi bi-check2"></i> Copied';
+    setTimeout(function () { button.innerHTML = old; }, 1500);
+  }
+  function fallback() {
+    input.focus();
     input.select();
-    navigator.clipboard.writeText(input.value).then(() => {
-        btn.innerHTML = '<i class="bi bi-check"></i>';
-        setTimeout(() => { btn.innerHTML = '<i class="bi bi-clipboard"></i>'; }, 2000);
-    });
+    try { document.execCommand('copy'); done(); } catch (err) { /* manual copy */ }
+  }
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(input.value).then(done).catch(fallback);
+  } else {
+    fallback();
+  }
 }
 </script>
 {% endblock %}

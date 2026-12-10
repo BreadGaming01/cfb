@@ -3,7 +3,7 @@ import logging
 
 from flask import Blueprint, render_template, request, jsonify, flash, redirect, url_for, session
 from flask_login import login_required, current_user
-from models import User
+from models import GameResult, User
 from utils.db import db
 import json
 import math
@@ -67,25 +67,16 @@ def games_dashboard():
     user_level = GameFeatures.calculate_user_level(current_user)
     daily_challenge = GameFeatures.get_daily_challenge()
     
-    # Get leaderboard data
-    users = User.get_all()
-    leaderboard = []
-    for user in users:
-        if not user.is_admin:
-            level = GameFeatures.calculate_user_level(user)
-            leaderboard.append({
-                'username': user.username,
-                'level': level,
-                'balance': user.balance
-            })
-    
-    leaderboard.sort(key=lambda x: x['level'], reverse=True)
-    leaderboard = leaderboard[:10]  # Top 10
-    
-    return render_template('games/dashboard.html', 
-                         user_level=user_level,
-                         daily_challenge=daily_challenge,
-                         leaderboard=leaderboard)
+    game_stats = GameResult.stats(current_user.id)
+    leaderboard = GameResult.leaderboard(limit=10)
+    for entry in leaderboard:
+        entry['level'] = max(1, min(100, entry.get('wins', 0) // 5 + 1))
+
+    return render_template('games/dashboard.html',
+                           user_level=user_level,
+                           daily_challenge=daily_challenge,
+                           leaderboard=leaderboard,
+                           game_stats=game_stats)
 
 @gamification_bp.route('/games/spin-wheel')
 @login_required
@@ -134,6 +125,13 @@ def spin_wheel_action():
             _append_transaction(data, current_user.id, 'credit', selected_prize['amount'],
                                 user['balance'], f"Lucky spin reward: {selected_prize['name']}")
 
+    try:
+        GameResult.create(current_user.id, 'spin-wheel', 'Spin Wheel',
+                          selected_prize['amount'], won=selected_prize['amount'] > 0,
+                          reward=selected_prize['amount'],
+                          details={'prize': selected_prize['name']}, platform='web')
+    except Exception:
+        logger.exception('Could not record spin-wheel result')
     return jsonify({
         'prize': selected_prize['name'],
         'amount': selected_prize['amount'],
@@ -417,6 +415,12 @@ def award_trivia_brad():
     if earned > 0:
         if not current_user.update_balance(earned, f'Money Trivia reward - {score}/{len(questions)} correct'):
             return jsonify({'success': False, 'message': 'Unable to credit reward'}), 400
+    try:
+        GameResult.create(current_user.id, 'trivia', 'Financial Trivia', score,
+                          won=score > 0, reward=earned,
+                          details={'total': len(questions)}, platform='web')
+    except Exception:
+        logger.exception('Could not record trivia result')
     return jsonify({'success': True, 'earned': earned, 'score': score,
                     'total': len(questions), 'new_balance': current_user.balance})
 

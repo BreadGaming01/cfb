@@ -202,6 +202,9 @@ data class CardQrSourceEnvelope(val card: CardQrSourceDto = CardQrSourceDto())
 data class MerchantPaymentDto(val id: Int = 0, val txn: String = "", val amount: Double = 0.0,
                               val status: String = "", @SerialName("session_key") val sessionKey: String = "",
                               @SerialName("payment_url") val paymentUrl: String? = null,
+                              @SerialName("guest_payment_url") val guestPaymentUrl: String? = null,
+                              @SerialName("upi_id") val upiId: String? = null,
+                              val description: String? = null,
                               @SerialName("final_url") val finalUrl: String? = null,
                               @SerialName("merchant_name") val merchantName: String? = null,
                               @SerialName("created_at") val createdAt: String? = null)

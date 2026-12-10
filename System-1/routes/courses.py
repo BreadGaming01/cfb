@@ -256,7 +256,7 @@ def checkout_course(course_id):
                     payment = pay_from_form(
                         data, buyer['id'], price,
                         f'Course purchase: {course.name}', request.form,
-                        idempotency_key=f"course:{request.form.get('payment_nonce')}",
+                        idempotency_key=f"course:{current_user.id}:{request.form.get('payment_nonce')}",
                         expected_user_id=course.creator_id,
                     )
                     if payment['method'] != 'qr':

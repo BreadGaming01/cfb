@@ -1,6 +1,6 @@
 """Contract tests for the versioned Android API."""
 
-from models import CreditCard, DebitCard, User
+from models import APIToken, Company, CreditCard, DebitCard, Product, ShareHolding, User
 from utils.db import db
 
 
@@ -46,6 +46,10 @@ def test_transfer_is_atomic_and_idempotent(client, make_user):
     assert second.status_code == 201
     assert User.get_by_id(sender.id).balance == 70
     assert User.get_by_username("recipient").balance == 30
+    recipient_payload = client.post("/api/v1/transfers", json={
+        "recipient_type": "username", "recipient": "recipient",
+        "amount": 1}).get_json()["data"]["recipient"]
+    assert "balance" not in recipient_payload
     assert first.get_json()["data"]["transfer"]["debit_reference"] == \
         second.get_json()["data"]["transfer"]["debit_reference"]
 
@@ -115,6 +119,9 @@ def test_admin_can_list_users_and_reset(client, make_user):
                                                     "password": "TestAdminPass123"})
     assert good.status_code == 200, good.get_json()
     assert User.get_by_email("admin@bank.com") is not None
+    assert client.get("/api/v1/auth/me").status_code == 200
+    client.post("/api/v1/auth/logout")
+    assert api_login(client, "admin@bank.com", "TestAdminPass123")["user"]["is_admin"]
 
 
 def test_csrf_is_enforced_when_enabled(flask_app, client):
@@ -152,10 +159,39 @@ def test_hidden_money_requires_admin_and_is_audited(client, make_user):
     assert forbidden.status_code == 403
     client.post("/api/v1/auth/logout")
     api_login(client, "admin@bank.com", "TestAdminPass123")
+    headers = {"Idempotency-Key": "hidden-credit-test-1"}
     credit = client.post("/api/v1/admin/hidden-money",
-                         json={"user_id": target.id, "amount": 25, "reason": "test credit"})
+                         json={"user_id": target.id, "amount": 25, "reason": "test credit"},
+                         headers=headers)
     assert credit.status_code == 201, credit.get_json()
     assert User.get_by_id(target.id).balance == 25
+    replay = client.post("/api/v1/admin/hidden-money",
+                         json={"user_id": target.id, "amount": 25, "reason": "test credit"},
+                         headers=headers)
+    assert replay.status_code == 200, replay.get_json()
+    assert User.get_by_id(target.id).balance == 25
+    other = make_user("hidden-target-2", balance=0)
+    scoped = client.post("/api/v1/admin/hidden-money",
+                         json={"user_id": other.id, "amount": 40, "reason": "second target"},
+                         headers=headers)
+    assert scoped.status_code == 201, scoped.get_json()
+    assert User.get_by_id(other.id).balance == 40
     listing = client.get("/api/v1/admin/hidden-money")
     assert listing.status_code == 200
-    assert listing.get_json()["data"]["total_injected"] == 25
+    assert listing.get_json()["data"]["total_injected"] == 65
+
+
+def test_admin_api_delete_cascades_owned_records(client, make_user):
+    owner = make_user("apideleteowner", balance=100)
+    company = Company.create("API Delete Corp", "ADL", "Delete test", owner.id, 10)
+    ShareHolding.create(owner.id, company.id, 10)
+    product = Product.create("API Delete Product", "Disposable", 10, owner.id, quantity=1)
+    token = APIToken.create(owner.id, "API delete key", "Delete merchant")
+    api_login(client, "admin@bank.com", "TestAdminPass123")
+    response = client.delete(f"/api/v1/admin/users/{owner.id}")
+    assert response.status_code == 200, response.get_json()
+    assert User.get_by_id(owner.id) is None
+    assert db.find_one("companies", {"id": company.id}) is None
+    assert db.find_one("share_holdings", {"company_id": company.id}) is None
+    assert db.find_one("products", {"id": product.id}) is None
+    assert db.find_one("api_tokens", {"id": token.id}) is None

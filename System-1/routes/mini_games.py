@@ -11,6 +11,7 @@ from flask import Blueprint, flash, jsonify, redirect, render_template, request,
 from flask_login import current_user, login_required
 
 from utils.db import db
+from models import GameResult
 from utils.security import admin_required, audit, rate_limit
 
 mini_games_bp = Blueprint("mini_games", __name__)
@@ -53,10 +54,25 @@ def _reward(amount: float, description: str) -> dict:
     return {"success": True, "reward": round(amount, 2), "balance": current_user.balance}
 
 
-def _bet_response(net_change: float, description: str, payload: dict) -> dict:
+def _record_game(game: str, score: float, won: bool, reward: float,
+                 details: dict = None) -> None:
+    try:
+        game = (game or "game").replace("_", "-")
+        GameResult.create(current_user.id, game, game.replace("-", " ").title(),
+                          score, won=won, reward=reward, details=details or {},
+                          platform="web")
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Could not save game result for %s", game)
+
+
+def _bet_response(net_change: float, description: str, payload: dict,
+                  game: str = "game") -> dict:
     if not current_user.update_balance(net_change, description):
         return {"success": False, "message": "Insufficient balance"}
     payload.update({"success": True, "balance": current_user.balance})
+    won = bool(payload.get("won"))
+    _record_game(game, abs(net_change), won, max(0.0, net_change), payload)
     return payload
 
 
@@ -84,7 +100,7 @@ def coin_flip_play():
     net = bet if won else -bet
     return jsonify(_bet_response(net, f"Coin Flip {'win' if won else 'loss'} - {choice}",
                                  {"won": won, "result": result,
-                                  "winnings": round(bet * 2, 2) if won else 0}))
+                                  "winnings": round(bet * 2, 2) if won else 0}, game="coin-flip"))
 
 
 @mini_games_bp.route("/games/dice-roll")
@@ -107,7 +123,7 @@ def dice_roll_play():
     net = bet * 5 if won else -bet
     return jsonify(_bet_response(net, f"Dice Roll {'win' if won else 'loss'} - rolled {roll}",
                                  {"won": won, "roll": roll,
-                                  "winnings": round(bet * 6, 2) if won else 0}))
+                                  "winnings": round(bet * 6, 2) if won else 0}, game="dice-roll"))
 
 
 @mini_games_bp.route("/games/card-draw")
@@ -129,13 +145,13 @@ def card_draw_play():
     if player_card > dealer_card:
         return jsonify(_bet_response(bet, "Card Draw win",
                                      {"won": True, "player_card": player_card,
-                                      "dealer_card": dealer_card, "winnings": round(bet * 2, 2)}))
+                                      "dealer_card": dealer_card, "winnings": round(bet * 2, 2)}, game="card-draw"))
     if player_card == dealer_card:
         return jsonify({"success": True, "won": None, "player_card": player_card,
                         "dealer_card": dealer_card, "balance": current_user.balance})
     return jsonify(_bet_response(-bet, "Card Draw loss",
                                  {"won": False, "player_card": player_card,
-                                  "dealer_card": dealer_card, "winnings": 0}))
+                                  "dealer_card": dealer_card, "winnings": 0}, game="card-draw"))
 
 
 @mini_games_bp.route("/games/lucky-number")
@@ -158,7 +174,7 @@ def lucky_number_play():
     net = bet * 9 if won else -bet
     return jsonify(_bet_response(net, f"Lucky Number {'win' if won else 'loss'}",
                                  {"won": won, "lucky": lucky,
-                                  "winnings": round(bet * 10, 2) if won else 0}))
+                                  "winnings": round(bet * 10, 2) if won else 0}, game="lucky-number"))
 
 
 @mini_games_bp.route("/games/slot-machine")
@@ -183,12 +199,12 @@ def slot_machine_play():
         net = bet * (multiplier - 1)
         return jsonify(_bet_response(net, "Slot Machine JACKPOT",
                                      {"won": True, "reels": reels,
-                                      "winnings": round(bet * multiplier, 2)}))
+                                      "winnings": round(bet * multiplier, 2)}, game="slot-machine"))
     if reels[0] == reels[1] or reels[1] == reels[2]:
         return jsonify(_bet_response(bet, "Slot Machine win",
-                                     {"won": True, "reels": reels, "winnings": round(bet * 2, 2)}))
+                                     {"won": True, "reels": reels, "winnings": round(bet * 2, 2)}, game="slot-machine"))
     return jsonify(_bet_response(-bet, "Slot Machine loss",
-                                 {"won": False, "reels": reels, "winnings": 0}))
+                                 {"won": False, "reels": reels, "winnings": 0}, game="slot-machine"))
 
 
 @mini_games_bp.route("/games/mystery-box")
@@ -224,6 +240,8 @@ def mystery_box_play():
     net = prize["amount"] - cost
     if not current_user.update_balance(net, f"Opened Mystery Box: {prize['name']}"):
         return jsonify({"success": False, "message": "Could not process the box"})
+    _record_game("mystery-box", prize["amount"], prize["amount"] > 0,
+                 max(0.0, net), {"prize": prize["name"]})
     return jsonify({"success": True, "prize": prize["name"], "amount": prize["amount"],
                     "balance": current_user.balance})
 
@@ -246,6 +264,8 @@ def lightning_strike_play():
     net = round(bet * multiplier - bet, 2)
     if not current_user.update_balance(net, f"Lightning Strike x{multiplier}"):
         return jsonify({"success": False, "message": "Insufficient balance"})
+    _record_game("lightning-strike", abs(net), net > 0, max(0.0, net),
+                 {"multiplier": multiplier})
     return jsonify({"success": True, "multiplier": multiplier,
                     "winnings": round(bet * multiplier, 2),
                     "balance": round(current_user.balance, 2)})
@@ -267,15 +287,21 @@ def _skill_reward(game: str, score: int, min_seconds: float, max_score: int,
     score = max(0, min(int(score), max_score))
     session.pop(f"game_start_{game}", None)
     if score <= 0:
+        _record_game(game.replace("_", "-"), score, False, 0, {"description": description})
         return {"success": True, "reward": 0, "balance": current_user.balance,
                 "message": "No reward for a zero score"}
 
     today = __import__("datetime").datetime.utcnow().date().isoformat()
+    game_key = game.replace("_", "-")
+    aliases = {game, game_key, game.replace("-", "_")}
     with db.atomic() as data:
         claims = data.setdefault("game_reward_claims", [])
-        already = any(c.get("user_id") == current_user.id and c.get("game") == game
+        already = any(c.get("user_id") == current_user.id
+                      and c.get("game") in aliases
                       and c.get("date") == today for c in claims)
         if already:
+            _record_game(game_key, score, score > 0, 0, {"description": description,
+                                                           "daily_reward_claimed": True})
             return {"success": True, "reward": 0, "balance": current_user.balance,
                     "message": "Daily reward already claimed for this game"}
         user = next((u for u in data.get("users", []) if u.get("id") == current_user.id), None)
@@ -285,7 +311,7 @@ def _skill_reward(game: str, score: int, min_seconds: float, max_score: int,
         if not math.isfinite(current_balance):
             return {"success": False, "message": "Account balance is invalid. Contact support."}
         claims.append({"id": max([c.get("id", 0) for c in claims] + [0]) + 1,
-                       "user_id": current_user.id, "game": game, "date": today,
+                       "user_id": current_user.id, "game": game_key, "date": today,
                        "score": score, "reward": SKILL_GAME_DAILY_REWARD,
                        "created_at": __import__("datetime").datetime.utcnow().isoformat()})
         user["balance"] = round(current_balance + SKILL_GAME_DAILY_REWARD, 2)
@@ -293,6 +319,8 @@ def _skill_reward(game: str, score: int, min_seconds: float, max_score: int,
         from models import _append_transaction
         _append_transaction(data, current_user.id, "credit", SKILL_GAME_DAILY_REWARD,
                             user["balance"], description)
+    _record_game(game_key, score, score > 0, SKILL_GAME_DAILY_REWARD,
+                 {"description": description, "daily_limit": True})
     return {"success": True, "reward": SKILL_GAME_DAILY_REWARD,
             "balance": current_user.balance, "daily_limit": True}
 

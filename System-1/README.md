@@ -65,8 +65,8 @@ Recommended same-host layout:
 client -> https://192.168.1.40:443 -> Caddy -> http://127.0.0.1:12000 -> Flask
 ```
 
-Set these variables in the service environment (or an EnvironmentFile loaded by
-the service manager; the app does not read `.env` automatically):
+Set these variables in the service environment (or in `System-1/.env`, which
+`run.py` loads automatically without overriding real environment variables):
 
 ```bash
 HOST=127.0.0.1
@@ -104,6 +104,36 @@ WebSocket upgrade path for this application.
 
 For access from outside the LAN, use a properly secured public reverse proxy and set
 `PUBLIC_BASE_URL` to the public HTTPS URL. Do not expose the Flask port directly.
+
+## Developer and merchant payments
+
+Every signed-in user can open **Developer** from the sidebar. The page creates
+hashed API keys, shows request and payment statistics, configures signed webhooks
+and links to the hosted checkout dashboard.
+
+- API keys are stored as SHA-256 hashes. The plaintext key and its webhook signing
+  secret are shown once at creation or regeneration.
+- `POST /api/pay/initiate` creates a server-side payment request. It accepts
+  `token`, `requiredamount`, `session_key`, `final_url`, and optional
+  `idempotency_key`, `description`, `callback_url`, `webhook_url`, `expires_in`
+  and `metadata`.
+- `GET /api/pay/verify` (or `/api/pay/status`) verifies by `session_key`, `txn` or
+  `ref`. `POST /api/pay/cancel` cancels a pending request and
+  `POST /api/pay/refund` refunds a paid request, fully or partially.
+- A payment request returns `payment_url`, `guest_payment_url`, `upi_id`, `upi_uri`
+  and a `CFB-PAY:` QR payload. Guests can pay with a card number and PIN without an
+  account, and UPI links such as
+  `upi://pay?pa=USER_ID@cfb&pn=Merchant&am=100&tn=Order` are accepted by the QR
+  scanner on the web and Android clients.
+- Webhooks are POSTed as JSON with `X-CFB-Event`, `X-CFB-Timestamp` and an
+  HMAC-SHA256 `X-CFB-Signature` header. Events are `payment.paid`,
+  `payment.cancelled` and `payment.refunded`.
+- All money movement is atomic and idempotent. A payment request can only be paid
+  once, refunds cannot exceed the paid amount, and paying yourself is allowed but
+  cannot create money.
+
+The native Android client in `../android` uses the same API for developer keys,
+payment requests, cancel/refund, UPI QR scanning, game history and leaderboards.
 
 ## Bulk management and debit/credit card printing
 

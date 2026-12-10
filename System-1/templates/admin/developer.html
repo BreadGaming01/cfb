@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Developer API monitoring{% endblock %}
+{% block content %}
+<div class="container-fluid py-4">
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <div><h2><i class="bi bi-code-slash"></i> Developer API monitoring</h2>
+      <p class="text-muted mb-0">Keys, merchant payments, failures, webhooks and gaming activity.</p></div>
+    <a href="{{ url_for('admin.admin_dashboard') }}" class="btn btn-outline-light">Back to admin</a>
+  </div>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}<div class="alert alert-{{ 'danger' if category == 'error' else category }}">{{ message }}</div>{% endfor %}
+  {% endwith %}
+
+  <div class="row g-4 mb-4">
+    <div class="col-lg-7">
+      <div class="space-card p-4 h-100">
+        <h5>API keys</h5>
+        <div class="table-responsive"><table class="table table-sm table-hover small">
+          <thead><tr><th>ID</th><th>User</th><th>Label</th><th>Key</th><th>Env</th><th>Requests</th><th>Last used</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+          {% for t in tokens %}
+          <tr>
+            <td>{{ t.id }}</td><td>{{ t.user_id }}</td><td>{{ t.label }}<div class="text-muted">{{ t.merchant_name }}</div></td>
+            <td><code>{{ t.token_prefix or 'legacy' }}…</code></td><td>{{ t.get('environment', 'production') }}</td>
+            <td>{{ t.get('request_count', 0) }}{% if t.get('failure_count') %}<div class="text-danger">{{ t.failure_count }} failed</div>{% endif %}</td>
+            <td class="text-muted">{{ (t.get('last_used_at') or 'Never')[:19]|replace('T', ' ') }}</td>
+            <td><span class="badge bg-{{ 'success' if t.get('is_active') else 'secondary' }}">{{ 'active' if t.get('is_active') else 'revoked' }}</span></td>
+            <td>{% if t.get('is_active') %}<form method="POST" action="{{ url_for('admin.admin_revoke_api_token', token_id=t.id) }}" onsubmit="return confirm('Revoke this key?')"><button class="btn btn-sm btn-outline-danger">Revoke</button></form>{% endif %}</td>
+          </tr>
+          {% else %}<tr><td colspan="9" class="text-muted">No API keys.</td></tr>{% endfor %}
+          </tbody>
+        </table></div>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <div class="space-card p-4 h-100">
+        <h5>Webhook deliveries</h5>
+        <div class="table-responsive" style="max-height:320px;overflow:auto"><table class="table table-sm small">
+          <thead><tr><th>Event</th><th>Status</th><th>URL</th><th>When</th></tr></thead>
+          <tbody>{% for d in deliveries %}
+            <tr><td>{{ d.event }}</td><td><span class="badge bg-{{ 'success' if d.status == 'delivered' else 'danger' }}">{{ d.status }}</span>{% if d.status_code %}<div>{{ d.status_code }}</div>{% endif %}</td>
+              <td class="text-truncate" style="max-width:160px">{{ d.url }}</td><td class="text-muted">{{ d.created_at[:19]|replace('T', ' ') }}</td></tr>
+          {% else %}<tr><td colspan="4" class="text-muted">No deliveries.</td></tr>{% endfor %}</tbody>
+        </table></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="space-card p-4 mb-4">
+    <h5>Merchant payments</h5>
+    <div class="table-responsive"><table class="table table-sm table-hover small">
+      <thead><tr><th>Ref</th><th>Merchant</th><th>Amount</th><th>Status</th><th>Method</th><th>Session key</th><th>Created</th><th></th></tr></thead>
+      <tbody>{% for p in payments %}
+        <tr><td>#{{ p.id }}</td><td>{{ p.merchant_user_id }}</td><td>{{ '%.2f'|format(p.amount|float) }} BRAD</td>
+          <td><span class="badge bg-{{ 'success' if p.status == 'paid' else 'warning text-dark' if p.status == 'pending' else 'secondary' }}">{{ p.status }}</span></td>
+          <td>{{ p.get('payment_method') or '—' }}</td><td><code>{{ p.session_key[:28] }}</code></td>
+          <td class="text-muted">{{ p.created_at[:19]|replace('T', ' ') }}</td>
+          <td>{% if p.status == 'pending' %}<form method="POST" action="{{ url_for('admin.admin_cancel_payment', payment_id=p.id) }}"><button class="btn btn-sm btn-outline-warning">Cancel</button></form>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="8" class="text-muted">No payments.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-lg-7">
+      <div class="space-card p-4">
+        <h5>API request log</h5>
+        <div class="table-responsive" style="max-height:360px;overflow:auto"><table class="table table-sm small">
+          <thead><tr><th>Token</th><th>Endpoint</th><th>HTTP</th><th>Error</th><th>When</th></tr></thead>
+          <tbody>{% for row in logs %}
+            <tr><td>{{ row.token_id }}</td><td>{{ row.endpoint }}</td><td>{{ row.status_code }}</td><td class="text-danger">{{ row.error or '' }}</td><td class="text-muted">{{ row.timestamp[:19]|replace('T', ' ') }}</td></tr>
+          {% else %}<tr><td colspan="5" class="text-muted">No API requests.</td></tr>{% endfor %}</tbody>
+        </table></div>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <div class="space-card p-4">
+        <h5>Gaming leaderboard</h5>
+        <div class="table-responsive"><table class="table table-sm small">
+          <thead><tr><th>#</th><th>Player</th><th>Score</th><th>Wins</th><th>Rounds</th></tr></thead>
+          <tbody>{% for g in games %}<tr><td>{{ g.rank }}</td><td>{{ g.username }}</td><td>{{ '%.0f'|format(g.score) }}</td><td>{{ g.wins }}</td><td>{{ g.plays }}</td></tr>
+          {% else %}<tr><td colspan="5" class="text-muted">No rounds yet.</td></tr>{% endfor %}</tbody>
+        </table></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -47,6 +47,7 @@ fun PaymentApiScreen(viewModel: AppViewModel, onBack: () -> Unit) {
             Tab(tab == 0, { tab = 0 }, text = { Text("Create") })
             Tab(tab == 1, { tab = 1 }, text = { Text("Verify") })
             Tab(tab == 2, { tab = 2 }, text = { Text("Pay") })
+            Tab(tab == 3, { tab = 3 }, text = { Text("Manage") })
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             error?.let { ErrorBanner(it, onDismiss = { error = null }); Spacer(Modifier.height(8.dp)) }
@@ -80,9 +81,18 @@ fun PaymentApiScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                                 InfoRow("Status", request.status)
                                 InfoRow("Merchant", request.merchantName ?: "")
                                 InfoRow("Session", request.sessionKey)
+                                InfoRow("UPI ID", request.upiId ?: "")
                                 Text(request.paymentUrl ?: "", color = CfbGold)
+                                request.guestPaymentUrl?.let {
+                                    Text(it, color = CfbGold, style = MaterialTheme.typography.bodySmall)
+                                }
                                 TextButton(onClick = { clipboard.setText(AnnotatedString(request.txn)) }) {
                                     Text("Copy transaction code")
+                                }
+                                request.guestPaymentUrl?.let {
+                                    TextButton(onClick = { clipboard.setText(AnnotatedString(it)) }) {
+                                        Text("Copy guest checkout link")
+                                    }
                                 }
                             }
                         }
@@ -101,6 +111,34 @@ fun PaymentApiScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                             busy = false
                         }
                     }, loading = busy)
+                }
+                3 -> {
+                    CfbTextField(token, { token = it }, "API key (for refund)")
+                    CfbTextField(txn, { txn = it }, "Transaction code")
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CfbButton("Cancel pending", {
+                            scope.launch {
+                                busy = true
+                                runCatching { viewModel.repository.cancelDeveloperPayment(txn.trim()) }
+                                    .onSuccess { result = it.toString(); txn = "" }
+                                    .onFailure { error = it.message }
+                                busy = false
+                            }
+                        }, loading = busy)
+                        CfbButton("Refund paid", {
+                            scope.launch {
+                                busy = true
+                                runCatching { viewModel.repository.refundDeveloperPayment(token.trim(), txn.trim()) }
+                                    .onSuccess { result = it.toString() }
+                                    .onFailure { error = it.message }
+                                busy = false
+                            }
+                        }, loading = busy)
+                    }
+                    Text("Refunds return money to the original payer and are recorded on the merchant ledger.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall)
                 }
                 else -> {
                     CfbTextField(txn, { txn = it }, "Transaction code")

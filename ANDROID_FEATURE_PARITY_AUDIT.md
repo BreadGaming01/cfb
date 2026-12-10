@@ -41,9 +41,9 @@ exists but not every web workflow; **Missing** = no Android equivalent;
 | BANK-7 | Receipt | none | `/transfers/receipt/{id}` | Missing |
 | BANK-10/11 | Atomicity/frozen checks | server | ledger | Done |
 | BANK-12 | Notification polling | none | `/api/v1/notifications/poll` | Missing |
-| PAY-1/2/3/4 | Universal QR pay, balance/card source | `PaymentsScreen` | `/payments/resolve-qr`, `/payments/qr`, `/cards/resolve-source` | Partial: card QR source resolver added; full card number still masked in lists |
+| PAY-1/2/3/4 | Universal QR pay, balance/card source | `PaymentsScreen`, `QrScannerScreen` | `/payments/resolve-qr`, `/payments/qr`, `/cards/resolve-source` | Done: CFB, card and UPI QR payloads resolve through the same flow |
 | CARD-1..23 | Card management | `CardsScreens`/`CardDetailScreen` | `/cards/*` | Partial: request/approve admin, card QR PNG, replacement missing |
-| API-1..12 | Developer payment API | `DeveloperScreen`, `PaymentApiScreen` | `/developer/tokens`, `/developer/payments`, `/developer/payment-requests/*` | Done: create, verify and pay merchant requests |
+| API-1..18 | Developer payment API | `DeveloperScreen`, `PaymentApiScreen` | `/developer/tokens`, `/developer/overview`, `/developer/payments`, `/developer/payment-requests/*`, `/api/pay/refund` | Done: hashed keys, overview, webhooks, create/verify/pay/cancel/refund, guest and UPI links |
 | MOV-1..7 | Movies/ticketing | `MoviesScreen` | `/api/v1/movies/*` | Done: showtimes, seat map, snacks, booking and cancellation |
 | AUTO-1..4 | Autopay | `CatalogScreen("autopay")` | `/autopay` | Partial: create schedule/admin console missing |
 
@@ -73,8 +73,8 @@ exists but not every web workflow; **Missing** = no Android equivalent;
 | ID | Feature | Status |
 |----|---------|--------|
 | HR-1..5 | Jobs, applications, contracts, payroll | Done: `EmploymentScreen` and `/api/v1/employment/*`; admin payroll processing available |
-| GAME-1..22 | Games | Done for server-authoritative betting games, daily spin, trivia and skill reward submission; stateful Tycoon/Empire remain partial |
-| MOV-1..7 | Movies | Missing |
+| GAME-1..24 | Games | Done for server-authoritative betting games, daily spin, trivia, skill rewards, per-round history, profile stats, leaderboards and capped score submission; stateful Tycoon/Empire remain partial |
+| MOV-1..7 | Movies | Done: showtimes, seat map, snacks, booking and cancellation |
 | ADMIN-1..13 | Admin console | Partial: existing console plus `AdminPlatformScreen` cards, identity, bulk accounts, payroll and stocks; reports, diagnostics and email remain web-only |
 | DASH-4 | AI support | Missing (requires OPENAI_API_KEY; not a native backend endpoint) |
 
@@ -83,7 +83,6 @@ exists but not every web workflow; **Missing** = no Android equivalent;
 These cannot be honestly implemented against this backend without inventing a new
 product, so they are marked **N/A**:
 
-- UPI payments / UPI deep links.
 - WebRTC voice/video calls and call signaling.
 - Beneficiary management.
 - Group messaging, typing indicators, presence (web chat is a simple message store).

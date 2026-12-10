@@ -53,6 +53,17 @@ class CoreLogicTest {
     }
 
     @Test
+    fun qrParserReadsUpiPayload() {
+        val payload = QrParser.parse(
+            "upi://pay?pa=42@cfb&pn=CFB%20Merchant&am=12.50&tn=Coffee"
+        ) as QrParser.Payload.Upi
+        assertEquals("42@cfb", payload.upiId)
+        assertEquals("CFB Merchant", payload.payeeName)
+        assertEquals(12.5, payload.amount, 0.001)
+        assertEquals("Coffee", payload.note)
+    }
+
+    @Test
     fun qrParserReadsCardAndAccount() {
         assertTrue(QrParser.parse("CFB-CARD:token-1") is QrParser.Payload.Card)
         assertTrue(QrParser.parse("CFB-ACCOUNT:1234567890") is QrParser.Payload.Account)

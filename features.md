@@ -105,6 +105,12 @@ strategy described at the end.
 | API-10 | Single-use payment requests | Atomic status transition from `pending` to `paid` |
 | API-11 | Payment history in developer dashboard | `PaymentRequest.get_by_merchant` |
 | API-12 | API input validation and safe redirect URLs | Amount, token, session key, and `final_url` checks |
+| API-13 | Hashed keys with one-time secret display and regeneration | `APIToken.hash_token`, `POST /api/v1/developer/tokens/<id>/regenerate` |
+| API-14 | Guest card checkout without a CFB account | `GET/POST /pay/guest` |
+| API-15 | UPI ID/URI checkout and QR parsing | `GET/POST /upi`, `utils/payment_links.py`, `classify_payment_payload` |
+| API-16 | Full and partial refunds with idempotency | `POST /api/pay/refund`, `refund_payment` |
+| API-17 | HMAC-signed merchant webhooks and delivery audit | `utils/webhooks.py`, `X-CFB-Signature` |
+| API-18 | Merchant overview, request logs and admin monitoring | `GET /api/v1/developer/overview`, `GET /admin/developer` |
 
 ## 6A. Universal QR payments
 
@@ -254,6 +260,8 @@ strategy described at the end.
 | GAME-20 | Claim BRAD and secret vault | `GET /games/claim-brad`, `GET/POST /games/hidden-dev` |
 | GAME-21 | Game state persistence | `GET/POST /games/state/<game_type>` |
 | GAME-22 | Admin game reset and modification | `GET /admin/games`, `GET /admin/games/user/<id>`, reset/modify routes |
+| GAME-23 | Per-round result history, profile stats and leaderboard | `GameResult`, `GET /api/v1/games/history`, `/profile`, `/leaderboard` |
+| GAME-24 | Server-capped score API and idempotent submissions | `POST /api/v1/games/<id>/score`, `SCORE_LIMITS` |
 
 ## 15. Administration
 
@@ -304,7 +312,7 @@ Default address: `http://0.0.0.0:12000` (LAN URL printed on startup).
 
 ## Verification status
 
-Last verified: 2026-12-10. The automated suite has 193 tests and passes with
+Last verified: 2026-12-10. The automated suite has 216 tests (215 passing, 1 skipped) and passes with
 `cd System-1 && python -m pytest -q`.
 
 | Area | Status | Evidence |
@@ -317,7 +325,8 @@ Last verified: 2026-12-10. The automated suite has 193 tests and passes with
 | Cart card checkout | Verified | PIN is required and checked; wrong PIN leaves balances unchanged; correct PIN charges exactly once. |
 | Loans | Verified | Application, approval, disbursement, repayment, outstanding balance, and status transitions tested. |
 | Stocks, marketplace, tickets, vouchers, piggy banks, courses | Verified | Automated purchase/settlement tests and route smoke tests. |
-| Games | Verified | Server-authoritative reward and daily-cap tests for the main game families. |
+| Games | Verified | Server-authoritative rewards, score caps, daily caps, `GameResult` history, profile stats and leaderboard tests. |
+| Developer API | Verified | Hashed tokens, idempotent initiation, guest/UPI checkout, partial refunds, signed webhooks and admin monitoring tests. |
 | Hidden money | Verified | Admin-only route, audit trail, and balance update tested. |
 | Full database reset | Verified | Requires admin, password, and typed confirmation; keeps admins; reseeds loan types; backup written; app continues. |
 | Passbook and PDF | Verified | Page renders realistic statement; PDF returns a valid `%PDF-` document. |

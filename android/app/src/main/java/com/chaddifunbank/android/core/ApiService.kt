@@ -188,6 +188,9 @@ interface ApiService {
     @GET("api/v1/leaderboard")
     suspend fun leaderboard(): Response<ApiEnvelope<List<JsonObject>>>
 
+    @GET("api/v1/developer/overview")
+    suspend fun developerOverview(): Response<ApiEnvelope<JsonObject>>
+
     @GET("api/v1/developer/tokens")
     suspend fun tokens(): Response<ApiEnvelope<List<DeveloperTokenDto>>>
 
@@ -197,8 +200,20 @@ interface ApiService {
     @DELETE("api/v1/developer/tokens/{id}")
     suspend fun revokeToken(@Path("id") id: Int): Response<ApiEnvelope<JsonObject>>
 
+    @POST("api/v1/developer/tokens/{id}/regenerate")
+    suspend fun regenerateToken(@Path("id") id: Int): Response<ApiEnvelope<JsonObject>>
+
+    @POST("api/v1/developer/tokens/{id}/webhook")
+    suspend fun configureDeveloperWebhook(@Path("id") id: Int, @Body body: JsonObject): Response<ApiEnvelope<JsonObject>>
+
     @GET("api/v1/developer/payments")
     suspend fun developerPayments(): Response<ApiEnvelope<List<PaymentRequestDto>>>
+
+    @POST("api/v1/developer/payments/{txn}/cancel")
+    suspend fun cancelDeveloperPayment(@Path("txn") txn: String): Response<ApiEnvelope<JsonObject>>
+
+    @POST("api/pay/refund")
+    suspend fun refundDeveloperPayment(@Body body: JsonObject): Response<ApiEnvelope<JsonObject>>
 
     @GET("api/v1/admin/summary")
     suspend fun adminSummary(): Response<ApiEnvelope<AdminSummaryDto>>

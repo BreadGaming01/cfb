@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+import hashlib
 import math
 import random
 import secrets
@@ -237,17 +238,20 @@ class User(UserMixin):
             return False
 
         with db.atomic() as data:
-            if idempotency_key:
-                cached = data.setdefault('balance_idempotency', {}).get(str(idempotency_key))
-                if cached is not None:
-                    self.balance = float(cached)
-                    return True
             users = data.get('users', [])
             target = next((user for user in users if user.get('id') == self.id), None)
             if target is None or target.get('is_frozen', False):
                 return False
+            if idempotency_key:
+                cached = data.setdefault('balance_idempotency', {}).get(str(idempotency_key))
+                if cached is not None:
+                    self.balance = float(target.get('balance', 0.0))
+                    return True
 
-            current_balance = float(target.get('balance', 0.0))
+            try:
+                current_balance = float(target.get('balance', 0.0))
+            except (TypeError, ValueError):
+                return False
             if not math.isfinite(current_balance):
                 return False
             new_balance = current_balance + amount
@@ -3077,28 +3081,79 @@ class CourseEnrollment:
 # ─── API Token ────────────────────────────────────────────────────────────────
 
 class APIToken:
-    def __init__(self, id: int, user_id: int, token: str,
+    """Developer API credential.
+
+    Plaintext secrets are returned only once at creation or regeneration. The
+    database stores a SHA-256 digest plus a short display prefix.
+    """
+
+    def __init__(self, id: int, user_id: int, token: str = None,
                  label: str = None, merchant_name: str = None,
-                 created_at: str = None,
-                 is_active: bool = True, **kwargs):
+                 created_at: str = None, is_active: bool = True,
+                 token_hash: str = None, token_prefix: str = None,
+                 last_used_at: str = None, expires_at: str = None,
+                 environment: str = 'production', app_name: str = '',
+                 webhook_url: str = '', callback_url: str = '',
+                 webhook_secret: str = '',
+                 request_count: int = 0, success_count: int = 0,
+                 failure_count: int = 0, last_error: str = None,
+                 revoked_at: str = None, **kwargs):
         self.id = id
         self.user_id = user_id
-        self.token = token
+        # Transient plaintext, never read back from storage.
+        self.token = token or ''
+        self.token_hash = token_hash or ''
+        self.token_prefix = token_prefix or ''
         self.label = label or 'Unnamed Key'
         self.merchant_name = merchant_name or ''
         self.created_at = created_at or datetime.utcnow().isoformat()
         self.is_active = is_active
+        self.last_used_at = last_used_at
+        self.expires_at = expires_at
+        self.environment = environment if environment in {'test', 'production'} else 'production'
+        self.app_name = app_name or ''
+        self.webhook_url = webhook_url or ''
+        self.callback_url = callback_url or ''
+        self.webhook_secret = webhook_secret or ''
+        self.request_count = int(request_count or 0)
+        self.success_count = int(success_count or 0)
+        self.failure_count = int(failure_count or 0)
+        self.last_error = last_error
+        self.revoked_at = revoked_at
+
+    @property
+    def is_expired(self) -> bool:
+        if not self.expires_at:
+            return False
+        try:
+            return datetime.fromisoformat(str(self.expires_at)) <= datetime.utcnow()
+        except (TypeError, ValueError):
+            return False
+
+    @property
+    def masked_token(self) -> str:
+        if not self.is_active:
+            return 'revoked'
+        if self.token_prefix:
+            return f"{self.token_prefix}…"
+        return 'hidden'
 
     @staticmethod
-    def generate_token() -> str:
-        return secrets.token_urlsafe(24)
+    def generate_token(environment: str = 'production') -> str:
+        prefix = 'cfb_test_' if environment == 'test' else 'cfb_live_'
+        return prefix + secrets.token_urlsafe(32)
 
     @staticmethod
-    def get_all_by_user(user_id: int) -> List['APIToken']:
-        """Return all active tokens for a user (unlimited allowed)."""
+    def hash_token(token: str) -> str:
+        return hashlib.sha256(str(token or '').encode('utf-8')).hexdigest()
+
+    @staticmethod
+    def get_all_by_user(user_id: int, include_revoked: bool = False) -> List['APIToken']:
         all_data = db._read_encrypted().get('api_tokens', [])
-        return [APIToken(**t) for t in all_data
-                if t.get('user_id') == user_id and t.get('is_active', True)]
+        rows = [APIToken(**t) for t in all_data if t.get('user_id') == user_id]
+        if not include_revoked:
+            rows = [t for t in rows if t.is_active and not t.is_expired]
+        return sorted(rows, key=lambda t: t.created_at, reverse=True)
 
     @staticmethod
     def get_by_id(token_id: int) -> Optional['APIToken']:
@@ -3107,32 +3162,149 @@ class APIToken:
 
     @staticmethod
     def get_by_token(token: str) -> Optional['APIToken']:
-        data = db.find_one('api_tokens', {'token': token, 'is_active': True})
-        return APIToken(**data) if data else None
+        raw = str(token or '').strip()
+        if not raw:
+            return None
+        digest = APIToken.hash_token(raw)
+        data = db.find_one('api_tokens', {'token_hash': digest, 'is_active': True})
+        if data:
+            item = APIToken(**data)
+            if item.is_expired:
+                return None
+            item.token = raw
+            item.touch(True, 'auth', 200)
+            return item
+        # Legacy plaintext row: migrate it in place on first successful use.
+        legacy = db.find_one('api_tokens', {'token': raw, 'is_active': True})
+        if not legacy:
+            return None
+        prefix = raw[:12]
+        with db.atomic() as data_file:
+            row = next((t for t in data_file.get('api_tokens', []) if t.get('id') == legacy.get('id')), None)
+            if row is None:
+                return None
+            row.pop('token', None)
+            row['token_hash'] = digest
+            row['token_prefix'] = prefix
+            row['environment'] = row.get('environment', 'production')
+            legacy = dict(row)
+        item = APIToken(**legacy)
+        if item.is_expired:
+            return None
+        item.token = raw
+        item.touch(True, 'auth', 200)
+        return item
 
     @staticmethod
-    def create(user_id: int, label: str = None, merchant_name: str = None) -> 'APIToken':
-        """Create a new token — does NOT revoke existing ones (unlimited)."""
+    def create(user_id: int, label: str = None, merchant_name: str = None,
+               environment: str = 'production', app_name: str = '',
+               expires_at: str = None, webhook_url: str = '',
+               callback_url: str = '') -> 'APIToken':
+        environment = environment if environment in {'test', 'production'} else 'production'
+        plain = APIToken.generate_token(environment)
         token_data = {
             'user_id': user_id,
-            'token': APIToken.generate_token(),
+            'token_hash': APIToken.hash_token(plain),
+            'token_prefix': plain[:12],
             'label': label or 'Unnamed Key',
             'merchant_name': merchant_name or '',
+            'app_name': app_name or '',
+            'environment': environment,
             'created_at': datetime.utcnow().isoformat(),
-            'is_active': True
+            'expires_at': expires_at,
+            'webhook_url': webhook_url or '',
+            'callback_url': callback_url or '',
+            'webhook_secret': secrets.token_urlsafe(32),
+            'is_active': True,
+            'request_count': 0,
+            'success_count': 0,
+            'failure_count': 0,
         }
         result = db.insert('api_tokens', token_data)
-        return APIToken(**result)
+        item = APIToken(**result)
+        item.token = plain
+        return item
+
+    def touch(self, success: bool = True, endpoint: str = '', status_code: int = 200,
+              error: str = None) -> None:
+        now = datetime.utcnow().isoformat()
+        with db.atomic() as data:
+            row = next((t for t in data.get('api_tokens', []) if t.get('id') == self.id), None)
+            if row is None:
+                return
+            row['last_used_at'] = now
+            row['request_count'] = int(row.get('request_count', 0)) + 1
+            if success:
+                row['success_count'] = int(row.get('success_count', 0)) + 1
+            else:
+                row['failure_count'] = int(row.get('failure_count', 0)) + 1
+                if error:
+                    row['last_error'] = str(error)[:500]
+            logs = data.setdefault('api_request_log', [])
+            logs.append({
+                'id': _next_id(logs),
+                'token_id': self.id,
+                'user_id': self.user_id,
+                'endpoint': str(endpoint)[:200],
+                'status_code': int(status_code),
+                'success': bool(success),
+                'error': (str(error)[:500] if error else None),
+                'timestamp': now,
+            })
+            del logs[:-2000]
+        self.last_used_at = now
+        self.request_count += 1
+        if success:
+            self.success_count += 1
+        else:
+            self.failure_count += 1
+            if error:
+                self.last_error = str(error)[:500]
+
+    def usage_stats(self) -> dict:
+        requests = [r for r in db.find_all('api_request_log') if r.get('token_id') == self.id]
+        payments = [p for p in db.find_all('payment_requests')
+                    if p.get('merchant_user_id') == self.user_id]
+        return {
+            'requests': max(self.request_count, len(requests)),
+            'successful_requests': self.success_count,
+            'failed_requests': self.failure_count,
+            'successful_payments': sum(1 for p in payments if p.get('status') == 'paid'),
+            'pending_payments': sum(1 for p in payments if p.get('status') == 'pending'),
+            'failed_payments': sum(1 for p in payments if p.get('status') in {'failed', 'cancelled', 'expired'}),
+            'last_used_at': self.last_used_at,
+            'last_error': self.last_error,
+            'recent_requests': sorted(requests, key=lambda r: r.get('timestamp', ''), reverse=True)[:50],
+        }
+
+    def regenerate(self) -> str:
+        plain = APIToken.generate_token(self.environment)
+        with db.atomic() as data:
+            row = next((t for t in data.get('api_tokens', []) if t.get('id') == self.id), None)
+            if row is None:
+                raise ValueError('API key not found')
+            row['token_hash'] = APIToken.hash_token(plain)
+            row['token_prefix'] = plain[:12]
+            row['last_used_at'] = None
+            row['revoked_at'] = None
+            row['is_active'] = True
+            row['webhook_secret'] = secrets.token_urlsafe(32)
+        self.token = plain
+        self.token_hash = APIToken.hash_token(plain)
+        self.token_prefix = plain[:12]
+        self.last_used_at = None
+        self.is_active = True
+        self.webhook_secret = row['webhook_secret']
+        return plain
 
     def revoke(self):
-        db_data = db._read_encrypted()
-        tokens = db_data.get('api_tokens', [])
-        for t in tokens:
-            if t.get('id') == self.id:
-                t['is_active'] = False
-        db_data['api_tokens'] = tokens
-        db._write_encrypted(db_data)
+        with db.atomic() as data:
+            row = next((t for t in data.get('api_tokens', []) if t.get('id') == self.id), None)
+            if row is not None:
+                row['is_active'] = False
+                row['revoked_at'] = datetime.utcnow().isoformat()
         self.is_active = False
+        self.revoked_at = datetime.utcnow().isoformat()
 
 
 # ─── Payment Request ──────────────────────────────────────────────────────────
@@ -3142,7 +3314,13 @@ class PaymentRequest:
                  final_url: str, txn_code: str, session_key: str = None,
                  merchant_name: str = None, idempotency_key: str = None,
                  status: str = 'pending', paid_by_user_id: int = None,
-                 paid_at: str = None, created_at: str = None, **kwargs):
+                 paid_at: str = None, created_at: str = None,
+                 description: str = '', expires_at: str = None,
+                 callback_url: str = '', webhook_url: str = '',
+                 payment_method: str = None, source_card_type: str = None,
+                 source_card_number: str = None, refunded_at: str = None,
+                 refund_amount: float = 0.0, metadata: dict = None,
+                 **kwargs):
         self.id = id
         self.merchant_user_id = merchant_user_id
         self.amount = float(amount)
@@ -3155,15 +3333,36 @@ class PaymentRequest:
         self.paid_by_user_id = paid_by_user_id
         self.paid_at = paid_at
         self.created_at = created_at or datetime.utcnow().isoformat()
+        self.description = description or ''
+        self.expires_at = expires_at
+        self.callback_url = callback_url or ''
+        self.webhook_url = webhook_url or ''
+        self.payment_method = payment_method
+        self.source_card_type = source_card_type
+        self.source_card_number = source_card_number
+        self.refunded_at = refunded_at
+        self.refund_amount = float(refund_amount or 0)
+        self.metadata = metadata or {}
 
     @staticmethod
     def generate_txn_code() -> str:
         return secrets.token_urlsafe(18)
 
+    @property
+    def is_expired(self) -> bool:
+        if not self.expires_at or self.status != 'pending':
+            return False
+        try:
+            return datetime.fromisoformat(str(self.expires_at)) <= datetime.utcnow()
+        except (TypeError, ValueError):
+            return False
+
     @staticmethod
     def create(merchant_user_id: int, amount: float, final_url: str,
                session_key: str = None, merchant_name: str = None,
-               idempotency_key: str = None) -> 'PaymentRequest':
+               idempotency_key: str = None, *, description: str = '',
+               expires_at: str = None, callback_url: str = '',
+               webhook_url: str = '', metadata: dict = None) -> 'PaymentRequest':
         session_key = (session_key or '').strip()
         idempotency_key = (idempotency_key or '').strip()
         try:
@@ -3192,7 +3391,14 @@ class PaymentRequest:
                 'status': 'pending',
                 'paid_by_user_id': None,
                 'paid_at': None,
-                'created_at': datetime.utcnow().isoformat()
+                'created_at': datetime.utcnow().isoformat(),
+                'description': (description or '')[:300],
+                'expires_at': expires_at,
+                'callback_url': callback_url or '',
+                'webhook_url': webhook_url or '',
+                'metadata': metadata or {},
+                'refunded_at': None,
+                'refund_amount': 0.0,
             }
             result = db.insert('payment_requests', document)
         payment = PaymentRequest(**result)
@@ -3215,22 +3421,175 @@ class PaymentRequest:
         return [PaymentRequest(**d) for d in all_data
                 if d.get('merchant_user_id') == merchant_user_id]
 
-    def mark_paid(self, paid_by_user_id: int) -> bool:
+    def mark_paid(self, paid_by_user_id: int, payment_method: str = None,
+                  source_card_type: str = None, source_card_number: str = None) -> bool:
         """Mark a pending payment request paid exactly once."""
         with db.atomic() as data:
             request = next((r for r in data.get('payment_requests', []) if r.get('id') == self.id), None)
             if request is None or request.get('status') != 'pending':
                 return False
+            if request.get('expires_at'):
+                try:
+                    if datetime.fromisoformat(str(request['expires_at'])) <= datetime.utcnow():
+                        request['status'] = 'expired'
+                        return False
+                except (TypeError, ValueError):
+                    pass
             request['status'] = 'paid'
             request['paid_by_user_id'] = paid_by_user_id
             request['paid_at'] = datetime.utcnow().isoformat()
+            request['payment_method'] = payment_method
+            request['source_card_type'] = source_card_type
+            request['source_card_number'] = source_card_number
             self.status = 'paid'
             self.paid_by_user_id = paid_by_user_id
             self.paid_at = request['paid_at']
+            self.payment_method = payment_method
+            self.source_card_type = source_card_type
+            self.source_card_number = source_card_number
             return True
+
+    def mark_status(self, status: str) -> bool:
+        with db.atomic() as data:
+            request = next((r for r in data.get('payment_requests', []) if r.get('id') == self.id), None)
+            if request is None or request.get('status') != 'pending':
+                return False
+            request['status'] = status
+            self.status = status
+            return True
+
 
     def get_merchant(self) -> Optional[User]:
         return User.get_by_id(self.merchant_user_id)
+
+
+# ─── Game results / cross-platform gaming profile ────────────────────────────
+
+class GameResult:
+    """Server-authoritative record of a completed game round."""
+
+    def __init__(self, id: int, user_id: int, game_id: str, game_name: str,
+                 score: float = 0, won: bool = False, reward: float = 0,
+                 duration: float = 0, details: dict = None, platform: str = 'web',
+                 submission_key: str = None, created_at: str = None, **kwargs):
+        self.id = id
+        self.user_id = user_id
+        self.game_id = game_id
+        self.game_name = game_name or game_id
+        self.score = float(score or 0)
+        self.won = bool(won)
+        self.reward = float(reward or 0)
+        self.duration = float(duration or 0)
+        self.details = details or {}
+        self.platform = platform or 'web'
+        self.submission_key = submission_key or ''
+        self.created_at = created_at or datetime.utcnow().isoformat()
+
+    @staticmethod
+    def create(user_id: int, game_id: str, game_name: str, score: float,
+               won: bool = False, reward: float = 0, duration: float = 0,
+               details: dict = None, platform: str = 'web',
+               submission_key: str = None) -> 'GameResult':
+        key = (submission_key or '').strip()[:120]
+        with db.atomic() as data:
+            results = data.setdefault('game_results', [])
+            if key:
+                existing = next((r for r in results if r.get('user_id') == user_id
+                                 and r.get('submission_key') == key), None)
+                if existing:
+                    return GameResult(**existing)
+            document = {
+                'user_id': user_id,
+                'game_id': str(game_id)[:60],
+                'game_name': str(game_name or game_id)[:120],
+                'score': round(float(score or 0), 2),
+                'won': bool(won),
+                'reward': round(float(reward or 0), 2),
+                'duration': round(float(duration or 0), 2),
+                'details': details or {},
+                'platform': str(platform or 'web')[:20],
+                'submission_key': key,
+                'created_at': datetime.utcnow().isoformat(),
+            }
+            result = db.insert('game_results', document)
+            del results[:-5000]
+        return GameResult(**result)
+
+    @staticmethod
+    def get_user_results(user_id: int, limit: int = 50, game_id: str = None) -> List['GameResult']:
+        rows = [r for r in db.find_all('game_results') if r.get('user_id') == user_id]
+        if game_id:
+            rows = [r for r in rows if r.get('game_id') == game_id]
+        rows.sort(key=lambda r: r.get('created_at', ''), reverse=True)
+        return [GameResult(**r) for r in rows[:max(1, min(int(limit), 200))]]
+
+    @staticmethod
+    def stats(user_id: int) -> dict:
+        rows = [r for r in db.find_all('game_results') if r.get('user_id') == user_id]
+        games = {}
+        for row in rows:
+            game = games.setdefault(row.get('game_id'), {
+                'game_id': row.get('game_id'), 'game_name': row.get('game_name'),
+                'plays': 0, 'wins': 0, 'best_score': 0.0, 'total_score': 0.0,
+                'reward': 0.0,
+            })
+            game['plays'] += 1
+            game['wins'] += 1 if row.get('won') else 0
+            game['total_score'] = round(game['total_score'] + float(row.get('score', 0)), 2)
+            game['best_score'] = max(game['best_score'], float(row.get('score', 0)))
+            game['reward'] = round(game['reward'] + float(row.get('reward', 0)), 2)
+        recent = sorted(rows, key=lambda r: r.get('created_at', ''), reverse=True)
+        total_reward = round(sum(float(r.get('reward', 0)) for r in rows), 2)
+        return {
+            'plays': len(rows),
+            'wins': sum(1 for r in rows if r.get('won')),
+            'losses': sum(1 for r in rows if not r.get('won')),
+            'total_score': round(sum(float(r.get('score', 0)) for r in rows), 2),
+            'best_score': max([float(r.get('score', 0)) for r in rows] + [0.0]),
+            'total_reward': total_reward,
+            'games': sorted(games.values(), key=lambda g: g['plays'], reverse=True),
+            'recent': [GameResult(**r).__dict__ for r in recent[:20]],
+            'achievements': GameResult.achievements(rows),
+        }
+
+    @staticmethod
+    def leaderboard(game_id: str = None, limit: int = 25) -> List[dict]:
+        rows = db.find_all('game_results')
+        if game_id:
+            rows = [r for r in rows if r.get('game_id') == game_id]
+        players = {}
+        for row in rows:
+            entry = players.setdefault(row.get('user_id'), {
+                'user_id': row.get('user_id'), 'plays': 0, 'wins': 0,
+                'total_score': 0.0, 'best_score': 0.0,
+            })
+            entry['plays'] += 1
+            entry['wins'] += 1 if row.get('won') else 0
+            entry['total_score'] = round(entry['total_score'] + float(row.get('score', 0)), 2)
+            entry['best_score'] = max(entry['best_score'], float(row.get('score', 0)))
+        ranked = sorted(players.values(), key=lambda p: (p['total_score'], p['best_score']),
+                        reverse=True)[:max(1, min(int(limit), 100))]
+        for index, entry in enumerate(ranked, 1):
+            user = User.get_by_id(entry['user_id'])
+            entry['rank'] = index
+            entry['username'] = user.username if user else 'Player'
+            entry['score'] = entry['total_score']
+        return ranked
+
+    @staticmethod
+    def achievements(rows: list) -> List[dict]:
+        plays = len(rows)
+        wins = sum(1 for r in rows if r.get('won'))
+        games = len({r.get('game_id') for r in rows})
+        checks = [
+            ('first_play', 'First Round', 'Play your first game', plays >= 1),
+            ('ten_plays', 'Regular Player', 'Play 10 rounds', plays >= 10),
+            ('first_win', 'First Win', 'Win a game', wins >= 1),
+            ('ten_wins', 'Winner', 'Win 10 games', wins >= 10),
+            ('explorer', 'Explorer', 'Play 5 different games', games >= 5),
+        ]
+        return [{'id': key, 'name': name, 'description': desc, 'earned': earned}
+                for key, name, desc, earned in checks]
 
 # ===== NEW STOCK MARKET: Company-backed shares =====
 

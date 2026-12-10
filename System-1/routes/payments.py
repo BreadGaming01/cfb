@@ -109,7 +109,7 @@ def universal_pay():
                 else:
                     charged = charge_card(data, current_user.id, source_type, source_id,
                                           amount, f"QR payment: {purpose}", pin=pin,
-                                          idempotency_key=f"pay:{nonce}:source",
+                                          idempotency_key=f"pay:{current_user.id}:{nonce}:source",
                                           allow_any_owner=True)
                     debit_ref = charged["reference"]
                 if recipient_kind == "user":
@@ -120,7 +120,7 @@ def universal_pay():
                 else:
                     credited = pay_to_card(data, card_type, recipient.card_number, amount,
                                            f"Payment from {current_user.username}: {purpose}",
-                                           idempotency_key=f"pay:{nonce}:recipient")
+                                           idempotency_key=f"pay:{current_user.id}:{nonce}:recipient")
                     credit_ref = credited["reference"]
                 current_user.balance = next(
                     u["balance"] for u in data.get("users", []) if u.get("id") == current_user.id)

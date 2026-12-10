@@ -118,7 +118,7 @@ def _user_payload(user: User, *, private: bool = False) -> dict:
     data = {
         "id": user.id, "username": user.username, "full_name": user.display_name,
         "account_number": user.account_number, "cif_number": user.cif_number,
-        "ifsc_code": user.ifsc_code, "balance": round(float(user.balance or 0), 2),
+        "ifsc_code": user.ifsc_code,
         "is_admin": bool(user.is_admin), "permissions": list(user.permissions or []),
         "account_type": user.account_type, "account_category": user.account_category,
         "account_status": user.account_status, "is_frozen": bool(user.is_frozen),
@@ -129,6 +129,7 @@ def _user_payload(user: User, *, private: bool = False) -> dict:
     }
     if private:
         data.update({
+            "balance": round(float(user.balance or 0), 2),
             "email": user.email, "dob": user.dob, "phone": user.phone,
             "address": user.address,
             "auto_salary_enabled": bool(user.auto_salary_enabled),
@@ -719,8 +720,6 @@ def resolve_transfer_qr():
         target = parse_target(raw)
     except LedgerError as exc:
         return _fail(str(exc), 400, "invalid_qr")
-    if target.user_id == current_user.id:
-        return _fail("You cannot pay yourself", 400, "self_payment")
     return _ok({"recipient": target.summary()})
 
 
@@ -774,8 +773,6 @@ def resolve_payment_qr():
         target = parse_target(raw)
     except LedgerError as exc:
         return _fail(str(exc), 400, "invalid_qr")
-    if target.user_id == current_user.id:
-        return _fail("You cannot pay yourself", 400, "self_payment")
     return _ok({"recipient": target.summary()})
 
 
@@ -792,8 +789,6 @@ def create_qr_payment():
         target = parse_target(raw)
     except (ValueError, LedgerError) as exc:
         return _fail(str(exc), 400, "payment_rejected")
-    if target.user_id == current_user.id:
-        return _fail("You cannot pay yourself", 400, "self_payment")
     source_type = str(payload.get("source_type") or "balance").strip().lower()
     card_number = str(payload.get("card_number") or payload.get("source_card") or "").strip()
     pin = str(payload.get("pin") or payload.get("card_pin") or "").strip()
@@ -1209,6 +1204,42 @@ def leaderboard():
                 for index, user in enumerate(users)])
 
 
+def _token_api_payload(token: APIToken, include_secret: bool = False) -> dict:
+    payload = {
+        "id": token.id, "label": token.label, "merchant_name": token.merchant_name,
+        "app_name": token.app_name, "environment": token.environment,
+        "token": token.token if include_secret else token.masked_token,
+        "token_prefix": token.token_prefix, "created_at": token.created_at,
+        "expires_at": token.expires_at, "last_used_at": token.last_used_at,
+        "is_active": token.is_active, "request_count": token.request_count,
+        "success_count": token.success_count, "failure_count": token.failure_count,
+        "last_error": token.last_error, "webhook_url": token.webhook_url,
+        "callback_url": token.callback_url,
+    }
+    if include_secret:
+        payload["webhook_secret"] = token.webhook_secret
+    return payload
+
+
+@api_v1_bp.route("/developer/overview", methods=["GET"])
+@_require_api_login
+def developer_overview():
+    from models import PaymentRequest
+    tokens = APIToken.get_all_by_user(current_user.id, include_revoked=True)
+    payments = PaymentRequest.get_by_merchant(current_user.id)
+    stats = {
+        "requests": sum(t.request_count for t in tokens),
+        "successful_requests": sum(t.success_count for t in tokens),
+        "failed_requests": sum(t.failure_count for t in tokens),
+        "successful_payments": sum(1 for p in payments if p.status == "paid"),
+        "pending_payments": sum(1 for p in payments if p.status == "pending"),
+        "failed_payments": sum(1 for p in payments if p.status in {"failed", "cancelled", "expired"}),
+        "revenue": round(sum(p.amount for p in payments if p.status == "paid"), 2),
+    }
+    return _ok({"stats": stats, "tokens": [_token_api_payload(t) for t in tokens],
+                "upi_id": f"{current_user.id}@cfb"})
+
+
 @api_v1_bp.route("/developer/tokens", methods=["GET", "POST"])
 @_require_api_login
 def developer_tokens():
@@ -1216,16 +1247,25 @@ def developer_tokens():
         payload = _body()
         label = str(payload.get("label") or "Android key").strip()[:80]
         merchant_name = str(payload.get("merchant_name") or "").strip()[:120]
-        token = APIToken.create(current_user.id, label=label, merchant_name=merchant_name)
+        app_name = str(payload.get("app_name") or "").strip()[:120]
+        environment = str(payload.get("environment") or "production").strip().lower()
+        expires_at = None
+        if payload.get("expires_days"):
+            try:
+                from datetime import datetime, timedelta
+                days = max(1, min(int(payload["expires_days"]), 3650))
+                expires_at = (datetime.utcnow() + timedelta(days=days)).isoformat()
+            except (TypeError, ValueError):
+                expires_at = None
+        token = APIToken.create(current_user.id, label=label,
+                                merchant_name=merchant_name,
+                                environment=environment, app_name=app_name,
+                                expires_at=expires_at)
         audit("api_token_created", target=token.id, label=label)
-        return _ok({"token": {"id": token.id, "label": token.label,
-                              "merchant_name": token.merchant_name,
-                              "token": token.token, "created_at": token.created_at,
-                              "is_active": token.is_active}}, 201)
-    return _ok([{"id": token.id, "label": token.label,
-                 "merchant_name": token.merchant_name, "token": token.token,
-                 "created_at": token.created_at, "is_active": token.is_active}
-                for token in APIToken.get_all_by_user(current_user.id)])
+        return _ok({"token": _token_api_payload(token, include_secret=True)}, 201)
+    include_revoked = request.args.get("include_revoked") in {"1", "true", "yes"}
+    return _ok([_token_api_payload(t) for t in
+                APIToken.get_all_by_user(current_user.id, include_revoked=include_revoked)])
 
 
 @api_v1_bp.route("/developer/tokens/<int:token_id>", methods=["DELETE"])
@@ -1239,6 +1279,77 @@ def revoke_developer_token(token_id: int):
     return _ok({"revoked": True, "id": token.id})
 
 
+@api_v1_bp.route("/developer/tokens/<int:token_id>/regenerate", methods=["POST"])
+@_require_api_login
+def regenerate_developer_token(token_id: int):
+    token = APIToken.get_by_id(token_id)
+    if not token or token.user_id != current_user.id:
+        return _fail("Token not found", 404, "token_not_found")
+    plain = token.regenerate()
+    audit("api_token_regenerated", target=token.id)
+    return _ok({"token": _token_api_payload(token, include_secret=True),
+                "secret": plain})
+
+
+@api_v1_bp.route("/developer/tokens/<int:token_id>/webhook", methods=["POST"])
+@_require_api_login
+def configure_developer_webhook(token_id: int):
+    from utils.webhooks import validate_webhook_url
+    from utils.security import safe_external_url
+    token = APIToken.get_by_id(token_id)
+    if not token or token.user_id != current_user.id:
+        return _fail("Token not found", 404, "token_not_found")
+    payload = _body()
+    webhook_url = str(payload.get("webhook_url") or "").strip()
+    callback_url = str(payload.get("callback_url") or "").strip()
+    if webhook_url and not validate_webhook_url(webhook_url):
+        return _fail("webhook_url must be a public http(s) URL", 400, "invalid_webhook")
+    if callback_url and not safe_external_url(callback_url):
+        return _fail("callback_url must be an absolute http(s) URL", 400, "invalid_callback")
+    generated_secret = None
+    with db.atomic() as data:
+        row = next((t for t in data.get("api_tokens", []) if t.get("id") == token.id), None)
+        if row is not None:
+            row["webhook_url"] = webhook_url
+            row["callback_url"] = callback_url
+            if not row.get("webhook_secret"):
+                import secrets
+                row["webhook_secret"] = secrets.token_urlsafe(32)
+                generated_secret = row["webhook_secret"]
+    audit("api_webhook_updated", target=token.id)
+    result = {"token": _token_api_payload(APIToken.get_by_id(token.id))}
+    if generated_secret:
+        result["webhook_secret"] = generated_secret
+    return _ok(result)
+
+
+@api_v1_bp.route("/developer/docs", methods=["GET"])
+@_require_api_login
+def developer_docs():
+    base = _absolute("")
+    return _ok({
+        "title": "CFB Developer Payment API", "base_url": base,
+        "authentication": "X-API-Key header, token query parameter, or token form field",
+        "payment_methods": ["balance", "debit_card", "credit_card", "prepaid_card", "qr", "upi"],
+        "endpoints": [
+            {"method": "POST", "path": "/api/pay/initiate", "description": "Create a payment request",
+             "parameters": ["token", "requiredamount", "session_key", "final_url", "idempotency_key",
+                            "description", "callback_url", "webhook_url", "expires_in", "metadata"]},
+            {"method": "GET", "path": "/api/pay/verify", "description": "Verify a payment by session_key, txn, or ref"},
+            {"method": "GET", "path": "/api/pay/status", "description": "Alias of verify"},
+            {"method": "POST", "path": "/api/pay/cancel", "description": "Cancel a pending payment"},
+            {"method": "POST", "path": "/api/pay/refund", "description": "Refund a paid payment"},
+            {"method": "GET", "path": "/api/pay/docs", "description": "Machine-readable endpoint index"},
+        ],
+        "webhooks": {"events": ["payment.paid", "payment.cancelled", "payment.refunded"],
+                     "signature_header": "X-CFB-Signature",
+                     "algorithm": "HMAC-SHA256 of raw JSON body"},
+        "error_codes": ["missing_parameters", "invalid_amount", "invalid_redirect",
+                        "invalid_token", "forbidden", "not_found", "idempotency_conflict",
+                        "not_pending", "refund_failed"],
+    })
+
+
 @api_v1_bp.route("/developer/payments", methods=["GET"])
 @_require_api_login
 def developer_payments():
@@ -1248,9 +1359,27 @@ def developer_payments():
     return _ok([{"id": item.id, "amount": round(float(item.amount), 2),
                  "status": item.status, "txn_code": item.txn_code,
                  "session_key": item.session_key, "merchant_name": item.merchant_name,
-                 "created_at": item.created_at, "paid_at": item.paid_at,
+                 "description": item.description, "created_at": item.created_at,
+                 "paid_at": item.paid_at, "expires_at": item.expires_at,
+                 "payment_method": item.payment_method,
+                 "refund_amount": item.refund_amount,
                  "payment_url": _absolute(f"pay?q={item.txn_code}")
                  if item.status == "pending" else None} for item in items])
+
+
+@api_v1_bp.route("/developer/payments/<txn>/cancel", methods=["POST"])
+@_require_api_login
+def cancel_developer_payment(txn: str):
+    from models import PaymentRequest
+    payment = PaymentRequest.get_by_txn(txn)
+    if not payment or payment.merchant_user_id != current_user.id:
+        return _fail("Payment not found", 404, "not_found")
+    if not payment.mark_status("cancelled"):
+        return _fail("Only pending payments can be cancelled", 409, "not_pending")
+    from routes.payment_api import _notify_payment
+    _notify_payment(payment, "payment.cancelled")
+    audit("api_payment_cancelled", target=payment.id)
+    return _ok({"cancelled": True, "txn": txn})
 
 
 def _admin_summary_payload() -> dict:
@@ -1328,6 +1457,8 @@ def admin_user_detail(user_id: int):
             "payment_requests": "merchant_user_id", "api_tokens": "user_id",
             "password_reset_tokens": "user_id", "game_saves": "user_id",
             "game_resets": "user_id", "orders": "buyer_id",
+            "game_results": "user_id", "api_request_log": "user_id",
+            "game_reward_claims": "user_id",
         }
         with db.atomic() as data:
             data["users"] = [item for item in data.get("users", [])
@@ -1342,6 +1473,27 @@ def admin_user_detail(user_id: int):
             if "orders" in data:
                 data["orders"] = [item for item in data["orders"]
                                   if item.get("seller_id") != user_id]
+            booking_ids = {b.get("id") for b in data.get("movie_bookings", [])
+                           if b.get("user_id") == user_id}
+            for seat in data.get("movie_seats", []):
+                if seat.get("booking_id") in booking_ids:
+                    seat["status"] = "available"
+                    seat["booking_id"] = None
+            data["autopay_schedules"] = [
+                item for item in data.get("autopay_schedules", [])
+                if not (item.get("recipient_type") == "user"
+                        and item.get("recipient_id") == user_id)]
+            owned_companies = {c.get("id") for c in data.get("companies", [])
+                               if c.get("owner_id") == user_id}
+            if owned_companies:
+                data["companies"] = [c for c in data.get("companies", [])
+                                     if c.get("id") not in owned_companies]
+                for collection in ("share_holdings", "sell_orders", "company_jobs",
+                                   "job_applications", "employment_contracts",
+                                   "salary_payments", "company_transactions"):
+                    if collection in data:
+                        data[collection] = [item for item in data[collection]
+                                            if item.get("company_id") not in owned_companies]
         audit("api_admin_user_deleted", target=user_id, username=user.username)
         return _ok({"deleted": True, "user_id": user_id})
     payload = _body()
@@ -1403,10 +1555,14 @@ def admin_deposit(user_id: int):
     user = User.get_by_id(user_id)
     if not user:
         return _fail("User not found", 404, "user_not_found")
-    if not user.update_balance(amount, "Administrator deposit"):
+    key = _idempotency_key() or f"api-admin-deposit:{uuid.uuid4().hex}"
+    if not user.update_balance(
+            amount, "Administrator deposit",
+            idempotency_key=f"api-admin-deposit:{current_user.id}:{user_id}:{key}"):
         return _fail("Deposit failed", 409, "deposit_failed")
-    audit("api_admin_deposit", target=user_id, amount=amount)
-    return _ok({"user": _user_payload(User.get_by_id(user_id), private=True)})
+    audit("api_admin_deposit", target=user_id, amount=amount, idempotency_key=key)
+    return _ok({"user": _user_payload(User.get_by_id(user_id), private=True),
+                "idempotency_key": key})
 
 
 @api_v1_bp.route("/admin/users/<int:user_id>/withdraw", methods=["POST"])
@@ -1419,10 +1575,14 @@ def admin_withdraw(user_id: int):
     user = User.get_by_id(user_id)
     if not user:
         return _fail("User not found", 404, "user_not_found")
-    if not user.update_balance(-amount, "Administrator withdrawal"):
+    key = _idempotency_key() or f"api-admin-withdraw:{uuid.uuid4().hex}"
+    if not user.update_balance(
+            -amount, "Administrator withdrawal",
+            idempotency_key=f"api-admin-withdraw:{current_user.id}:{user_id}:{key}"):
         return _fail("Withdrawal failed; check the balance", 409, "withdrawal_failed")
-    audit("api_admin_withdraw", target=user_id, amount=amount)
-    return _ok({"user": _user_payload(User.get_by_id(user_id), private=True)})
+    audit("api_admin_withdraw", target=user_id, amount=amount, idempotency_key=key)
+    return _ok({"user": _user_payload(User.get_by_id(user_id), private=True),
+                "idempotency_key": key})
 
 
 @api_v1_bp.route("/admin/users/<int:user_id>/notice", methods=["POST"])
@@ -1598,11 +1758,20 @@ def admin_hidden_money():
         if not target:
             return _fail("User not found", 404, "user_not_found")
         reason = str(payload.get("reason") or "Administrative injection").strip()[:200]
+        idem = _idempotency_key()
         with db.atomic() as data:
             user = next((item for item in data.get("users", [])
                          if item.get("id") == target_id), None)
             if not user or user.get("is_frozen"):
                 return _fail("Account unavailable", 409, "account_unavailable")
+            cache_key = f"hidden-money:{current_user.id}:{target_id}:{idem}" if idem else None
+            if cache_key:
+                cached = data.setdefault("ledger_idempotency", {}).get(cache_key)
+                if cached:
+                    target.balance = float(user.get("balance", 0) or 0)
+                    return _ok({"credited": cached.get("amount", amount),
+                                "user": _user_payload(target, private=True),
+                                "replayed": True}, 200)
             user["balance"] = round(float(user.get("balance", 0) or 0) + amount, 2)
             target.balance = user["balance"]
             _append_transaction(data, target.id, "credit", amount, user["balance"],
@@ -1614,6 +1783,12 @@ def admin_hidden_money():
                             "target_username": target.username,
                             "amount": amount, "reason": reason,
                             "timestamp": datetime.utcnow().isoformat()})
+            if cache_key:
+                table = data.setdefault("ledger_idempotency", {})
+                table[cache_key] = {"amount": amount, "balance": user["balance"]}
+                if len(table) > 2000:
+                    for old_key in list(table)[:500]:
+                        table.pop(old_key, None)
         audit("api_hidden_money_credited", target=target.id, amount=amount, reason=reason)
         return _ok({"credited": amount,
                     "user": _user_payload(target, private=True)}, 201)

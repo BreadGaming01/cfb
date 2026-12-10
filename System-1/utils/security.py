@@ -28,6 +28,8 @@ CSRF_EXEMPT_ENDPOINTS = {
     "static",
     # Merchant API requests are authenticated by their API token, not a browser session.
     "payment_api.initiate_payment",
+    "payment_api.cancel_payment",
+    "payment_api.refund_merchant_payment",
 }
 
 

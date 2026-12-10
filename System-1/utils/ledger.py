@@ -35,8 +35,8 @@ def _user(data: dict, user_id: int):
     user = next((u for u in data.get("users", []) if u.get("id") == user_id), None)
     if user is None:
         raise LedgerError("Account not found")
-    if user.get("is_frozen"):
-        raise LedgerError("This account is frozen")
+    if user.get("is_frozen") or user.get("account_status") == "inactive":
+        raise LedgerError("This account is frozen or inactive")
     return user
 
 

@@ -167,7 +167,7 @@ def buy_confirmation(product_id):
             payment = pay_from_form(
                 data, current_user.id, total_cost,
                 f"Purchase: {product.name} (x{quantity})", request.form,
-                idempotency_key=f"buy:{request.form.get('payment_nonce')}",
+                idempotency_key=f"buy:{current_user.id}:{request.form.get('payment_nonce')}",
                 expected_user_id=product.seller_id,
             )
             ok, total_cost, message = Product.purchase(
@@ -553,7 +553,7 @@ def checkout():
                            '(inc. 18% charges)')
             pay_from_form(
                 data, buyer['id'], total_due, description, request.form,
-                idempotency_key=f"checkout:{request.form.get('payment_nonce')}",
+                idempotency_key=f"checkout:{current_user.id}:{request.form.get('payment_nonce')}",
                 allow_qr=False,
             )
 

@@ -88,6 +88,10 @@ fun PaymentsScreen(
                 qrAmount = parsed.amount.toString()
                 purpose = parsed.description.ifBlank { purpose }
             }
+            if (parsed is QrParser.Payload.Upi) {
+                if (parsed.amount > 0) qrAmount = parsed.amount.toString()
+                if (parsed.note.isNotBlank()) purpose = parsed.note
+            }
         }
         runCatching { viewModel.repository.resolveQr(raw, payment = true) }
             .onSuccess { qrRecipient = it }

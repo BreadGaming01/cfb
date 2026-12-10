@@ -44,6 +44,25 @@ def test_course_checkout_enrolls_once(client, make_user):
     assert User.get_by_id(creator.id).balance == 100.0
 
 
+def test_course_idempotency_key_is_scoped_per_user(client, make_user):
+    creator = make_user("coursecreator", balance=0)
+    first = make_user("coursebuyer1", balance=500)
+    second = make_user("coursebuyer2", balance=500)
+    course = Course.create("Scoped Idempotency", "Per-user keys", creator.id, 100)
+    headers = {"Idempotency-Key": "shared-browser-key"}
+    login(client, first.email)
+    assert client.post(f"/api/v1/courses/{course.id}/checkout", json={"source_type": "balance"},
+                       headers=headers).status_code == 200
+    client.post("/api/v1/auth/logout")
+    login(client, second.email)
+    response = client.post(f"/api/v1/courses/{course.id}/checkout", json={"source_type": "balance"},
+                           headers=headers)
+    assert response.status_code == 200, response.get_json()
+    assert User.get_by_id(first.id).balance == 400.0
+    assert User.get_by_id(second.id).balance == 400.0
+    assert User.get_by_id(creator.id).balance == 200.0
+
+
 def test_movie_booking_and_cancel_refunds(client, make_user):
     user = make_user("cinephile", balance=1000)
     movie = Movie.create("Test Film", "A film", 120, "PG")

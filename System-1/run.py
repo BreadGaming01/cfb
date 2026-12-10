@@ -24,6 +24,22 @@ logging.basicConfig(
 logger = logging.getLogger("run")
 
 
+def _load_dotenv(path: str) -> None:
+    """Load KEY=VALUE pairs from .env without overriding the real environment."""
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = value.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = value
+
+
 def _lan_addresses() -> list[str]:
     """Return non-loopback IPv4 addresses other devices on the LAN can use."""
     addresses: set[str] = set()
@@ -67,6 +83,7 @@ def _check_dependencies() -> list[str]:
 
 
 def main() -> int:
+    _load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
     if sys.version_info < (3, 9):
         print("Python 3.9 or newer is required.", file=sys.stderr)
         return 1

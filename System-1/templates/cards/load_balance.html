@@ -20,6 +20,7 @@
             </div>
 
             <form method="POST" class="space-form">
+                <input type="hidden" name="card_load_nonce" value="{{ card_load_nonce }}">
                 <div class="mb-3">
                     <label for="card_number" class="form-label">Select Prepaid Card</label>
                     <select class="form-select" id="card_number" name="card_number" required>

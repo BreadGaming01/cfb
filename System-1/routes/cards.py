@@ -54,6 +54,18 @@ def _finite_amount(raw, label="amount", minimum=0.0, maximum=1_000_000_000):
     return round(value, 2)
 
 
+def _claim_card_nonce(data, scope: str, nonce: str) -> bool:
+    if not nonce:
+        return True
+    used = data.setdefault("card_operation_nonces", [])
+    key = f"{scope}:{nonce}"
+    if key in used:
+        return False
+    used.append(key)
+    del used[:-1000]
+    return True
+
+
 def _card_pin_from_form(form) -> str:
     """Validate a new card PIN and its confirmation."""
     pin = (form.get('card_pin') or '').strip()
@@ -246,12 +258,12 @@ def transfer_money():
                     data, current_user.id, sender_type, sender.card_number, amount,
                     f'Card transfer to {receiver_card}: {description}',
                     pin=pin, allow_any_owner=True,
-                    idempotency_key=f'cardtransfer:{transfer_nonce}:out',
+                    idempotency_key=f'cardtransfer:{current_user.id}:{transfer_nonce}:out',
                 )
                 pay_to_card(
                     data, receiver_type, receiver.card_number, amount,
                     f'Card transfer from {sender_card}: {description}',
-                    idempotency_key=f'cardtransfer:{transfer_nonce}:in',
+                    idempotency_key=f'cardtransfer:{current_user.id}:{transfer_nonce}:in',
                 )
         except LedgerError as exc:
             flash(str(exc), 'error')
@@ -282,7 +294,7 @@ def load_balance():
     if request.method == 'POST':
         card_number = (request.form.get('card_number') or '').strip()
         try:
-            _require_card_nonce('card_withdraw')
+            _require_card_nonce('card_load')
             amount = _finite_amount(request.form.get('amount', 0), 'amount', 0.01)
         except ValueError as exc:
             flash(str(exc), 'error')
@@ -309,6 +321,10 @@ def load_balance():
             if user_balance < amount:
                 flash('Insufficient bank balance', 'error')
                 return redirect(url_for('cards.load_balance'))
+            nonce = (request.form.get('card_load_nonce') or '').strip()
+            if not _claim_card_nonce(data, 'card_load', nonce):
+                flash('This card load was already processed.', 'error')
+                return redirect(url_for('cards.load_balance'))
 
             user['balance'] = round(user_balance - amount, 2)
             card['balance'] = round(card_balance + amount, 2)
@@ -318,11 +334,13 @@ def load_balance():
                                 'Balance loaded from bank account')
             current_user.balance = user['balance']
 
+        session.pop('card_load_nonce', None)
         flash(f'Successfully loaded {amount:.2f} BRAD to card {card_number}', 'success')
         return redirect(url_for('cards.load_balance'))
 
     return render_template('cards/load_balance.html',
-                           prepaid_cards=PrepaidCard.get_user_cards(current_user.id))
+                           prepaid_cards=PrepaidCard.get_user_cards(current_user.id),
+                           card_load_nonce=_issue_card_nonce('card_load'))
 
 
 @cards_bp.route('/cards/withdraw', methods=['GET', 'POST'])
@@ -360,6 +378,10 @@ def withdraw_balance():
             if card_balance < amount:
                 flash('Insufficient card balance', 'error')
                 return redirect(url_for('cards.withdraw_balance'))
+            nonce = (request.form.get('card_withdraw_nonce') or '').strip()
+            if not _claim_card_nonce(data, 'card_withdraw', nonce):
+                flash('This withdrawal was already processed.', 'error')
+                return redirect(url_for('cards.withdraw_balance'))
 
             card['balance'] = round(card_balance - amount, 2)
             user['balance'] = round(user_balance + amount, 2)
@@ -387,7 +409,7 @@ def pay_credit_card():
     if request.method == 'POST':
         card_number = (request.form.get('card_number') or '').strip()
         try:
-            _require_card_nonce('card_withdraw')
+            _require_card_nonce('credit_payment')
             amount = _finite_amount(request.form.get('amount', 0), 'amount', 0.01)
             if not card_number:
                 raise ValueError('Please select a credit card')
@@ -407,6 +429,9 @@ def pay_credit_card():
                 bank_balance = float(user.get('balance', 0))
                 if not math.isfinite(bank_balance) or bank_balance < paid:
                     raise ValueError('Insufficient bank balance')
+                nonce = (request.form.get('credit_payment_nonce') or '').strip()
+                if not _claim_card_nonce(data, 'credit_payment', nonce):
+                    raise ValueError('This payment was already processed')
                 user['balance'] = round(bank_balance - paid, 2)
                 card['outstanding_balance'] = round(outstanding - paid, 2)
                 card['available_credit'] = round(available_credit + paid, 2)
@@ -1296,6 +1321,7 @@ def validate_card(card_number):
 
 @cards_bp.route('/api/cards/lookup/<card_number>')
 @api_or_login_required
+@rate_limit('card_lookup', limit=30, window_seconds=60)
 def lookup_card(card_number):
     """Limited recipient lookup for transfers; never exposes balances."""
     card_type, card = find_card_by_number(card_number)

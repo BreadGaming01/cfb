@@ -152,7 +152,7 @@ def deposit():
             nonce = _require_operation_nonce("deposit")
             amount = _parse_amount(request.form.get("amount"))
             if current_user.update_balance(amount, f"Deposited {amount} BRAD to account",
-                                           idempotency_key=f"deposit:{nonce}" if nonce else None):
+                                           idempotency_key=f"deposit:{current_user.id}:{nonce}" if nonce else None):
                 session.pop("deposit_nonce", None)
                 audit("deposit", amount=amount)
                 flash(f"Successfully deposited {amount:.2f} BRAD", "success")
@@ -173,7 +173,7 @@ def withdraw():
             nonce = _require_operation_nonce("withdraw")
             amount = _parse_amount(request.form.get("amount"))
             if current_user.update_balance(-amount, f"Withdrew {amount} BRAD from account",
-                                           idempotency_key=f"withdraw:{nonce}" if nonce else None):
+                                           idempotency_key=f"withdraw:{current_user.id}:{nonce}" if nonce else None):
                 session.pop("withdraw_nonce", None)
                 audit("withdraw", amount=amount)
                 flash(f"Successfully withdrew {amount:.2f} BRAD", "success")
@@ -420,15 +420,19 @@ def admin_deposit_page(user_id):
         return redirect(url_for("admin.admin_dashboard"))
     if request.method == "POST":
         try:
+            nonce = _require_operation_nonce("admin_deposit")
             amount = _parse_amount(request.form.get("amount"))
-            if user.update_balance(amount, "Administrator deposit"):
+            if user.update_balance(amount, "Administrator deposit",
+                                   idempotency_key=f"admin-deposit:{current_user.id}:{nonce}" if nonce else None):
+                session.pop("admin_deposit_nonce", None)
                 audit("admin_deposit", target=user_id, amount=amount)
                 flash(f"Deposited {amount:.2f} BRAD to {user.username}.", "success")
                 return redirect(url_for("admin.admin_dashboard"))
             flash("Error processing deposit.", "error")
         except ValueError as exc:
             flash(str(exc), "error")
-    return render_template("admin/deposit.html", user=user)
+    return render_template("admin/deposit.html", user=user,
+                           admin_deposit_nonce=_issue_operation_nonce("admin_deposit"))
 
 
 @banking_bp.route("/admin/withdraw/<int:user_id>", methods=["GET", "POST"])
@@ -441,15 +445,19 @@ def admin_withdraw_page(user_id):
         return redirect(url_for("admin.admin_dashboard"))
     if request.method == "POST":
         try:
+            nonce = _require_operation_nonce("admin_withdraw")
             amount = _parse_amount(request.form.get("amount"))
-            if user.update_balance(-amount, "Administrator withdrawal"):
+            if user.update_balance(-amount, "Administrator withdrawal",
+                                   idempotency_key=f"admin-withdraw:{current_user.id}:{nonce}" if nonce else None):
+                session.pop("admin_withdraw_nonce", None)
                 audit("admin_withdraw", target=user_id, amount=amount)
                 flash(f"Withdrew {amount:.2f} BRAD from {user.username}.", "success")
                 return redirect(url_for("admin.admin_dashboard"))
             flash("Insufficient balance for withdrawal.", "error")
         except ValueError as exc:
             flash(str(exc), "error")
-    return render_template("admin/withdraw.html", user=user)
+    return render_template("admin/withdraw.html", user=user,
+                           admin_withdraw_nonce=_issue_operation_nonce("admin_withdraw"))
 
 
 @banking_bp.route("/notifications/poll")
