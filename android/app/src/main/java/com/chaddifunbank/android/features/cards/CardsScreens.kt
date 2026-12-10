@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
 fun CardsScreen(
     viewModel: AppViewModel,
     onBack: () -> Unit,
-    onOpenCard: (Int) -> Unit,
+    onOpenCard: (Int, String) -> Unit,
 ) {
     val session = viewModel.state.collectAsStateWithLifecycle().value
     var cards by remember { mutableStateOf<List<CardDto>>(emptyList()) }
@@ -114,7 +114,7 @@ fun CardsScreen(
                                     style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        TextButton(onClick = { onOpenCard(card.id) }) { Text("Manage") }
+                        TextButton(onClick = { onOpenCard(card.id, card.type) }) { Text("Manage") }
                     }
                 }
                 CfbButton("Request another card", { showRequest = true })
@@ -189,6 +189,7 @@ private fun RequestCardDialog(
 fun CardDetailScreen(
     viewModel: AppViewModel,
     cardId: Int,
+    cardType: String,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -202,7 +203,7 @@ fun CardDetailScreen(
 
     LaunchedEffect(cardId, refresh) {
         loading = true
-        runCatching { viewModel.repository.cardById(cardId, includePin = true) }
+        runCatching { viewModel.repository.cardById(cardId, cardType, includePin = true) }
             .onSuccess { card = it }
             .onFailure { error = it.message }
         loading = false

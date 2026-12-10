@@ -58,8 +58,9 @@ fun AccountsScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var downloading by remember { mutableStateOf(false) }
+    var refreshKey by remember { mutableStateOf(0) }
 
-    LaunchedEffect(session.user?.id) {
+    LaunchedEffect(session.user?.id, refreshKey) {
         loading = true
         runCatching { viewModel.repository.accounts() }
             .onSuccess { accounts = it }
@@ -71,7 +72,7 @@ fun AccountsScreen(viewModel: AppViewModel, onBack: () -> Unit) {
         CfbTopBar("Your accounts", onBack = onBack)
         when {
             loading -> LoadingPane()
-            error != null && accounts.isEmpty() -> ErrorPane(error!!) { }
+            error != null && accounts.isEmpty() -> ErrorPane(error!!) { refreshKey++ }
             else -> Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),

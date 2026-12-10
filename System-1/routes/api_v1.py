@@ -1937,8 +1937,13 @@ def autopay_action(schedule_id: int, action: str):
 @api_v1_bp.route("/cards/id/<int:card_id>", methods=["GET"])
 @_require_api_login
 def card_detail_by_id(card_id: int):
-    for card_type, model in (("debit", DebitCard), ("prepaid", PrepaidCard),
-                             ("credit", CreditCard)):
+    requested_type = (request.args.get("type") or "").strip().lower()
+    models = {"debit": DebitCard, "prepaid": PrepaidCard, "credit": CreditCard}
+    if requested_type and requested_type not in models:
+        return _fail("Card type must be debit, prepaid, or credit", 400, "invalid_card_type")
+    for card_type, model in models.items():
+        if requested_type and card_type != requested_type:
+            continue
         for card in model.get_user_cards(current_user.id):
             if card.id == card_id:
                 return _ok({"card": _card_payload(card_type, card, detail=True,

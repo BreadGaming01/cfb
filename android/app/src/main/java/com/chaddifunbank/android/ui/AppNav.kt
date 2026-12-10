@@ -129,7 +129,7 @@ fun AppNavHost(viewModel: AppViewModel) {
                 onOpenCatalog = { kind -> nav.navigate("catalog/$kind") },
                 onOpenSettings = { nav.navigate("settings") },
                 onOpenProfile = { nav.navigate("profile") },
-                onOpenCard = { id -> nav.navigate("card/$id") },
+                onOpenCard = { id, type -> nav.navigate("card/$id/$type") },
                 onScan = { nav.navigate("scanner") },
                 onLoggedOut = { nav.navigate("login") { popUpTo("main") { inclusive = true } } },
             )
@@ -168,10 +168,17 @@ fun AppNavHost(viewModel: AppViewModel) {
         }
         composable("profile") { ProfileScreen(viewModel) { nav.popBackStack() } }
         composable(
-            "card/{cardId}",
-            arguments = listOf(navArgument("cardId") { type = NavType.IntType }),
+            "card/{cardId}/{cardType}",
+            arguments = listOf(
+                navArgument("cardId") { type = NavType.IntType },
+                navArgument("cardType") { type = NavType.StringType },
+            ),
         ) { entry ->
-            CardDetailScreen(viewModel, entry.arguments?.getInt("cardId") ?: 0) { nav.popBackStack() }
+            CardDetailScreen(
+                viewModel,
+                entry.arguments?.getInt("cardId") ?: 0,
+                entry.arguments?.getString("cardType") ?: "debit",
+            ) { nav.popBackStack() }
         }
         composable(
             "catalog/{kind}",
@@ -223,7 +230,7 @@ private fun MainScaffold(
     onOpenCatalog: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenProfile: () -> Unit,
-    onOpenCard: (Int) -> Unit,
+    onOpenCard: (Int, String) -> Unit,
     onScan: () -> Unit,
     onLoggedOut: () -> Unit,
 ) {

@@ -75,7 +75,7 @@ fun AdminScreen(viewModel: AppViewModel, onBack: () -> Unit) {
         runCatching {
             if (tab == 0) {
                 summary = viewModel.repository.adminSummary()
-            } else if (tab == 1) {
+            } else {
                 users = viewModel.repository.adminUsers(query)
             }
         }.onFailure { error = it.message }
@@ -260,6 +260,7 @@ private fun AdminUserDialog(
 ) {
     var amount by remember { mutableStateOf("") }
     var text by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(user.username) },
@@ -291,9 +292,11 @@ private fun AdminUserDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onAction("delete", 0.0, text) }) {
+            TextButton(onClick = {
+                if (confirmDelete) onAction("delete", 0.0, text) else confirmDelete = true
+            }) {
                 androidx.compose.material3.Icon(Icons.Outlined.Delete, contentDescription = null)
-                Text("Delete")
+                Text(if (confirmDelete) "Confirm delete" else "Delete")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },

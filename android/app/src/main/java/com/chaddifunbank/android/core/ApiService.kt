@@ -99,6 +99,7 @@ interface ApiService {
     @GET("api/v1/cards/id/{id}")
     suspend fun cardById(
         @Path("id") id: Int,
+        @Query("type") type: String? = null,
         @Query("include_pin") includePin: Int = 0,
     ): Response<ApiEnvelope<CardEnvelope>>
 

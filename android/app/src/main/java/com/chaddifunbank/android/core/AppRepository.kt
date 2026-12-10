@@ -118,9 +118,9 @@ class AppRepository(context: Context) {
             unwrap(api.service().card(type, number, if (includePin) 1 else 0)).card
         }
 
-    suspend fun cardById(id: Int, includePin: Boolean = false): CardDto =
+    suspend fun cardById(id: Int, type: String? = null, includePin: Boolean = false): CardDto =
         withContext(Dispatchers.IO) {
-            unwrap(api.service().cardById(id, if (includePin) 1 else 0)).card
+            unwrap(api.service().cardById(id, type, if (includePin) 1 else 0)).card
         }
 
     suspend fun requestCard(
@@ -273,11 +273,13 @@ class AppRepository(context: Context) {
     suspend fun changePassword(current: String, new: String, confirm: String) =
         withContext(Dispatchers.IO) {
             api.ensureCsrf()
-            unwrap(api.service().changePassword(buildJsonObject {
+            val data = unwrap(api.service().changePassword(buildJsonObject {
                 put("current_password", current)
                 put("new_password", new)
                 put("confirm_password", confirm)
             }))
+            if (data.csrfToken.isNotBlank()) api.csrfToken = data.csrfToken
+            data
         }
 
     suspend fun adminSummary(): AdminSummaryDto = withContext(Dispatchers.IO) {
@@ -399,7 +401,7 @@ class AppRepository(context: Context) {
         termMonths: Int,
         monthlyIncome: Double = 50_000.0,
         purpose: String = "Personal loan via the CFB Android app",
-        employment: String = "Employed",
+        employment: String = "employed",
     ): JsonObject = withContext(Dispatchers.IO) {
         api.ensureCsrf()
         unwrap(api.service().applyLoan(buildJsonObject {
