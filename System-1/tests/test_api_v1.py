@@ -132,3 +132,30 @@ def test_csrf_is_enforced_when_enabled(flask_app, client):
         assert good.status_code == 200, good.get_json()
     finally:
         flask_app.config["CSRF_ENABLED"] = False
+
+
+def test_card_detail_by_id_for_owner(client, make_user):
+    user = make_user("byid", balance=10)
+    card = DebitCard.create(user.id, "Card Holder", pin="4321")
+    api_login(client, "byid@example.com")
+    response = client.get(f"/api/v1/cards/id/{card.id}?include_pin=1")
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["data"]["card"]["card_number"] == card.card_number
+    assert response.get_json()["data"]["card"]["pin"] == "4321"
+
+
+def test_hidden_money_requires_admin_and_is_audited(client, make_user):
+    target = make_user("hidden-target", balance=0)
+    api_login(client, "hidden-target@example.com")
+    forbidden = client.post("/api/v1/admin/hidden-money",
+                            json={"user_id": target.id, "amount": 5, "reason": "x"})
+    assert forbidden.status_code == 403
+    client.post("/api/v1/auth/logout")
+    api_login(client, "admin@bank.com", "TestAdminPass123")
+    credit = client.post("/api/v1/admin/hidden-money",
+                         json={"user_id": target.id, "amount": 25, "reason": "test credit"})
+    assert credit.status_code == 201, credit.get_json()
+    assert User.get_by_id(target.id).balance == 25
+    listing = client.get("/api/v1/admin/hidden-money")
+    assert listing.status_code == 200
+    assert listing.get_json()["data"]["total_injected"] == 25

@@ -1,0 +1,3 @@
+-keep class com.chaddifunbank.android.core.** { *; }
+-keepattributes *Annotation*, InnerClasses
+-dontwarn kotlinx.serialization.**

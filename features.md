@@ -327,3 +327,13 @@ Known limitations: SMTP and OpenAI features log a warning and degrade gracefully
 when `SMTP_*` or `OPENAI_API_KEY` are not configured. Course checkout currently
 accepts account balance only; card checkout is supported for the cart, tickets,
 vouchers, and the payment API.
+
+## Native Android client (`android/`)
+
+- Kotlin + Jetpack Compose app using the `/api/v1` JSON API, not a WebView.
+- Session cookie + CSRF login, first-run server URL setup, DataStore persistence.
+- Dashboard, transfers, QR scanner/payments, cards (debit/prepaid/credit), passbook
+  PDFs, notices, messages, marketplace, tickets, vouchers, loans, savings,
+  autopay, developer API keys and administrator tools.
+- JVM unit tests in `app/src/test/`; debug APK built by
+  `.github/workflows/ci.yml`.

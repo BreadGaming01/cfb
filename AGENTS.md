@@ -10,6 +10,16 @@
 - Dependencies: `pip install -r System-1/requirements.txt`
 - Tests: `cd System-1 && python -m pytest -q`
 
+## Android app
+- Native Kotlin/Compose client in `android/`; it uses the `/api/v1` JSON API,
+  not a WebView.
+- Build/test: `cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug`
+  (JDK 17 + Android SDK 35).
+- Server URL is configured on first launch and under More → Settings. Emulator
+  uses `http://10.0.2.2:12000`; devices use the LAN IP printed by `run.py`.
+- `android/local.properties`, keystores and `android/app/build/` must stay out
+  of git.
+
 ## Database
 - `data/db.json` is Fernet-encrypted with the key in `data/.key`.
 - The whole `data/` directory is git-ignored. Never commit the encrypted database,

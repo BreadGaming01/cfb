@@ -1765,6 +1765,11 @@ class LoanApplication:
         applications_data = db._read_encrypted().get('loan_applications', [])
         return [LoanApplication(**app) for app in applications_data if app['status'] == 'pending']
 
+    @staticmethod
+    def get_all() -> List['LoanApplication']:
+        applications_data = db._read_encrypted().get('loan_applications', [])
+        return [LoanApplication(**app) for app in applications_data]
+
     def approve(self, admin_id: int, approved_amount: float = None,
                 approved_rate: float = None, admin_notes: str = None) -> bool:
         """Approve a pending application, disburse funds and create the loan."""

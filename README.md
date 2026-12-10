@@ -33,5 +33,23 @@ Login at `http://127.0.0.1:12000/auth/login` (or the LAN URL printed at startup)
 
 See [System-1/README.md](System-1/README.md) for configuration, data, and test details.
 
+## Native Android app
+
+`android/` contains a native Kotlin/Compose client that uses the versioned
+`/api/v1` JSON API (no WebView). It supports login, dashboard, transfers, QR
+payments, cards, passbook PDFs, notices, messages, marketplace, loans, savings,
+autopay, developer keys and the administrator console.
+
+```bash
+cd android
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleDebug
+```
+
+The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. On first
+launch, enter the server URL printed by `run.py`, for example
+`http://10.0.2.2:12000` from an emulator or `http://<LAN-IP>:12000` from a
+physical device. See [android/README.md](android/README.md) for details.
+
 The complete route and feature inventory, with verification status, is in
 [features.md](features.md).

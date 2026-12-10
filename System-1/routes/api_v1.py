@@ -1932,3 +1932,15 @@ def autopay_action(schedule_id: int, action: str):
     if not actions[action]():
         return _fail("Autopay action failed", 409, "autopay_action_failed")
     return _ok({"schedule": {"id": schedule.id, "status": schedule.status}})
+
+
+@api_v1_bp.route("/cards/id/<int:card_id>", methods=["GET"])
+@_require_api_login
+def card_detail_by_id(card_id: int):
+    for card_type, model in (("debit", DebitCard), ("prepaid", PrepaidCard),
+                             ("credit", CreditCard)):
+        for card in model.get_user_cards(current_user.id):
+            if card.id == card_id:
+                return _ok({"card": _card_payload(card_type, card, detail=True,
+                                                  include_pin=request.args.get("include_pin") == "1")})
+    return _fail("Card not found", 404, "card_not_found")
