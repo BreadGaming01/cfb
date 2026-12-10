@@ -58,7 +58,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     onSuccess(health)
                 }
                 .onFailure { error ->
-                    _state.update { it.copy(busy = false, error = error.message ?: "Connection failed") }
+                    _state.update {
+                        it.copy(busy = false, error = connectionMessage(error, rawUrl))
+                    }
                 }
         }
     }
@@ -71,10 +73,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { state -> state.copy(busy = false, error = null) }
                     onSuccess(it)
                 }
-                .onFailure {
-                    _state.update { state -> state.copy(busy = false, error = it.message ?: "Connection failed") }
+                .onFailure { error ->
+                    _state.update { state ->
+                        state.copy(busy = false, error = connectionMessage(error, rawUrl))
+                    }
                 }
         }
+    }
+
+    private fun connectionMessage(error: Throwable, rawUrl: String): String {
+        val detail = error.message?.takeIf { it.isNotBlank() }
+            ?: error.javaClass.simpleName
+        return "$detail\nServer: ${rawUrl.trim()}\n" +
+            "Check that the server is running, the phone and computer are on the same Wi-Fi, " +
+            "and use the computer's LAN IP (not localhost or 0.0.0.0)."
     }
 
     fun login(email: String, password: String, onSuccess: () -> Unit) {

@@ -25,6 +25,20 @@ class CoreLogicTest {
     }
 
     @Test
+    fun serverUrlStripsCopiedApiPaths() {
+        assertEquals("http://10.0.2.2:12000/", ServerUrl.normalize("http://10.0.2.2:12000/api/v1"))
+        assertEquals("http://10.0.2.2:12000/", ServerUrl.normalize("http://10.0.2.2:12000/api/v1/health"))
+        assertEquals("https://example.com/cfb/", ServerUrl.normalize("https://example.com/cfb/api"))
+    }
+
+    @Test
+    fun serverUrlExplainsUnreachableHosts() {
+        assertNotNull(ServerUrl.hostHint("http://0.0.0.0:12000"))
+        assertNotNull(ServerUrl.hostHint("http://localhost:12000"))
+        assertNull(ServerUrl.hostHint("http://192.168.1.20:12000"))
+    }
+
+    @Test
     fun serverUrlRejectsBlank() {
         assertNull(ServerUrl.normalize("   "))
         assertNull(ServerUrl.normalize("not a url"))

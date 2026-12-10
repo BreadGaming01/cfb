@@ -38,11 +38,39 @@ object ServerUrl {
         }
         val parsed = candidate.toHttpUrlOrNull() ?: return null
         if (parsed.host.isBlank()) return null
-        val clean = parsed.newBuilder().query(null).fragment(null).build().toString()
+        var path = parsed.encodedPath.trimEnd('/')
+        for (suffix in listOf("/api/v1/health", "/api/v1", "/api")) {
+            if (path.endsWith(suffix, ignoreCase = true)) {
+                path = path.dropLast(suffix.length)
+                break
+            }
+        }
+        val clean = parsed.newBuilder()
+            .encodedPath(if (path.isBlank()) "/" else "$path/")
+            .query(null)
+            .fragment(null)
+            .build()
+            .toString()
         return if (clean.endsWith("/")) clean else "$clean/"
     }
 
     fun healthUrl(baseUrl: String): String = "${baseUrl.trimEnd('/')}/api/v1/health"
+
+    fun hostHint(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return null
+        val candidate = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            trimmed
+        } else {
+            "http://$trimmed"
+        }
+        val host = candidate.toHttpUrlOrNull()?.host?.lowercase() ?: return null
+        return when (host) {
+            "0.0.0.0" -> "0.0.0.0 is a server bind address. Use the server's LAN IP, or 10.0.2.2 from the Android emulator."
+            "localhost", "127.0.0.1", "::1" -> "localhost points at this phone. Use the server's LAN IP, or 10.0.2.2 from the Android emulator."
+            else -> null
+        }
+    }
 }
 
 class ApiException(
@@ -173,6 +201,7 @@ class ApiClient(context: Context) {
     fun validateServer(rawUrl: String): HealthData {
         val normalized = ServerUrl.normalize(rawUrl)
             ?: throw ApiException("Enter a valid server address", "invalid_url")
+        ServerUrl.hostHint(rawUrl)?.let { throw ApiException(it, "invalid_host") }
         val request = Request.Builder()
             .url(ServerUrl.healthUrl(normalized))
             .header("Accept", "application/json")

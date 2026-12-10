@@ -65,7 +65,7 @@ fun ServerSetupScreen(
     onConnected: () -> Unit,
 ) {
     val state = viewModel.state.collectAsStateWithLifecycle().value
-    var url by rememberSaveable { mutableStateOf(state.serverUrl.ifBlank { "http://192.168.1.100:12000" }) }
+    var url by rememberSaveable { mutableStateOf(state.serverUrl.ifBlank { "http://10.0.2.2:12000" }) }
     var healthMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(state.serverUrl) {
@@ -94,7 +94,8 @@ fun ServerSetupScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "Enter the address of the CFB server. On the Android emulator use 10.0.2.2; " +
-                            "on a phone use the computer's LAN IP. 0.0.0.0 is a server bind address, not a client address.",
+                            "on a phone use the computer's LAN IP, for example http://192.168.1.50:12000. " +
+                            "0.0.0.0 and localhost are server bind addresses, not addresses this phone can reach.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                     )

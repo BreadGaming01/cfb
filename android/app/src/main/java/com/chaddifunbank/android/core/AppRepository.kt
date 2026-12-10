@@ -17,13 +17,13 @@ class AppRepository(context: Context) {
     val settings = SettingsStore(appContext)
     val api = ApiClient(appContext)
 
-    suspend fun saveServer(rawUrl: String): HealthData {
+    suspend fun saveServer(rawUrl: String): HealthData = withContext(Dispatchers.IO) {
         val normalized = ServerUrl.normalize(rawUrl)
             ?: throw ApiException("Enter a valid server address", "invalid_url")
         val health = api.validateServer(normalized)
         settings.saveServerUrl(normalized)
         api.configure(normalized)
-        return health
+        health
     }
 
     suspend fun checkServer(rawUrl: String): HealthData = withContext(Dispatchers.IO) {

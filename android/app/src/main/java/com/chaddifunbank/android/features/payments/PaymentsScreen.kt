@@ -69,6 +69,7 @@ fun PaymentsScreen(
     var qrAmount by remember { mutableStateOf("") }
     var sourceType by remember { mutableStateOf("balance") }
     var sourceCard by remember { mutableStateOf("") }
+    var sourceCardId by remember { mutableStateOf(0) }
     var sourcePin by remember { mutableStateOf("") }
     var purpose by remember { mutableStateOf("QR payment") }
     var cards by remember { mutableStateOf<List<CardDto>>(emptyList()) }
@@ -202,8 +203,16 @@ fun PaymentsScreen(
                 Text("Pay from", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("balance", "debit", "prepaid", "credit").forEach { option ->
-                        FilterChip(selected = sourceType == option, onClick = { sourceType = option },
-                            label = { Text(option.replaceFirstChar { it.uppercase() }) })
+                        FilterChip(
+                            selected = sourceType == option,
+                            onClick = {
+                                sourceType = option
+                                sourceCard = ""
+                                sourceCardId = 0
+                                sourcePin = ""
+                            },
+                            label = { Text(option.replaceFirstChar { it.uppercase() }) },
+                        )
                     }
                 }
                 if (sourceType != "balance") {
@@ -213,8 +222,21 @@ fun PaymentsScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             choices.take(3).forEach { card ->
                                 FilterChip(
-                                    selected = sourceCard == card.cardNumber,
-                                    onClick = { sourceCard = card.cardNumber },
+                                    selected = sourceCardId == card.id,
+                                    onClick = {
+                                        sourceCardId = card.id
+                                        sourceCard = ""
+                                        scope.launch {
+                                            runCatching {
+                                                viewModel.repository.cardById(card.id, card.type)
+                                            }.onSuccess {
+                                                sourceCard = it.cardNumber
+                                            }.onFailure {
+                                                sourceCardId = 0
+                                                error = it.message
+                                            }
+                                        }
+                                    },
                                     label = { Text("•••• ${card.last4}") },
                                 )
                             }
