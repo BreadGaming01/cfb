@@ -181,6 +181,22 @@ def test_hidden_money_requires_admin_and_is_audited(client, make_user):
     assert listing.get_json()["data"]["total_injected"] == 65
 
 
+def test_admin_deposit_and_withdraw_idempotency_replay(client, make_user):
+    target = make_user("admin-idem-target", balance=0)
+    api_login(client, "admin@bank.com", "TestAdminPass123")
+    headers = {"Idempotency-Key": "admin-idem-1"}
+    for _ in range(2):
+        response = client.post(f"/api/v1/admin/users/{target.id}/deposit",
+                               json={"amount": 30}, headers=headers)
+        assert response.status_code == 200, response.get_json()
+    assert User.get_by_id(target.id).balance == 30
+    for _ in range(2):
+        response = client.post(f"/api/v1/admin/users/{target.id}/withdraw",
+                               json={"amount": 10}, headers=headers)
+        assert response.status_code == 200, response.get_json()
+    assert User.get_by_id(target.id).balance == 20
+
+
 def test_admin_api_delete_cascades_owned_records(client, make_user):
     owner = make_user("apideleteowner", balance=100)
     company = Company.create("API Delete Corp", "ADL", "Delete test", owner.id, 10)

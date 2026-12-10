@@ -312,7 +312,7 @@ Default address: `http://0.0.0.0:12000` (LAN URL printed on startup).
 
 ## Verification status
 
-Last verified: 2026-12-10. The automated suite has 216 tests (215 passing, 1 skipped) and passes with
+Last verified: 2026-12-10. The automated suite has 217 tests (216 passing, 1 skipped) and passes with
 `cd System-1 && python -m pytest -q`.
 
 | Area | Status | Evidence |
