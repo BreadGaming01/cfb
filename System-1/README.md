@@ -16,8 +16,10 @@ pip install -r requirements.txt
 python run.py
 ```
 
-The server binds to `0.0.0.0` on port `12000` by default and prints the local URL and
-health-check URL at startup. Override with environment variables:
+The server listens on port `12000` by default and prints the local URL and
+health-check URL at startup. It binds to `0.0.0.0` for direct LAN use, or to
+`127.0.0.1` when `TRUST_PROXY=1` is set for a same-host reverse proxy. Override
+with environment variables:
 
 ```bash
 HOST=0.0.0.0 PORT=12001 python run.py
@@ -27,8 +29,9 @@ HOST=0.0.0.0 PORT=12001 python run.py
 
 ## LAN access from another device on the same Wi-Fi
 
-`run.py` binds to `0.0.0.0` by default, so other devices on the same network can
-reach it. At startup it prints the LAN URL, for example:
+For plain HTTP on a trusted LAN, `run.py` binds to `0.0.0.0` by default, so other
+devices on the same network can reach it. At startup it prints the LAN URL, for
+example:
 
 ```text
 LAN access (same Wi-Fi/network):
@@ -39,7 +42,7 @@ Open that URL on a phone or another computer connected to the same Wi-Fi.
 
 If the page does not load:
 
-1. Keep `HOST=0.0.0.0` (the default). Binding to `127.0.0.1` only allows this machine.
+1. Keep `HOST=0.0.0.0`. Binding to `127.0.0.1` only allows this machine.
 2. Allow TCP port `12000` through the host firewall. On Windows, allow Python on
    private networks, or create an inbound rule for TCP 12000. On Linux:
    `sudo ufw allow 12000/tcp`.
@@ -49,8 +52,58 @@ If the page does not load:
 5. Some Wi-Fi networks use client isolation. If devices cannot reach each other,
    disable isolation on the router or use a hotspot.
 
-For access from outside the LAN, put the app behind a reverse proxy with HTTPS and
-set `PUBLIC_BASE_URL` to the public URL.
+## HTTPS behind Caddy (LAN-only)
+
+The Flask application does **not** manage TLS certificates. Caddy terminates TLS
+and forwards plain HTTP to Flask. The application is compatible with the proxy when
+it receives the standard `X-Forwarded-Proto`, `X-Forwarded-Host` and
+`X-Forwarded-For` headers.
+
+Recommended same-host layout:
+
+```text
+client -> https://192.168.1.40:443 -> Caddy -> http://127.0.0.1:12000 -> Flask
+```
+
+Set these variables in the service environment (or an EnvironmentFile loaded by
+the service manager; the app does not read `.env` automatically):
+
+```bash
+HOST=127.0.0.1
+PORT=12000
+TRUST_PROXY=1
+TRUSTED_PROXY_IPS=127.0.0.1,127.0.0.2,::1
+TRUSTED_PROXY_HOPS=1
+WAITRESS_TRUSTED_PROXY=127.0.0.1
+HTTPS_ONLY=1
+SESSION_COOKIE_SECURE=1
+SESSION_COOKIE_SAMESITE=Lax
+PUBLIC_BASE_URL=https://192.168.1.40
+```
+
+Start it with the normal single command:
+
+```bash
+python run.py
+```
+
+The proxy must preserve the original host and scheme. Caddy's `reverse_proxy`
+does this by default. If Caddy uses the existing `192.168.1.40:7000` forwarder,
+the forwarder must pass those headers through unchanged and the proxy peer must be
+listed in `TRUSTED_PROXY_IPS`; use `TRUSTED_PROXY_HOPS=2` when both Caddy and the
+forwarder append forwarding headers.
+
+`PUBLIC_BASE_URL` must be the exact browser-visible HTTPS origin, without a trailing
+slash. It is used for QR verification links and password-reset links, so scanning a
+card or opening an email link never sends a user to `http://127.0.0.1`.
+
+The app has no Flask-SocketIO dependency and no Socket.IO/WSS endpoint. Its live
+notification and chat behaviour uses same-origin HTTP polling and page refresh.
+That traffic automatically uses HTTPS through the proxy. Do not configure a
+WebSocket upgrade path for this application.
+
+For access from outside the LAN, use a properly secured public reverse proxy and set
+`PUBLIC_BASE_URL` to the public HTTPS URL. Do not expose the Flask port directly.
 
 ## Bulk management and debit/credit card printing
 
@@ -241,13 +294,18 @@ See `.env.example` for all supported variables. The important ones are:
 
 | Variable | Purpose |
 | --- | --- |
-| `HOST` / `PORT` | Bind address and port |
+| `HOST` / `PORT` | Bind address and port (`127.0.0.1` is the default when `TRUST_PROXY=1`) |
 | `SESSION_SECRET` | Flask session signing key; generated and stored under `data/` when unset |
 | `DB_ENCRYPTION_KEY` | Fernet key for the encrypted JSON database; generated under `data/` when unset |
 | `ADMIN_EMAIL` / `ADMIN_USERNAME` / `ADMIN_PASSWORD` | Initial administrator account |
 | `CSRF_ENABLED` | Set to `0` only for automated tests |
-| `PUBLIC_BASE_URL` | Absolute base URL used in QR codes and password-reset links |
+| `PUBLIC_BASE_URL` | Exact HTTPS origin used in QR codes and password-reset links |
 | `TRUST_PROXY` | Set to `1` only behind a trusted reverse proxy |
+| `TRUSTED_PROXY_IPS` | Comma-separated proxy IPs/CIDRs allowed to set forwarding headers |
+| `TRUSTED_PROXY_HOPS` | Number of trusted proxy hops (default `1`) |
+| `WAITRESS_TRUSTED_PROXY` | Immediate proxy peer waitress may accept forwarding headers from (default `127.0.0.1`) |
+| `HTTPS_ONLY` | Redirect non-HTTPS requests to HTTPS; `/health` is excluded |
+| `SESSION_COOKIE_SECURE` | Set to `1` for HTTPS; defaults to `1` when `TRUST_PROXY=1` |
 | `SMTP_HOST` / `SMTP_PORT` | Optional SMTP server; email is disabled when unset |
 | `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | Optional SMTP credentials and sender |
 | `SMTP_USE_TLS` / `SMTP_USE_SSL` | SMTP transport security (defaults: TLS on, SSL off) |

@@ -80,7 +80,9 @@ def main() -> int:
         )
         return 1
 
-    host = os.environ.get("HOST", "0.0.0.0").strip() or "0.0.0.0"
+    trust_proxy = os.environ.get("TRUST_PROXY", "0").strip().lower() in {"1", "true", "yes", "on"}
+    default_host = "127.0.0.1" if trust_proxy else "0.0.0.0"
+    host = os.environ.get("HOST", default_host).strip() or default_host
     try:
         port = int(os.environ.get("PORT", "12000"))
     except ValueError:
@@ -94,6 +96,10 @@ def main() -> int:
     except ValueError:
         print("WEB_THREADS must be an integer", file=sys.stderr)
         return 1
+    try:
+        proxy_hops = max(1, min(int(os.environ.get("TRUSTED_PROXY_HOPS", "1")), 10))
+    except ValueError:
+        proxy_hops = 1
 
     try:
         from app import create_app
@@ -114,8 +120,14 @@ def main() -> int:
         lan_urls = [f"http://{address}:{port}" for address in _lan_addresses()]
     print("=" * 68)
     print("  Chaddi Fun Bank")
+    public_base_url = (os.environ.get("PUBLIC_BASE_URL") or "").strip().rstrip("/")
     print(f"  Listening on http://{display_host}:{port} (bound to {host})")
     print(f"  Health check: http://{display_host}:{port}/health")
+    if public_base_url:
+        print(f"  Public URL: {public_base_url}")
+    if trust_proxy:
+        print("  Reverse-proxy headers: trusted only from "
+              f"{os.environ.get('TRUSTED_PROXY_IPS', '127.0.0.1,127.0.0.2,::1')}")
     if lan_urls:
         print("  LAN access (same Wi-Fi/network):")
         for url in lan_urls:
@@ -133,7 +145,27 @@ def main() -> int:
         if not use_dev_server:
             try:
                 from waitress import serve
-                serve(app, host=host, port=port, threads=web_threads)
+                waitress_options = {
+                    "host": host,
+                    "port": port,
+                    "threads": web_threads,
+                }
+                if trust_proxy:
+                    # Waitress clears X-Forwarded-* by default. Tell it which
+                    # immediate peer is trusted and which headers it may use.
+                    waitress_options.update(
+                        trusted_proxy=(os.environ.get("WAITRESS_TRUSTED_PROXY", "127.0.0.1").strip()
+                                       or "127.0.0.1"),
+                        trusted_proxy_count=proxy_hops,
+                        trusted_proxy_headers={
+                            "x-forwarded-for",
+                            "x-forwarded-host",
+                            "x-forwarded-proto",
+                            "x-forwarded-port",
+                        },
+                        clear_untrusted_proxy_headers=True,
+                    )
+                serve(app, **waitress_options)
                 return 0
             except ImportError:
                 logger.warning("waitress is not installed; falling back to Flask's server")

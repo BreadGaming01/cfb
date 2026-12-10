@@ -5,17 +5,15 @@ from __future__ import annotations
 import logging
 import os
 import secrets
-import sys
-import threading
 from datetime import timedelta
 
 from flask import (Flask, flash, jsonify, redirect, render_template, request,
                    session, url_for)
 from flask_login import LoginManager, current_user, login_required
-from werkzeug.middleware.proxy_fix import ProxyFix
 
 from models import User
 from utils.db import DatabaseError, db
+from utils.proxy import SelectiveProxyFix, trusted_proxy_networks
 from utils.security import init_csrf
 
 logger = logging.getLogger(__name__)
@@ -44,11 +42,18 @@ def _load_or_create_session_secret() -> str:
     return value
 
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 def get_base_url() -> str:
     """Absolute base URL used for QR codes, payment callbacks and reset links."""
-    configured = os.environ.get("PUBLIC_BASE_URL")
-    if configured:
-        return configured.rstrip("/")
+    configured = (os.environ.get("PUBLIC_BASE_URL") or "").strip().rstrip("/")
+    if configured.startswith(("http://", "https://")):
+        return configured
     return request.url_root.rstrip("/")
 
 
@@ -116,6 +121,17 @@ def create_app(config: dict | None = None) -> Flask:
         session_days = max(1, int(os.environ.get("SESSION_LIFETIME_DAYS", "365")))
     except ValueError:
         session_days = 365
+    public_base_url = (os.environ.get("PUBLIC_BASE_URL") or "").strip()
+    trust_proxy = _env_bool("TRUST_PROXY")
+    secure_cookies = _env_bool(
+        "SESSION_COOKIE_SECURE",
+        default=public_base_url.startswith("https://") or trust_proxy,
+    )
+    try:
+        proxy_hops = max(1, min(int(os.environ.get("TRUSTED_PROXY_HOPS", "1")), 10))
+    except ValueError:
+        proxy_hops = 1
+
     app.config.update(
         SECRET_KEY=_load_or_create_session_secret(),
         SESSION_COOKIE_NAME=os.environ.get("SESSION_COOKIE_NAME", "cfb_session"),
@@ -123,7 +139,7 @@ def create_app(config: dict | None = None) -> Flask:
         SESSION_COOKIE_PATH="/",
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE=os.environ.get("SESSION_COOKIE_SAMESITE", "Lax"),
-        SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "0") == "1",
+        SESSION_COOKIE_SECURE=secure_cookies,
         SESSION_REFRESH_EACH_REQUEST=True,
         PERMANENT_SESSION_LIFETIME=timedelta(days=session_days),
         REMEMBER_COOKIE_NAME=os.environ.get("REMEMBER_COOKIE_NAME", "cfb_remember"),
@@ -131,19 +147,41 @@ def create_app(config: dict | None = None) -> Flask:
         REMEMBER_COOKIE_DURATION=timedelta(days=session_days),
         REMEMBER_COOKIE_HTTPONLY=True,
         REMEMBER_COOKIE_SAMESITE=os.environ.get("SESSION_COOKIE_SAMESITE", "Lax"),
-        REMEMBER_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "0") == "1",
+        REMEMBER_COOKIE_SECURE=secure_cookies,
+        PREFERRED_URL_SCHEME="https" if secure_cookies or public_base_url.startswith("https://") else "http",
         MAX_CONTENT_LENGTH=16 * 1024 * 1024,
-        CSRF_ENABLED=os.environ.get("CSRF_ENABLED", "1") != "0",
+        CSRF_ENABLED=_env_bool("CSRF_ENABLED", True),
+        HTTPS_ONLY=_env_bool("HTTPS_ONLY"),
+        TRUST_PROXY=trust_proxy,
+        TRUSTED_PROXY_IPS=os.environ.get("TRUSTED_PROXY_IPS", "127.0.0.1,127.0.0.2,::1"),
+        TRUSTED_PROXY_HOPS=proxy_hops,
         TESTING=False,
     )
     if config:
         app.config.update(config)
 
-    # Only trust forwarding headers when the app is actually behind a proxy.
-    # Trusting them on a direct LAN bind lets clients spoof their IP and host.
-    if os.environ.get("TRUST_PROXY", "0") == "1":
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+    # Only trust forwarding headers from the configured local proxy peers.
+    # Trusting them on a direct LAN bind lets clients spoof IP, host and scheme.
+    if app.config.get("TRUST_PROXY"):
+        app.wsgi_app = SelectiveProxyFix(
+            app.wsgi_app,
+            trusted_networks=trusted_proxy_networks(app.config.get("TRUSTED_PROXY_IPS")),
+            hops=app.config.get("TRUSTED_PROXY_HOPS", 1),
+        )
     app.config["GET_BASE_URL"] = get_base_url
+
+    @app.before_request
+    def _force_https():
+        if not app.config.get("HTTPS_ONLY") or request.is_secure:
+            return None
+        if request.endpoint in {"health", "static"}:
+            return None
+        configured = (os.environ.get("PUBLIC_BASE_URL") or "").strip().rstrip("/")
+        if configured.startswith("https://"):
+            target = configured + (request.full_path if request.query_string else request.path)
+        else:
+            target = request.url.replace("http://", "https://", 1)
+        return redirect(target, code=308)
 
     login_manager = LoginManager()
     login_manager.init_app(app)
@@ -241,6 +279,11 @@ def create_app(config: dict | None = None) -> Flask:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if request.is_secure:
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000",
+            )
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; "

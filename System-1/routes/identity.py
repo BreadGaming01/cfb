@@ -43,12 +43,9 @@ def _ids(values) -> list[int]:
 
 
 def _base_url() -> str:
-    configured = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
-    if configured:
-        return configured
     try:
-        return request.url_root.rstrip("/")
-    except RuntimeError:
+        return current_app.config["GET_BASE_URL"]().rstrip("/")
+    except (KeyError, RuntimeError):
         return ""
 
 
