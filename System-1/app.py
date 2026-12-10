@@ -174,7 +174,7 @@ def create_app(config: dict | None = None) -> Flask:
     def _force_https():
         if not app.config.get("HTTPS_ONLY") or request.is_secure:
             return None
-        if request.endpoint in {"health", "static"}:
+        if request.endpoint == "health":
             return None
         configured = (os.environ.get("PUBLIC_BASE_URL") or "").strip().rstrip("/")
         if configured.startswith("https://"):
