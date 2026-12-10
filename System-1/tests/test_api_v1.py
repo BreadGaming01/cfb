@@ -1,0 +1,134 @@
+"""Contract tests for the versioned Android API."""
+
+from models import CreditCard, DebitCard, User
+from utils.db import db
+
+
+def api_login(client, email, password="UserPass123"):
+    response = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200, response.get_json()
+    return response.get_json()["data"]
+
+
+def test_health_is_public(client):
+    response = client.get("/api/v1/health")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["success"] is True
+    assert body["data"]["api_version"] == "1.0"
+    assert response.headers["X-Request-ID"]
+
+
+def test_login_me_logout(client, make_user):
+    make_user("alice", balance=125.50)
+    data = api_login(client, "alice@example.com")
+    assert data["user"]["username"] == "alice"
+    assert data["csrf_token"]
+    me = client.get("/api/v1/auth/me")
+    assert me.status_code == 200
+    assert me.get_json()["data"]["user"]["balance"] == 125.5
+    logout = client.post("/api/v1/auth/logout")
+    assert logout.status_code == 200
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_transfer_is_atomic_and_idempotent(client, make_user):
+    sender = make_user("sender", balance=100)
+    make_user("recipient")
+    api_login(client, "sender@example.com")
+    payload = {"recipient_type": "username", "recipient": "recipient", "amount": 30,
+               "description": "test"}
+    first = client.post("/api/v1/transfers", json=payload,
+                        headers={"Idempotency-Key": "same-key"})
+    assert first.status_code == 201, first.get_json()
+    second = client.post("/api/v1/transfers", json=payload,
+                         headers={"Idempotency-Key": "same-key"})
+    assert second.status_code == 201
+    assert User.get_by_id(sender.id).balance == 70
+    assert User.get_by_username("recipient").balance == 30
+    assert first.get_json()["data"]["transfer"]["debit_reference"] == \
+        second.get_json()["data"]["transfer"]["debit_reference"]
+
+
+def test_transfer_rejects_insufficient_balance(client, make_user):
+    make_user("poor", balance=5)
+    make_user("rich")
+    api_login(client, "poor@example.com")
+    response = client.post("/api/v1/transfers", json={
+        "recipient_type": "username", "recipient": "rich", "amount": 10})
+    assert response.status_code == 409
+    assert response.get_json()["success"] is False
+
+
+def test_qr_resolve_and_payment(client, make_user):
+    sender = make_user("qrpayer", balance=50)
+    recipient = make_user("qrpayee")
+    api_login(client, "qrpayer@example.com")
+    payload = f"CFB-PAY:{recipient.id}:12.5:Coffee"
+    resolved = client.post("/api/v1/payments/resolve-qr", json={"qr_data": payload})
+    assert resolved.status_code == 200
+    assert resolved.get_json()["data"]["recipient"]["username"] == "qrpayee"
+    paid = client.post("/api/v1/payments/qr", json={
+        "qr_data": payload, "amount": 12.5, "source_type": "balance",
+        "purpose": "Coffee"})
+    assert paid.status_code == 201, paid.get_json()
+    assert User.get_by_id(sender.id).balance == 37.5
+    assert User.get_by_id(recipient.id).balance == 12.5
+
+
+def test_cards_and_passbook_pdf(client, make_user):
+    user = make_user("cardholder", balance=100)
+    DebitCard.create(user.id, "Card Holder", pin="1234")
+    api_login(client, "cardholder@example.com")
+    cards = client.get("/api/v1/cards")
+    assert cards.status_code == 200
+    assert len(cards.get_json()["data"]) == 1
+    card = cards.get_json()["data"][0]
+    assert card["type"] == "debit"
+    real = DebitCard.get_user_cards(user.id)[0]
+    detail = client.get(f"/api/v1/cards/debit/{real.card_number}?include_pin=1")
+    assert detail.status_code == 200
+    assert detail.get_json()["data"]["card"]["pin"] == "1234"
+    pdf = client.get("/api/v1/passbook/pdf")
+    assert pdf.status_code == 200
+    assert pdf.data.startswith(b"%PDF-")
+
+
+def test_user_cannot_access_admin_api(client, make_user):
+    make_user("normal", balance=10)
+    api_login(client, "normal@example.com")
+    response = client.get("/api/v1/admin/summary")
+    assert response.status_code == 403
+    assert response.get_json()["error"]["code"] == "admin_required"
+
+
+def test_admin_can_list_users_and_reset(client, make_user):
+    make_user("normal", balance=10)
+    api_login(client, "admin@bank.com", "TestAdminPass123")
+    users = client.get("/api/v1/admin/users")
+    assert users.status_code == 200
+    assert any(item["username"] == "normal" for item in users.get_json()["data"])
+    bad = client.post("/api/v1/admin/reset", json={"confirmation": "nope",
+                                                   "password": "TestAdminPass123"})
+    assert bad.status_code == 400
+    good = client.post("/api/v1/admin/reset", json={"confirmation": "RESET",
+                                                    "password": "TestAdminPass123"})
+    assert good.status_code == 200, good.get_json()
+    assert User.get_by_email("admin@bank.com") is not None
+
+
+def test_csrf_is_enforced_when_enabled(flask_app, client):
+    flask_app.config["CSRF_ENABLED"] = True
+    try:
+        no_token = client.post("/api/v1/auth/login",
+                               json={"email": "admin@bank.com",
+                                     "password": "TestAdminPass123"})
+        assert no_token.status_code == 400
+        token = client.get("/api/v1/auth/csrf").get_json()["data"]["csrf_token"]
+        good = client.post("/api/v1/auth/login",
+                           json={"email": "admin@bank.com",
+                                 "password": "TestAdminPass123"},
+                           headers={"X-CSRF-Token": token})
+        assert good.status_code == 200, good.get_json()
+    finally:
+        flask_app.config["CSRF_ENABLED"] = False

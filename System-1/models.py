@@ -323,7 +323,8 @@ class User(UserMixin):
         
     def update_profile(self, username: str = None, email: str = None,
                        dob: str = None, profile_photo: str = None,
-                       current_password: str = None, new_password: str = None) -> tuple[bool, str]:
+                       current_password: str = None, new_password: str = None,
+                       phone: str = None, address: str = None) -> tuple[bool, str]:
         """Update profile fields in a single atomic write."""
         try:
             if current_password and new_password and not self.check_password(current_password):
@@ -352,6 +353,14 @@ class User(UserMixin):
                 if dob and dob != self.dob:
                     user['dob'] = dob
                     self.dob = dob
+
+                if phone is not None and phone != self.phone:
+                    user['phone'] = phone.strip()
+                    self.phone = user['phone']
+
+                if address is not None and address != self.address:
+                    user['address'] = address.strip()
+                    self.address = user['address']
 
                 if profile_photo and profile_photo != self.profile_photo:
                     user['profile_photo'] = profile_photo
