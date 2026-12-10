@@ -17,7 +17,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y poppler-utils
-          pip install -r System-1/requirements.txt
+          pip install -r System-1/requirements.txt pytest
       - name: Run tests
         working-directory: System-1
         run: python -m pytest -q
