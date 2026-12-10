@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 from pathlib import Path
 
 from flask import jsonify, request
+from PIL import Image
 
 from app import create_app
+from models import User
+from tests.conftest import login
 
 
 def _proxy_app(monkeypatch, **overrides):
@@ -122,3 +126,29 @@ def test_no_first_party_plain_http_urls_in_application_code():
             if marker in text:
                 offenders.append(f"{path.relative_to(root)}: {marker}")
     assert not offenders, offenders
+
+
+def test_profile_upload_and_static_download_still_work(client, make_user, app):
+    user = make_user("photo_user")
+    login(client, "photo_user@example.com")
+    image = BytesIO()
+    Image.new("RGB", (12, 12), (20, 40, 80)).save(image, format="PNG")
+    image.seek(0)
+    response = client.post(
+        "/auth/profile",
+        data={
+            "username": "photo_user",
+            "email": "photo_user@example.com",
+            "dob": "",
+            "profile_photo": (image, "avatar.png"),
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    updated = User.get_by_id(user.id)
+    assert updated.profile_photo.startswith("profile_photos/")
+    static = client.get(f"/static/{updated.profile_photo}")
+    assert static.status_code == 200
+    assert static.mimetype == "image/png"
+    Path(app.static_folder, updated.profile_photo).unlink(missing_ok=True)
