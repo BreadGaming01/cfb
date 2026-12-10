@@ -46,8 +46,9 @@ cd android
 ./gradlew :app:assembleDebug
 ```
 
-The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. On first
-launch, enter the server URL printed by `run.py`, for example
+The ARM64 APK is `android/app/build/outputs/apk/release/app-arm64-v8a-release.apk`
+(about 9 MB). The universal APK is `app-universal-release.apk`; debug builds are
+`app-*-debug.apk`. On first launch, enter the server URL printed by `run.py`, for example
 `http://10.0.2.2:12000` from an emulator or `http://<LAN-IP>:12000` from a
 physical device. See [android/README.md](android/README.md) for details.
 

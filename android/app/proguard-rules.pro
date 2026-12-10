@@ -1,3 +1,11 @@
 -keep class com.chaddifunbank.android.core.** { *; }
 -keepattributes *Annotation*, InnerClasses
 -dontwarn kotlinx.serialization.**
+
+-keepattributes Signature, Exceptions
+-keep class kotlinx.serialization.** { *; }
+-keepclassmembers class **$$serializer { *; }
+-keep,allowobfuscation,allowshrinking interface retrofit2.Call
+-keep,allowobfuscation,allowshrinking class retrofit2.Response
+-keep class com.google.mlkit.** { *; }
+-dontwarn org.jetbrains.annotations.**

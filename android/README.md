@@ -27,10 +27,27 @@ Requirements: JDK 17 and Android SDK 35.
 ```bash
 cd android
 ./gradlew :app:testDebugUnitTest
-./gradlew :app:assembleDebug
+./gradlew :app:assembleRelease
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+The ARM64 release APK is written to
+`app/build/outputs/apk/release/app-arm64-v8a-release.apk` (about 9 MB). The
+universal APK is `app-universal-release.apk`; debug APKs are under
+`app/build/outputs/apk/debug/`.
+
+## Install
+
+Download the APK artifact from GitHub Actions, unzip it, and install the
+`app-arm64-v8a-release.apk` on a normal 64-bit Android phone. If the phone is
+older 32-bit ARM hardware, use `app-armeabi-v7a-release.apk`; if unsure, use
+`app-universal-release.apk`.
+
+Before installing, uninstall any previous **Chaddi Fun Bank** app with the same
+package name. Android refuses an update signed by a different key, and debug
+APKs from different CI runs have different debug keys.
+
+The release APK is signed with the local debug key so it can be installed for
+testing; it is not a Play Store production signing key.
 
 ## Server address
 
