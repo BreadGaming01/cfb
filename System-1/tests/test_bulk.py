@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from models import User
+from models import CreditCard, User
 from models_extra import DebitCard
 from utils.bulk_service import (cards_for_users, create_accounts, create_cards,
                                 get_credentials)
@@ -197,6 +197,94 @@ def test_card_pdf_all_layouts_and_page_counts(admin_client, make_user):
             assert response.status_code == 200
             assert response.data.startswith(b"%PDF")
             assert _pdf_pages(response.data) == (len(users) + per_page - 1) // per_page
+
+
+def test_bulk_debit_and_credit_cards_for_admins_and_eight_per_page(admin_client, make_user):
+    users = [make_user(f"multicard{i}", balance=100) for i in range(5)]
+    admin = User.get_by_username("admin")
+    ids = [str(user.id) for user in users] + [str(admin.id)]
+    response = admin_client.post("/admin/bulk/cards/generate", data={
+        "target": "selected", "user_ids": ids, "card_type": "both",
+        "include_admins": "1", "design": "premium", "is_premium": "1",
+        "expiry_months": "24", "daily_limit": "1000",
+        "per_transaction_limit": "500", "credit_limit": "250000",
+        "interest_rate": "20",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+
+    debit_cards = DebitCard.get_all()
+    credit_cards = CreditCard.get_all()
+    assert len(debit_cards) == 6
+    assert len(credit_cards) == 6
+    assert {card.user_id for card in debit_cards} == {int(uid) for uid in ids}
+    assert {card.user_id for card in credit_cards} == {int(uid) for uid in ids}
+    assert all(card.credit_limit == pytest.approx(250000) for card in credit_cards)
+    assert all(card.interest_rate == pytest.approx(20) for card in credit_cards)
+    assert all(card.activation_status == "pending" and card.pin_set is False
+               for card in credit_cards)
+
+    batch = _batch("cards")
+    assert batch["card_type"] == "both"
+    assert batch["created_count"] == 12
+    _, credentials = get_credentials(batch["batch_id"])
+    assert len(credentials) == 12
+    assert {row["card_type"] for row in credentials} == {"debit", "credit"}
+
+    pdf = admin_client.post("/admin/bulk/cards/pdf", data={
+        "user_ids": ids, "card_type": "both", "layout": "8",
+        "orientation": "portrait", "design": "classic", "ensure_cards": "0",
+        "cutting_guides": "1",
+    })
+    assert pdf.status_code == 200
+    assert pdf.data.startswith(b"%PDF")
+    assert _pdf_pages(pdf.data) == 2
+    if shutil.which("pdftotext"):
+        text = subprocess.run(["pdftotext", "-layout", "-", "-"], input=pdf.data,
+                              stdout=subprocess.PIPE, check=True).stdout.decode("utf-8")
+        pages = [page for page in text.split("\f") if page.strip()]
+        assert len(pages) == 2
+        grouped = {
+            " ".join(card.card_number[i:i + 4]
+                     for i in range(0, len(card.card_number), 4))
+            for card in debit_cards + credit_cards
+        }
+        assert sum(1 for number in grouped if number in pages[0]) == 8
+        assert "CREDIT" in text and "DEBIT" in text
+
+    credit_page = admin_client.get("/admin/bulk/cards?card_type=credit")
+    assert credit_page.status_code == 200
+    assert b"Credit cards" in credit_page.data
+    assert credit_cards[0].card_number.encode() in credit_page.data
+
+    suspended = admin_client.post("/admin/bulk/cards/action", data={
+        "card_type": "credit", "card_ids": [str(credit_cards[0].id)],
+        "action": "suspend",
+    }, follow_redirects=True)
+    assert suspended.status_code == 200
+    assert CreditCard.get_by_card_number(credit_cards[0].card_number).status == "suspended"
+    admin_client.post("/admin/bulk/cards/action", data={
+        "card_type": "credit", "card_ids": [str(credit_cards[0].id)],
+        "action": "activate",
+    }, follow_redirects=True)
+
+    print_all = admin_client.post("/admin/bulk/cards/print-all", data={
+        "card_type": "both", "include_admins": "1", "layout": "8",
+        "orientation": "portrait", "design": "classic", "cutting_guides": "1",
+    })
+    assert print_all.status_code == 200
+    assert print_all.data.startswith(b"%PDF")
+    assert _pdf_pages(print_all.data) == 2
+
+    credit_card = credit_cards[0]
+    _, credentials = get_credentials(batch["batch_id"])
+    initial_pin = next(row["initial_pin"] for row in credentials
+                       if row["card_number"] == credit_card.card_number)
+    assert credit_card.verify_pin(initial_pin)
+    assert credit_card.update_details(pin="4321")
+    refreshed = CreditCard.get_by_card_number(credit_card.card_number)
+    assert refreshed.activation_status == "active"
+    assert refreshed.pin_set is True
+    assert refreshed.verify_pin("4321")
 
 
 def test_bulk_pin_pdf_is_admin_opt_in_and_audited(admin_client, make_user):

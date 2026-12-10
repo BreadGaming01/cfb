@@ -52,7 +52,7 @@ If the page does not load:
 For access from outside the LAN, put the app behind a reverse proxy with HTTPS and
 set `PUBLIC_BASE_URL` to the public URL.
 
-## Bulk management and debit-card printing
+## Bulk management and debit/credit card printing
 
 Administrators can open **Bulk Management** from the admin sidebar or the admin
 dashboard. The module supports:
@@ -62,13 +62,17 @@ dashboard. The module supports:
 - CSV/XLSX account imports and CSV exports.
 - Bulk activate, deactivate, freeze, unfreeze, delete, change type/category,
   permissions, balance adjustments, notices, credential resets and transaction reports.
-- Bulk debit-card generation for all users, selected users, users without a card, or
-  newly created accounts.
+- Bulk debit-card, credit-card or combined generation for all users, selected users,
+  users without a card type, or newly created accounts. Administrator accounts can
+  be included explicitly, so one batch can cover normal users and admins.
+- Credit-card batches set the credit limit and interest rate per batch and start
+  pending activation; the cardholder activates the card by setting a private PIN.
 - Bulk card activation, deactivation, suspension, unlock, archive, replacement, PIN
-  reset, CSV export and PDF preview.
-- One-click **Print debit cards for all users** with 1, 2, 4 or 8 cards per A4 page,
-  portrait or landscape, cutting guides, monochrome premium designs and high-error-
-  correction QR codes.
+  reset, CSV export and PDF preview for both debit and credit cards.
+- One-click **Print debit/credit cards for all users** with 1, 2, 4 or 8 cards per A4
+  page, portrait or landscape, cutting guides, monochrome premium designs and
+  high-error-correction QR codes. The default is **8 cards per page** (2 x 4 portrait
+  or 4 x 2 landscape).
 - An explicit, admin-only **Include card PINs in PDF** option. When selected, each
   card prints a bold, clearly labelled **CARD PIN** section. PIN-inclusive PDFs are
   generated only for authenticated administrators, are marked confidential, use

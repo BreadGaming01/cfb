@@ -2045,7 +2045,9 @@ class PrepaidCard:
     def generate_card_number() -> str:
         for _ in range(200):
             card_number = str(random.randint(4_000_000_000_000_000, 4_999_999_999_999_999))
-            if not PrepaidCard.get_by_card_number(card_number) and not CreditCard.get_by_card_number(card_number):
+            if (not PrepaidCard.get_by_card_number(card_number)
+                    and not CreditCard.get_by_card_number(card_number)
+                    and not db.find_one('debit_cards', {'card_number': card_number})):
                 return card_number
         raise RuntimeError("Unable to allocate a unique card number")
 
@@ -2203,9 +2205,13 @@ class PrepaidCard:
                     return False
                 card['pin_hash'] = generate_password_hash(pin)
                 card['pin_print_enc'] = db.fernet.encrypt(pin.encode()).decode()
+                card['pin_set'] = True
+                card['activation_status'] = 'active'
                 card.pop('pin', None)
                 self.pin_hash = card['pin_hash']
                 self.pin_print_enc = card['pin_print_enc']
+                self.pin_set = True
+                self.activation_status = 'active'
                 self.pin = None
             return True
 
@@ -2262,6 +2268,16 @@ class CreditCard:
         self.last_statement_date = last_statement_date
         self.due_date = due_date or self._calculate_due_date()
         self.card_token = kwargs.get('card_token')
+        self.card_reference = kwargs.get('card_reference') or f"CFB-C-{int(id):06d}"
+        self.design = (kwargs.get('design') or "classic").strip().lower()
+        self.is_premium = bool(kwargs.get('is_premium'))
+        self.activation_status = (kwargs.get('activation_status') or "active").strip().lower()
+        if self.activation_status not in {"active", "pending", "blocked"}:
+            self.activation_status = "active"
+        self.pin_set = bool(kwargs.get('pin_set', self.status == "active"))
+        self.daily_limit = float(kwargs.get('daily_limit') or 0)
+        self.per_transaction_limit = float(kwargs.get('per_transaction_limit') or 0)
+        self.issued_batch_id = kwargs.get('issued_batch_id')
 
     @classmethod
     def _normalise_status(cls, status: str | None, is_active: bool) -> str:
@@ -2272,7 +2288,9 @@ class CreditCard:
     def generate_card_number() -> str:
         for _ in range(200):
             card_number = str(random.randint(4_000_000_000_000_000, 4_999_999_999_999_999))
-            if not PrepaidCard.get_by_card_number(card_number) and not CreditCard.get_by_card_number(card_number):
+            if (not PrepaidCard.get_by_card_number(card_number)
+                    and not CreditCard.get_by_card_number(card_number)
+                    and not db.find_one('debit_cards', {'card_number': card_number})):
                 return card_number
         raise RuntimeError("Unable to allocate a unique card number")
 
@@ -2481,9 +2499,13 @@ class CreditCard:
                     return False
                 card['pin_hash'] = generate_password_hash(pin)
                 card['pin_print_enc'] = db.fernet.encrypt(pin.encode()).decode()
+                card['pin_set'] = True
+                card['activation_status'] = 'active'
                 card.pop('pin', None)
                 self.pin_hash = card['pin_hash']
                 self.pin_print_enc = card['pin_print_enc']
+                self.pin_set = True
+                self.activation_status = 'active'
                 self.pin = None
             return True
 

@@ -10,7 +10,7 @@
     <div>
       <div class="bulk-kicker">Chaddi Fun Bank / Administrator</div>
       <h2>Bulk Management</h2>
-      <div class="bulk-help">Mass account creation, debit-card issuance, secure activation credentials and print-ready card sheets.</div>
+      <div class="bulk-help">Mass account creation, debit and credit card issuance, secure activation credentials and print-ready card sheets.</div>
     </div>
     <div class="d-flex flex-wrap gap-2">
       <a class="btn btn-outline-dark btn-sm" href="{{ url_for('bulk.bulk_accounts') }}">Accounts</a>
@@ -36,20 +36,28 @@
         <div class="d-flex justify-content-between align-items-start gap-2">
           <div>
             <div class="bulk-kicker">Most important workflow</div>
-            <h5 class="mb-1">Print debit cards for all users</h5>
-            <div class="bulk-help">Ensures every non-admin user has one card, then builds a single printable PDF. PINs are excluded by default; authorized admins can opt in to print them for confidential distribution.</div>
+            <h5 class="mb-1">Print debit or credit cards for all users</h5>
+            <div class="bulk-help">Issues missing cards for normal users and, optionally, administrators, then builds one printable PDF at 8 cards per A4 page. PINs are excluded by default.</div>
           </div>
           <span class="bulk-badge active">One click</span>
         </div>
         <form method="POST" action="{{ url_for('bulk.print_all_cards') }}" class="row g-2 mt-2" data-progress-form>
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="col-md-3">
+            <label class="form-label">Card type</label>
+            <select class="form-select" name="card_type">
+              <option value="debit" selected>Debit</option>
+              <option value="credit">Credit</option>
+              <option value="both">Debit + credit</option>
+            </select>
+          </div>
+          <div class="col-md-3">
             <label class="form-label">Layout</label>
             <select class="form-select" name="layout">
               <option value="1">1 per page</option>
               <option value="2">2 per page</option>
-              <option value="4" selected>4 per page</option>
-              <option value="8">8 per page</option>
+              <option value="4">4 per page</option>
+              <option value="8" selected>8 per page</option>
             </select>
           </div>
           <div class="col-md-3">
@@ -75,9 +83,21 @@
               <option value="0">Hide</option>
             </select>
           </div>
+          <div class="col-md-3">
+            <label class="form-label">Credit limit (credit cards)</label>
+            <input class="form-control" type="number" name="credit_limit" min="1" step="0.01" value="100000">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">Interest rate %</label>
+            <input class="form-control" type="number" name="interest_rate" min="0" step="0.01" value="18">
+          </div>
           <div class="col-12 d-flex flex-wrap gap-2 align-items-center">
             <button class="btn btn-dark" type="submit"><i class="bi bi-printer"></i> Generate all cards PDF</button>
-            <a class="btn btn-outline-dark" href="{{ url_for('bulk.preview_cards', target='all', ensure_cards='1', layout='4') }}">Preview all cards</a>
+            <a class="btn btn-outline-dark" href="{{ url_for('bulk.preview_cards', target='all', card_type='debit', include_admins='1', ensure_cards='1', layout='8') }}">Preview all cards (8/page)</a>
+            <label class="form-check form-check-inline mb-0">
+              <input class="form-check-input" type="checkbox" name="include_admins" value="1">
+              <span class="form-check-label">Include administrators</span>
+            </label>
             <label class="form-check form-check-inline mb-0">
               <input class="form-check-input" type="checkbox" name="include_pin" value="1">
               <span class="form-check-label">Include card PINs in PDF (confidential)</span>
@@ -127,16 +147,20 @@
     <div class="col-xl-6">
       <div class="bulk-panel h-100">
         <div class="bulk-kicker">Cards</div>
-        <h5>Generate debit cards</h5>
+        <h5>Generate debit or credit cards</h5>
         <form method="POST" action="{{ url_for('bulk.generate_cards') }}" class="row g-2" data-progress-form>
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <div class="col-md-6"><label class="form-label">Who gets a card</label><select class="form-select" name="target"><option value="all">All registered users</option><option value="no_card">Users without a card</option></select></div>
-          <div class="col-md-6"><label class="form-label">New accounts to create first</label><input class="form-control" type="number" name="new_accounts_count" min="0" max="5000" value="0"></div>
+          <div class="col-md-4"><label class="form-label">Card type</label><select class="form-select" name="card_type"><option value="debit">Debit</option><option value="credit">Credit</option><option value="both">Debit + credit</option></select></div>
+          <div class="col-md-4"><label class="form-label">Who gets a card</label><select class="form-select" name="target"><option value="all">All registered users</option><option value="no_card">Users without this card type</option></select></div>
+          <div class="col-md-4"><label class="form-label">New accounts to create first</label><input class="form-control" type="number" name="new_accounts_count" min="0" max="5000" value="0"></div>
           <div class="col-md-6"><label class="form-label">Design</label><select class="form-select" name="design">{% for value in card_designs %}<option value="{{ value }}">{{ value|title }}</option>{% endfor %}</select></div>
           <div class="col-md-6"><label class="form-label">Premium card</label><select class="form-select" name="is_premium"><option value="0">Standard</option><option value="1">Premium</option></select></div>
           <div class="col-md-4"><label class="form-label">Expiry (months)</label><input class="form-control" type="number" name="expiry_months" min="1" max="120" value="48"></div>
           <div class="col-md-4"><label class="form-label">Daily limit</label><input class="form-control" type="number" name="daily_limit" min="0" value="50000"></div>
           <div class="col-md-4"><label class="form-label">Per transaction</label><input class="form-control" type="number" name="per_transaction_limit" min="0" value="25000"></div>
+          <div class="col-md-6"><label class="form-label">Credit limit (credit cards)</label><input class="form-control" type="number" name="credit_limit" min="1" step="0.01" value="100000"></div>
+          <div class="col-md-6"><label class="form-label">Interest rate % (credit cards)</label><input class="form-control" type="number" name="interest_rate" min="0" step="0.01" value="18"></div>
+          <div class="col-12"><label class="bulk-help"><input type="checkbox" name="include_admins" value="1"> Include administrator accounts</label></div>
           <div class="col-12"><label class="bulk-help"><input type="checkbox" name="allow_multiple" value="1"> Allow multiple active cards per user</label></div>
           <div class="col-12"><button class="btn btn-dark" type="submit">Generate cards</button><span class="bulk-help ms-2">Cards are linked to the correct user and start pending activation.</span></div>
         </form>

@@ -13,13 +13,13 @@ from flask import (Blueprint, after_this_request, flash, make_response,
                    redirect, render_template, request, send_file, url_for)
 from flask_login import current_user, login_required
 
-from models import User
+from models import CreditCard, User
 from models_extra import DebitCard
 from utils.bulk_card_pdf import generate_bulk_card_pdf
 from utils.qr_generator import card_qr_payload, generate_qr_data
 from utils.bulk_service import (ACCOUNT_CATEGORIES, ACCOUNT_TYPES, CARD_DESIGNS,
                                 BulkError, bulk_stats, bulk_update_cards,
-                                bulk_update_users, cards_for_users, create_accounts,
+                                bulk_update_users, cards_for_printing, create_accounts,
                                 create_cards, export_accounts_csv,
                                 export_credentials_csv, get_credentials,
                                 mark_credentials_downloaded, parse_import_file,
@@ -83,7 +83,8 @@ def _filter_cards() -> list:
     activation = (request.values.get("activation") or "").strip().lower()
     user_id = _int(request.values.get("user_id"), 0)
     sort = (request.values.get("sort") or "newest").strip().lower()
-    cards = DebitCard.get_all()
+    card_type = (request.values.get("card_type") or "debit").strip().lower()
+    cards = CreditCard.get_all() if card_type == "credit" else DebitCard.get_all()
     users = {u.id: u for u in User.get_all()}
     if q:
         cards = [c for c in cards if q in " ".join([
@@ -143,17 +144,20 @@ def _batch_user_ids(batch_id: str) -> list:
     return [row.get("id") for row in batch.get("created", []) if row.get("id")]
 
 
-def _selected_card_rows(user_ids: list, *, ensure: bool = True,
+def _selected_card_rows(user_ids: list, *, card_type: str = "debit",
+                        ensure: bool = True,
                         design: str = "classic", is_premium: bool = False,
                         expiry_months: int = 48, daily_limit: float = 50000.0,
                         per_transaction_limit: float = 25000.0,
+                        credit_limit: float = 100000.0, interest_rate: float = 18.0,
                         include_pin_data: bool = False) -> tuple[list, dict | None]:
-    selected, summary = cards_for_users(
-        user_ids, ensure=ensure, admin_id=current_user.id, design=design,
-        is_premium=is_premium, expiry_months=expiry_months,
-        daily_limit=daily_limit, per_transaction_limit=per_transaction_limit)
+    selected, summary = cards_for_printing(
+        user_ids, card_type, ensure=ensure, admin_id=current_user.id,
+        design=design, is_premium=is_premium, expiry_months=expiry_months,
+        daily_limit=daily_limit, per_transaction_limit=per_transaction_limit,
+        credit_limit=credit_limit, interest_rate=interest_rate)
     rows = []
-    for uid, card in selected:
+    for uid, card, kind in selected:
         user = User.get_by_id(uid)
         rows.append({
             "id": card.id,
@@ -163,7 +167,7 @@ def _selected_card_rows(user_ids: list, *, ensure: bool = True,
             "email": user.email if user else "",
             "account_number": user.account_number if user else "",
             "card_number": card.card_number,
-            "card_type": "debit",
+            "card_type": kind,
             "card_holder_name": card.card_holder_name,
             "expiry_date": card.expiry_date,
             "card_reference": card.card_reference,
@@ -173,18 +177,30 @@ def _selected_card_rows(user_ids: list, *, ensure: bool = True,
             "is_premium": card.is_premium,
             "activation_status": card.activation_status,
             "pin_set": card.pin_set,
+            "credit_limit": getattr(card, "credit_limit", None),
+            "available_credit": getattr(card, "available_credit", None),
+            "interest_rate": getattr(card, "interest_rate", None),
             "pin_print_enc": getattr(card, "pin_print_enc", None) if include_pin_data else None,
         })
     return rows, summary
 
 
-def _resolve_print_user_ids() -> list:
+def _resolve_print_user_ids(card_type: str = "debit") -> list:
     target = request.values.get("target") or "selected"
+    include_admins = request.values.get("include_admins") == "1"
+    types = ["debit", "credit"] if card_type == "both" else [card_type]
+    users = [u for u in User.get_all() if include_admins or not u.is_admin]
     if target == "all":
-        return [u.id for u in User.get_all() if not u.is_admin]
+        return [u.id for u in users]
     if target == "no_card":
-        with_cards = {c.user_id for c in DebitCard.get_all() if c.status != "archived"}
-        return [u.id for u in User.get_all() if not u.is_admin and u.id not in with_cards]
+        with_cards = {
+            kind: {c.user_id for c in (CreditCard.get_all() if kind == "credit"
+                                       else DebitCard.get_all())
+                   if c.status != "archived"}
+            for kind in types
+        }
+        return [u.id for u in users
+                if any(u.id not in with_cards[kind] for kind in types)]
     if target == "batch":
         return _batch_user_ids(request.values.get("batch_id") or "")
     return _selected_user_ids()
@@ -217,15 +233,18 @@ def _pdf_response(rows: list, *, layout: str, orientation: str,
                 "PIN-inclusive PDF requested, but no printable PIN is stored for: "
                 + shown + ". Generate or reset those cards first, or exclude PINs."
             )
+    kinds = {row.get("card_type") for row in rows if row.get("card_type")}
+    label = "credit" if kinds == {"credit"} else "debit-credit" if len(kinds) > 1 else "debit"
     fd = tempfile.NamedTemporaryFile(prefix="cfb-bulk-cards-", suffix=".pdf", delete=False)
     path = fd.name
     fd.close()
     try:
         generate_bulk_card_pdf(rows, path, layout=layout, orientation=orientation,
                                template=template, cutting_guides=cutting_guides,
-                               include_pin=include_pin)
+                               include_pin=include_pin,
+                               title=f"Chaddi Fun Bank {label.title()} Cards")
         response = send_file(path, mimetype="application/pdf", as_attachment=True,
-                             download_name=f"cfb-debit-cards-{datetime.utcnow():%Y%m%d-%H%M}.pdf",
+                             download_name=f"cfb-{label}-cards-{datetime.utcnow():%Y%m%d-%H%M}.pdf",
                              max_age=0, conditional=False, etag=False)
         response.headers["Cache-Control"] = "no-store"
 
@@ -419,11 +438,14 @@ def account_action():
 @login_required
 @admin_required
 def bulk_cards():
+    card_type = (request.args.get("card_type") or "debit").strip().lower()
+    if card_type not in {"debit", "credit"}:
+        card_type = "debit"
     cards, pagination = _paginate(_filter_cards())
     users = {u.id: u for u in User.get_all()}
     return render_template("admin/bulk_cards.html", cards=cards, users=users,
                            pagination=pagination, filters=request.args,
-                           card_designs=CARD_DESIGNS,
+                           card_designs=CARD_DESIGNS, card_type=card_type,
                            recent_batches=recent_batches(6))
 
 
@@ -463,6 +485,9 @@ def generate_cards():
             per_transaction_limit=request.form.get("per_transaction_limit") or 25000,
             name_source=request.form.get("name_source") or "full_name",
             include_admins=request.form.get("include_admins") == "1",
+            card_type=request.form.get("card_type") or "debit",
+            credit_limit=request.form.get("credit_limit") or 100000,
+            interest_rate=request.form.get("interest_rate") or 18,
         )
     except (BulkError, ValueError) as exc:
         flash(str(exc), "error")
@@ -473,7 +498,7 @@ def generate_cards():
     return render_template("admin/bulk_result.html", summary=summary,
                            account_summary=account_summary,
                            credential_batch=summary["batch_id"],
-                           title="Bulk debit card generation")
+                           title="Bulk card generation")
 
 
 @bulk_bp.route("/admin/bulk/cards/export")
@@ -508,8 +533,12 @@ def card_action():
     action = (request.form.get("action") or "").strip()
     if action == "export":
         return export_cards()
+    card_type = (request.form.get("card_type") or "debit").strip().lower()
+    if card_type not in {"debit", "credit"}:
+        card_type = "debit"
     if action == "print":
-        selected = {card.id: card for card in DebitCard.get_all()}
+        model = CreditCard if card_type == "credit" else DebitCard
+        selected = {card.id: card for card in model.get_all()}
         user_ids = []
         for card_id in ids:
             card = selected.get(card_id)
@@ -517,13 +546,13 @@ def card_action():
                 user_ids.append(card.user_id)
         if not user_ids:
             flash("Select at least one card to preview.", "error")
-            return redirect(url_for("bulk.bulk_cards"))
+            return redirect(url_for("bulk.bulk_cards", card_type=card_type))
         return redirect(url_for("bulk.preview_cards", target="selected",
                                 user_ids=",".join(str(uid) for uid in user_ids),
-                                ensure_cards="0", layout="4",
+                                card_type=card_type, ensure_cards="0", layout="8",
                                 include_pin="1" if request.form.get("include_pin") == "1" else "0"))
     try:
-        result = bulk_update_cards(current_user.id, ids, action)
+        result = bulk_update_cards(current_user.id, ids, action, card_type=card_type)
     except (BulkError, ValueError) as exc:
         flash(str(exc), "error")
         return redirect(url_for("bulk.bulk_cards"))
@@ -533,34 +562,40 @@ def card_action():
     if result.get("credential_batch_id"):
         return redirect(url_for("bulk.credentials",
                                 batch_id=result["credential_batch_id"]))
-    return redirect(url_for("bulk.bulk_cards"))
+    return redirect(url_for("bulk.bulk_cards", card_type=card_type))
 
 
 @bulk_bp.route("/admin/bulk/cards/preview", methods=["GET", "POST"])
 @login_required
 @admin_required
 def preview_cards():
-    user_ids = _resolve_print_user_ids()
+    card_type = (request.values.get("card_type") or "debit").strip().lower()
+    if card_type not in {"debit", "credit", "both"}:
+        card_type = "debit"
+    user_ids = _resolve_print_user_ids(card_type)
     if not user_ids:
         flash("Select at least one user or choose all users.", "error")
-        return redirect(url_for("bulk.bulk_cards"))
+        return redirect(url_for("bulk.bulk_cards", card_type=card_type))
     ensure = request.values.get("ensure_cards", "1") == "1"
     design = request.values.get("design") or "classic"
     is_premium = request.values.get("is_premium") == "1"
     include_pin = request.values.get("include_pin") == "1"
     rows, summary = _selected_card_rows(
-        user_ids, ensure=ensure, design=design, is_premium=is_premium,
+        user_ids, card_type=card_type, ensure=ensure, design=design,
+        is_premium=is_premium,
         expiry_months=_int(request.values.get("expiry_months"), 48),
         daily_limit=request.values.get("daily_limit") or 50000,
-        per_transaction_limit=request.values.get("per_transaction_limit") or 25000)
+        per_transaction_limit=request.values.get("per_transaction_limit") or 25000,
+        credit_limit=request.values.get("credit_limit") or 100000,
+        interest_rate=request.values.get("interest_rate") or 18)
     for row in rows:
         row["qr_data"] = generate_qr_data(card_qr_payload(row["card_token"]))
     return render_template(
         "admin/bulk_card_preview.html", cards=rows, summary=summary,
         user_ids=",".join(str(uid) for uid in user_ids),
-        layout=request.values.get("layout") or "4",
+        layout=request.values.get("layout") or "8",
         orientation=request.values.get("orientation") or "portrait",
-        design=design, is_premium=is_premium,
+        design=design, is_premium=is_premium, card_type=card_type,
         cutting_guides=request.values.get("cutting_guides", "1") == "1",
         include_pin=include_pin,
         ensure_cards=ensure,
@@ -574,25 +609,31 @@ def preview_cards():
 @login_required
 @admin_required
 def cards_pdf():
-    user_ids = _ids(request.values.getlist("user_ids")) or _resolve_print_user_ids()
+    card_type = (request.values.get("card_type") or "debit").strip().lower()
+    if card_type not in {"debit", "credit", "both"}:
+        card_type = "debit"
+    user_ids = _ids(request.values.getlist("user_ids")) or _resolve_print_user_ids(card_type)
     if not user_ids:
         flash("Select at least one user or choose all users.", "error")
-        return redirect(url_for("bulk.bulk_cards"))
+        return redirect(url_for("bulk.bulk_cards", card_type=card_type))
     ensure = request.values.get("ensure_cards", "1") == "1"
     design = request.values.get("design") or "classic"
     is_premium = request.values.get("is_premium") == "1"
     include_pin = request.values.get("include_pin") == "1"
     try:
         rows, summary = _selected_card_rows(
-            user_ids, ensure=ensure, design=design, is_premium=is_premium,
+            user_ids, card_type=card_type, ensure=ensure, design=design,
+            is_premium=is_premium,
             expiry_months=_int(request.values.get("expiry_months"), 48),
             daily_limit=request.values.get("daily_limit") or 50000,
             per_transaction_limit=request.values.get("per_transaction_limit") or 25000,
+            credit_limit=request.values.get("credit_limit") or 100000,
+            interest_rate=request.values.get("interest_rate") or 18,
             include_pin_data=include_pin)
         if not rows:
             raise BulkError("No cards were available for the selected users")
         response = _pdf_response(
-            rows, layout=request.values.get("layout") or "4",
+            rows, layout=request.values.get("layout") or "8",
             orientation=request.values.get("orientation") or "portrait",
             template=design,
             cutting_guides=request.values.get("cutting_guides", "1") == "1",
@@ -600,45 +641,53 @@ def cards_pdf():
         if summary:
             response.headers["X-CFB-Credential-Batch"] = summary.get("batch_id", "")
             audit("bulk_cards_pdf_created", count=len(rows),
+                  card_type=card_type,
                   created=summary.get("created_count", 0),
                   credential_batch=summary.get("batch_id"),
                   include_pin=include_pin)
         else:
-            audit("bulk_cards_pdf_created", count=len(rows), include_pin=include_pin)
+            audit("bulk_cards_pdf_created", count=len(rows),
+                  card_type=card_type, include_pin=include_pin)
         return response
     except (BulkError, ValueError) as exc:
         audit("bulk_cards_pdf_failed", requested=len(user_ids),
               include_pin=include_pin, error=str(exc))
         flash(str(exc), "error")
-        return redirect(url_for("bulk.bulk_cards"))
+        return redirect(url_for("bulk.bulk_cards", card_type=card_type))
 
 
 @bulk_bp.route("/admin/bulk/cards/print-all", methods=["POST"])
 @login_required
 @admin_required
 def print_all_cards():
-    user_ids = [u.id for u in User.get_all() if not u.is_admin]
+    card_type = (request.form.get("card_type") or "debit").strip().lower()
+    if card_type not in {"debit", "credit", "both"}:
+        card_type = "debit"
+    include_admins = request.form.get("include_admins") == "1"
+    user_ids = [u.id for u in User.get_all() if include_admins or not u.is_admin]
     include_pin = request.form.get("include_pin") == "1"
     try:
         rows, summary = _selected_card_rows(
-            user_ids, ensure=True,
+            user_ids, card_type=card_type, ensure=True,
             design=request.form.get("design") or "classic",
             is_premium=request.form.get("is_premium") == "1",
             expiry_months=_int(request.form.get("expiry_months"), 48),
             daily_limit=request.form.get("daily_limit") or 50000,
             per_transaction_limit=request.form.get("per_transaction_limit") or 25000,
+            credit_limit=request.form.get("credit_limit") or 100000,
+            interest_rate=request.form.get("interest_rate") or 18,
             include_pin_data=include_pin)
         if not rows:
             raise BulkError("There are no users eligible for cards")
         response = _pdf_response(
-            rows, layout=request.form.get("layout") or "4",
+            rows, layout=request.form.get("layout") or "8",
             orientation=request.form.get("orientation") or "portrait",
             template=request.form.get("design") or "classic",
             cutting_guides=request.form.get("cutting_guides", "1") == "1",
             include_pin=include_pin)
         if summary:
             response.headers["X-CFB-Credential-Batch"] = summary.get("batch_id", "")
-        audit("bulk_cards_print_all", count=len(rows),
+        audit("bulk_cards_print_all", count=len(rows), card_type=card_type,
               created=(summary or {}).get("created_count", 0),
               include_pin=include_pin)
         return response

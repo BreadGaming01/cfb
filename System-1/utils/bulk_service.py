@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 
 from werkzeug.security import generate_password_hash
 
-from models import User, _append_transaction
+from models import CreditCard, User, _append_transaction
 from models_extra import DebitCard
 from utils.db import db
 
@@ -28,6 +28,7 @@ ACCOUNT_TYPES = ("standard", "premium", "student", "business", "savings")
 ACCOUNT_CATEGORIES = ("retail", "corporate", "sme", "student", "staff", "vip")
 PERMISSIONS = ("transfers", "cards", "payments", "loans", "stocks", "savings")
 CARD_DESIGNS = ("classic", "premium", "heritage", "minimal")
+CARD_TYPES = ("debit", "credit")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_ .-]{3,40}$")
 
@@ -162,7 +163,8 @@ def _record_batch(record: dict) -> dict:
 
 def _existing_identity_sets(data: dict) -> dict:
     users = data.get("users", [])
-    cards = data.get("debit_cards", [])
+    cards = (data.get("debit_cards", []) + data.get("credit_cards", [])
+             + data.get("prepaid_cards", []))
     return {
         "usernames": {(u.get("username") or "").lower() for u in users if u.get("username")},
         "emails": {(u.get("email") or "").lower() for u in users if u.get("email")},
@@ -370,16 +372,33 @@ def create_accounts(admin_id: int | None, count: int | None = None, *,
     return {**summary, "credentials_available": bool(credentials)}
 
 
+def _card_types(value) -> list:
+    value = str(value or "debit").strip().lower()
+    if value == "both":
+        return ["debit", "credit"]
+    return [value] if value in CARD_TYPES else ["debit"]
+
+
+def _card_collection(card_type: str) -> str:
+    return "credit_cards" if card_type == "credit" else "debit_cards"
+
+
 def _resolve_card_users(data: dict, user_ids=None, target: str = "selected",
-                        include_admins: bool = False) -> list:
+                        include_admins: bool = False,
+                        card_types=("debit",)) -> list:
     users = [u for u in data.get("users", [])
              if include_admins or not u.get("is_admin")]
     if target == "all":
         return users
     if target == "no_card":
-        existing = {c.get("user_id") for c in data.get("debit_cards", [])
-                    if c.get("status") != "archived"}
-        return [u for u in users if u.get("id") not in existing]
+        existing = {
+            card_type: {c.get("user_id") for c in data.get(_card_collection(card_type), [])
+                        if c.get("status") != "archived"}
+            for card_type in card_types
+        }
+        return [u for u in users
+                if any(u.get("id") not in existing[card_type]
+                       for card_type in card_types)]
     wanted = {int(uid) for uid in (user_ids or []) if str(uid).isdigit()}
     return [u for u in users if u.get("id") in wanted]
 
@@ -395,17 +414,32 @@ def create_cards(admin_id: int | None, *, target: str = "selected",
                  expiry_months: int = 48, daily_limit: float = 50000.0,
                  per_transaction_limit: float = 25000.0,
                  name_source: str = "full_name", include_admins: bool = False,
+                 card_type: str = "debit", credit_limit: float = 100000.0,
+                 interest_rate: float = 18.0,
                  hash_method: str | None = None) -> dict:
-    """Issue debit cards to selected/all/no-card users in bounded chunks."""
+    """Issue debit, credit, or both card types in bounded atomic chunks."""
     started = _now()
     card_batch_id = _batch_id("CARD")
+    types = _card_types(card_type)
+    try:
+        credit_limit = float(credit_limit or 0)
+        interest_rate = float(interest_rate or 0)
+    except (TypeError, ValueError) as exc:
+        raise BulkError("Credit limit and interest rate must be numbers") from exc
+    if not math.isfinite(credit_limit) or credit_limit <= 0:
+        raise BulkError("Credit limit must be a positive number")
+    if not math.isfinite(interest_rate) or interest_rate < 0:
+        raise BulkError("Interest rate must be a non-negative number")
+
     with db.atomic() as data:
         sets = _existing_identity_sets(data)
-        users = _resolve_card_users(data, user_ids, target, include_admins)
-        existing_by_user = {}
-        for card in data.get("debit_cards", []):
-            if card.get("status") == "active":
-                existing_by_user.setdefault(card.get("user_id"), []).append(card)
+        users = _resolve_card_users(data, user_ids, target, include_admins, types)
+        existing_by_type = {
+            kind: {c.get("user_id") for c in data.get(_card_collection(kind), [])
+                   if c.get("status") == "active"}
+            for kind in types
+        }
+
     design = (design or "classic").strip().lower()
     if design not in CARD_DESIGNS:
         design = "classic"
@@ -413,26 +447,26 @@ def create_cards(admin_id: int | None, *, target: str = "selected",
     duplicates = []
     candidates = []
     for user in users:
-        if not allow_multiple and existing_by_user.get(user.get("id")):
-            duplicates.append({"user_id": user.get("id"),
-                               "username": user.get("username"),
-                               "reason": "User already has an active debit card"})
-            continue
-        try:
-            card_number = _card_number(sets["card_numbers"])
-            token = _unique(sets["card_tokens"], lambda: secrets.token_urlsafe(24), "card token")
-            reference = _unique(sets["card_references"],
-                                lambda: f"CFB-D-{secrets.token_hex(4).upper()}",
-                                "card reference")
-            pin = _temp_pin()
-            expiry_date = _expiry(expiry_months)
-            holder = ((user.get("full_name") or user.get("username"))
-                      if name_source == "full_name" else user.get("username"))
-            candidates.append({
-                "user_id": user.get("id"),
-                "username": user.get("username"),
-                "full_name": holder,
-                "card": {
+        for kind in types:
+            if not allow_multiple and user.get("id") in existing_by_type[kind]:
+                duplicates.append({"user_id": user.get("id"),
+                                   "username": user.get("username"),
+                                   "card_type": kind,
+                                   "reason": f"User already has an active {kind} card"})
+                continue
+            try:
+                card_number = _card_number(sets["card_numbers"])
+                token = _unique(sets["card_tokens"],
+                                lambda: secrets.token_urlsafe(24), "card token")
+                prefix = "CFB-C" if kind == "credit" else "CFB-D"
+                reference = _unique(sets["card_references"],
+                                    lambda prefix=prefix: f"{prefix}-{secrets.token_hex(4).upper()}",
+                                    "card reference")
+                pin = _temp_pin()
+                expiry_date = _expiry(expiry_months)
+                holder = ((user.get("full_name") or user.get("username"))
+                          if name_source == "full_name" else user.get("username"))
+                common = {
                     "card_number": card_number,
                     "user_id": user.get("id"),
                     "card_holder_name": (holder or user.get("username"))[:100],
@@ -451,42 +485,64 @@ def create_cards(admin_id: int | None, *, target: str = "selected",
                     "issued_batch_id": card_batch_id,
                     "daily_limit": round(float(daily_limit or 0), 2),
                     "per_transaction_limit": round(float(per_transaction_limit or 0), 2),
-                    "spent_today": 0.0,
-                    "last_spend_date": None,
-                },
-                "credential": {
+                }
+                if kind == "credit":
+                    common.update({
+                        "credit_limit": round(credit_limit, 2),
+                        "available_credit": round(credit_limit, 2),
+                        "interest_rate": round(interest_rate, 2),
+                        "minimum_payment": 0.0,
+                        "outstanding_balance": 0.0,
+                        "last_statement_date": None,
+                        "due_date": (datetime.utcnow() + timedelta(days=30)).strftime("%Y-%m-%d"),
+                    })
+                else:
+                    common.update({"spent_today": 0.0, "last_spend_date": None})
+                candidates.append({
                     "user_id": user.get("id"),
                     "username": user.get("username"),
                     "full_name": holder,
-                    "card_number": card_number,
-                    "card_reference": reference,
-                    "expiry_date": expiry_date,
-                    "initial_pin": pin,
-                    "activation_status": "pending",
-                    "created_at": _now(),
-                },
-            })
-        except Exception as exc:
-            failures.append({"user_id": user.get("id"),
-                             "username": user.get("username"),
-                             "reason": f"{type(exc).__name__}: {exc}"})
+                    "card_type": kind,
+                    "collection": _card_collection(kind),
+                    "card": common,
+                    "credential": {
+                        "user_id": user.get("id"),
+                        "username": user.get("username"),
+                        "full_name": holder,
+                        "card_type": kind,
+                        "card_number": card_number,
+                        "card_reference": reference,
+                        "expiry_date": expiry_date,
+                        "initial_pin": pin,
+                        "activation_status": "pending",
+                        "created_at": _now(),
+                    },
+                })
+            except Exception as exc:
+                failures.append({"user_id": user.get("id"),
+                                 "username": user.get("username"),
+                                 "card_type": kind,
+                                 "reason": f"{type(exc).__name__}: {exc}"})
+
     created = []
     for start in range(0, len(candidates), CHUNK_SIZE):
         chunk = candidates[start:start + CHUNK_SIZE]
         try:
             with db.atomic() as data:
-                cards = data.setdefault("debit_cards", [])
-                next_id = max([c.get("id", 0) for c in cards
-                               if isinstance(c.get("id", 0), int)] + [0]) + 1
                 for item in chunk:
+                    cards = data.setdefault(item["collection"], [])
+                    next_id = max([c.get("id", 0) for c in cards
+                                   if isinstance(c.get("id", 0), int)] + [0]) + 1
                     card_data = dict(item["card"])
                     card_data["id"] = next_id
-                    next_id += 1
                     cards.append(card_data)
                     created.append({
                         "id": card_data["id"],
                         "user_id": item["user_id"],
                         "username": item["username"],
+                        "full_name": item["full_name"],
+                        "card_type": item["card_type"],
+                        "created_at": card_data["created_at"],
                         "card_number": card_data["card_number"],
                         "card_reference": card_data["card_reference"],
                         "expiry_date": card_data["expiry_date"],
@@ -496,12 +552,15 @@ def create_cards(admin_id: int | None, *, target: str = "selected",
         except Exception as exc:
             failures.append({"row": start + 1,
                              "reason": f"Chunk rolled back: {type(exc).__name__}: {exc}"})
+
+    created_numbers = {row["card_number"] for row in created}
     credentials = [item["credential"] for item in candidates
-                   if item["credential"]["card_number"] in
-                   {row["card_number"] for row in created}]
+                   if item["credential"]["card_number"] in created_numbers]
     summary = {
         "batch_id": card_batch_id,
         "kind": "cards",
+        "card_type": "both" if len(types) > 1 else types[0],
+        "card_types": types,
         "requested": len(users),
         "created_count": len(created),
         "failed_count": len(failures),
@@ -509,7 +568,7 @@ def create_cards(admin_id: int | None, *, target: str = "selected",
         "created": created,
         "failures": failures,
         "duplicates": duplicates,
-        "user_ids": [row["user_id"] for row in created],
+        "user_ids": list(dict.fromkeys(row["user_id"] for row in created)),
         "started_at": started,
         "finished_at": _now(),
         "created_by": admin_id,
@@ -555,6 +614,53 @@ def cards_for_users(user_ids: list, *, ensure: bool = True, admin_id: int | None
         user_cards = sorted(by_user.get(uid, []), key=lambda c: (c.status != "active", c.id))
         if user_cards:
             selected.append((uid, user_cards[0]))
+    return selected, summary
+
+
+def cards_for_printing(user_ids: list, card_type: str = "debit", *,
+                       ensure: bool = True, admin_id: int | None = None,
+                       design: str = "classic", is_premium: bool = False,
+                       expiry_months: int = 48, daily_limit: float = 50000.0,
+                       per_transaction_limit: float = 25000.0,
+                       credit_limit: float = 100000.0,
+                       interest_rate: float = 18.0) -> tuple[list, dict | None]:
+    """Return every printable card for each user, issuing missing types first."""
+    ids = [int(uid) for uid in user_ids if str(uid).isdigit()]
+    if not ids:
+        return [], None
+    types = _card_types(card_type)
+    models = {kind: CreditCard if kind == "credit" else DebitCard for kind in types}
+    by_type = {}
+    missing = set()
+    for kind, model in models.items():
+        by_user = {}
+        for card in model.get_all():
+            if card.user_id in ids and card.status != "archived":
+                by_user.setdefault(card.user_id, []).append(card)
+        by_type[kind] = by_user
+        missing.update(uid for uid in ids if uid not in by_user)
+    summary = None
+    if missing and ensure:
+        summary = create_cards(
+            admin_id, target="selected", user_ids=sorted(missing),
+            allow_multiple=False, design=design, is_premium=is_premium,
+            expiry_months=expiry_months, daily_limit=daily_limit,
+            per_transaction_limit=per_transaction_limit,
+            include_admins=True, card_type=card_type,
+            credit_limit=credit_limit, interest_rate=interest_rate)
+        by_type = {}
+        for kind, model in models.items():
+            by_user = {}
+            for card in model.get_all():
+                if card.user_id in ids and card.status != "archived":
+                    by_user.setdefault(card.user_id, []).append(card)
+            by_type[kind] = by_user
+    selected = []
+    for kind in types:
+        for uid in ids:
+            for card in sorted(by_type.get(kind, {}).get(uid, []),
+                               key=lambda item: (item.status != "active", item.id)):
+                selected.append((uid, card, kind))
     return selected, summary
 
 
@@ -696,7 +802,8 @@ def _delete_users_from_data(data: dict, ids: set, actor_id: int) -> int:
     return before - len(data["users"])
 
 
-def bulk_update_cards(admin_id: int, card_ids: list, action: str) -> dict:
+def bulk_update_cards(admin_id: int, card_ids: list, action: str,
+                      card_type: str = "debit") -> dict:
     ids = {int(cid) for cid in card_ids if str(cid).isdigit()}
     if not ids:
         raise BulkError("Select at least one card")
@@ -707,7 +814,8 @@ def bulk_update_cards(admin_id: int, card_ids: list, action: str) -> dict:
     credential_records = []
     replacements = []
     with db.atomic() as data:
-        cards = data.get("debit_cards", [])
+        collection = _card_collection(card_type)
+        cards = data.get(collection, [])
         for card in cards:
             if card.get("id") not in ids:
                 continue
@@ -744,6 +852,7 @@ def bulk_update_cards(admin_id: int, card_ids: list, action: str) -> dict:
                     "expiry_date": card.get("expiry_date"),
                     "initial_pin": pin,
                     "activation_status": "pending",
+                    "card_type": card_type,
                     "created_at": _now(),
                 })
             elif action == "replace":
@@ -758,15 +867,16 @@ def bulk_update_cards(admin_id: int, card_ids: list, action: str) -> dict:
                 card["archived_at"] = _now()
             changed += 1
         if replacements:
-            cards = data.setdefault("debit_cards", [])
+            cards = data.setdefault(collection, [])
             next_id = max([c.get("id", 0) for c in cards
                            if isinstance(c.get("id", 0), int)] + [0]) + 1
             sets = _existing_identity_sets(data)
+            prefix = "CFB-C" if card_type == "credit" else "CFB-D"
             for old, user, pin in replacements:
                 number = _card_number(sets["card_numbers"])
                 token = _unique(sets["card_tokens"], lambda: secrets.token_urlsafe(24), "card token")
                 reference = _unique(sets["card_references"],
-                                    lambda: f"CFB-D-{secrets.token_hex(4).upper()}",
+                                    lambda prefix=prefix: f"{prefix}-{secrets.token_hex(4).upper()}",
                                     "card reference")
                 new_card = {
                     "id": next_id,
@@ -788,9 +898,19 @@ def bulk_update_cards(admin_id: int, card_ids: list, action: str) -> dict:
                     "issued_batch_id": _batch_id("REPL"),
                     "daily_limit": old.get("daily_limit", 50000.0),
                     "per_transaction_limit": old.get("per_transaction_limit", 25000.0),
-                    "spent_today": 0.0,
-                    "last_spend_date": None,
                 }
+                if card_type == "credit":
+                    new_card.update({
+                        "credit_limit": old.get("credit_limit", 100000.0),
+                        "available_credit": old.get("available_credit", old.get("credit_limit", 100000.0)),
+                        "interest_rate": old.get("interest_rate", 18.0),
+                        "minimum_payment": old.get("minimum_payment", 0.0),
+                        "outstanding_balance": old.get("outstanding_balance", 0.0),
+                        "last_statement_date": old.get("last_statement_date"),
+                        "due_date": (datetime.utcnow() + timedelta(days=30)).strftime("%Y-%m-%d"),
+                    })
+                else:
+                    new_card.update({"spent_today": 0.0, "last_spend_date": None})
                 next_id += 1
                 cards.append(new_card)
                 credential_records.append({
@@ -802,6 +922,7 @@ def bulk_update_cards(admin_id: int, card_ids: list, action: str) -> dict:
                     "expiry_date": new_card["expiry_date"],
                     "initial_pin": pin,
                     "activation_status": "pending",
+                    "card_type": card_type,
                     "created_at": _now(),
                 })
     credential_batch = None

@@ -19,6 +19,9 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="user_ids" value="{{ user_ids }}">
     <input type="hidden" name="ensure_cards" value="{{ '1' if ensure_cards else '0' }}">
+    <input type="hidden" name="card_type" value="{{ card_type or 'debit' }}">
+    <input type="hidden" name="credit_limit" value="{{ request.values.get('credit_limit', '100000') }}">
+    <input type="hidden" name="interest_rate" value="{{ request.values.get('interest_rate', '18') }}">
     <div><label class="form-label">Layout</label><select class="form-select" name="layout">{% for value,label in [('1','1 per page'),('2','2 per page'),('4','4 per page'),('8','8 per page')] %}<option value="{{ value }}" {% if layout == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
     <div><label class="form-label">Orientation</label><select class="form-select" name="orientation"><option value="portrait" {% if orientation == 'portrait' %}selected{% endif %}>Portrait</option><option value="landscape" {% if orientation == 'landscape' %}selected{% endif %}>Landscape</option></select></div>
     <div><label class="form-label">Design</label><select class="form-select" name="design">{% for value in ['classic','premium','heritage','minimal'] %}<option value="{{ value }}" {% if design == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}</select></div>

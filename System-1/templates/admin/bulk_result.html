@@ -35,9 +35,10 @@
   <div class="bulk-panel">
     <h5>Created records</h5>
     <div class="table-responsive"><table class="bulk-table">
-      <thead><tr><th>ID</th><th>Name</th><th>Username / holder</th><th>Account / card</th><th>Reference / CIF</th><th>Created</th></tr></thead>
+      <thead><tr><th>ID</th><th>Type</th><th>Name</th><th>Username / holder</th><th>Account / card</th><th>Reference / CIF</th><th>Created</th></tr></thead>
       <tbody>{% for row in summary.created[:100] %}<tr>
         <td class="mono">{{ row.id }}</td>
+        <td>{{ (row.card_type or 'account')|title }}</td>
         <td>{{ row.full_name or row.username or row.card_holder_name }}</td>
         <td>{{ row.username or row.card_holder_name }}</td>
         <td class="mono">{{ row.account_number or row.card_number }}</td>
@@ -69,8 +70,8 @@
 
   {% if summary.kind == 'cards' and summary.created_count %}
   <div class="d-flex flex-wrap gap-2">
-    <a class="btn btn-dark" href="{{ url_for('bulk.preview_cards', target='batch', batch_id=summary.batch_id, ensure_cards='0', layout='4') }}">Preview generated cards</a>
-    <a class="btn btn-outline-dark" href="{{ url_for('bulk.bulk_cards') }}">Open card management</a>
+    <a class="btn btn-dark" href="{{ url_for('bulk.preview_cards', target='batch', batch_id=summary.batch_id, card_type=summary.card_type or 'debit', ensure_cards='0', layout='8') }}">Preview generated cards (8 per page)</a>
+    <a class="btn btn-outline-dark" href="{{ url_for('bulk.bulk_cards', card_type=('credit' if summary.card_type == 'credit' else 'debit')) }}">Open card management</a>
   </div>
   {% endif %}
 </div></div>
