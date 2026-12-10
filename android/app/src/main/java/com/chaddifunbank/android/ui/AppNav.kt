@@ -51,6 +51,15 @@ import com.chaddifunbank.android.features.developer.DeveloperScreen
 import com.chaddifunbank.android.features.more.MoreScreen
 import com.chaddifunbank.android.features.notices.NoticesScreen
 import com.chaddifunbank.android.features.payments.PaymentsScreen
+import com.chaddifunbank.android.features.platform.AdminPlatformScreen
+import com.chaddifunbank.android.features.platform.CartScreen
+import com.chaddifunbank.android.features.platform.CoursesScreen
+import com.chaddifunbank.android.features.platform.EmploymentScreen
+import com.chaddifunbank.android.features.platform.GamesScreen
+import com.chaddifunbank.android.features.platform.IdentityScreen
+import com.chaddifunbank.android.features.platform.MoviesScreen
+import com.chaddifunbank.android.features.platform.PaymentApiScreen
+import com.chaddifunbank.android.features.platform.StocksScreen
 import com.chaddifunbank.android.features.profile.ProfileScreen
 import com.chaddifunbank.android.features.qr.QrScannerScreen
 import com.chaddifunbank.android.features.settings.SettingsScreen
@@ -129,6 +138,15 @@ fun AppNavHost(viewModel: AppViewModel) {
                 onOpenCatalog = { kind -> nav.navigate("catalog/$kind") },
                 onOpenSettings = { nav.navigate("settings") },
                 onOpenProfile = { nav.navigate("profile") },
+                onOpenStocks = { nav.navigate("stocks") },
+                onOpenCourses = { nav.navigate("courses") },
+                onOpenMovies = { nav.navigate("movies") },
+                onOpenGames = { nav.navigate("games") },
+                onOpenEmployment = { nav.navigate("employment") },
+                onOpenCart = { nav.navigate("cart") },
+                onOpenIdentity = { nav.navigate("identity") },
+                onOpenPaymentApi = { nav.navigate("payment-api") },
+                onOpenAdminPlatform = { nav.navigate("admin-platform") },
                 onOpenCard = { id, type -> nav.navigate("card/$id/$type") },
                 onScan = { nav.navigate("scanner") },
                 onLoggedOut = { nav.navigate("login") { popUpTo("main") { inclusive = true } } },
@@ -167,6 +185,15 @@ fun AppNavHost(viewModel: AppViewModel) {
             )
         }
         composable("profile") { ProfileScreen(viewModel) { nav.popBackStack() } }
+        composable("stocks") { StocksScreen(viewModel) { nav.popBackStack() } }
+        composable("courses") { CoursesScreen(viewModel) { nav.popBackStack() } }
+        composable("movies") { MoviesScreen(viewModel) { nav.popBackStack() } }
+        composable("games") { GamesScreen(viewModel) { nav.popBackStack() } }
+        composable("employment") { EmploymentScreen(viewModel) { nav.popBackStack() } }
+        composable("cart") { CartScreen(viewModel) { nav.popBackStack() } }
+        composable("identity") { IdentityScreen(viewModel) { nav.popBackStack() } }
+        composable("payment-api") { PaymentApiScreen(viewModel) { nav.popBackStack() } }
+        composable("admin-platform") { AdminPlatformScreen(viewModel) { nav.popBackStack() } }
         composable(
             "card/{cardId}/{cardType}",
             arguments = listOf(
@@ -230,6 +257,15 @@ private fun MainScaffold(
     onOpenCatalog: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenProfile: () -> Unit,
+    onOpenStocks: () -> Unit,
+    onOpenCourses: () -> Unit,
+    onOpenMovies: () -> Unit,
+    onOpenGames: () -> Unit,
+    onOpenEmployment: () -> Unit,
+    onOpenCart: () -> Unit,
+    onOpenIdentity: () -> Unit,
+    onOpenPaymentApi: () -> Unit,
+    onOpenAdminPlatform: () -> Unit,
     onOpenCard: (Int, String) -> Unit,
     onScan: () -> Unit,
     onLoggedOut: () -> Unit,
@@ -270,6 +306,15 @@ private fun MainScaffold(
                     onOpenCatalog = onOpenCatalog,
                     onOpenSettings = onOpenSettings,
                     onOpenProfile = onOpenProfile,
+                    onOpenStocks = onOpenStocks,
+                    onOpenCourses = onOpenCourses,
+                    onOpenMovies = onOpenMovies,
+                    onOpenGames = onOpenGames,
+                    onOpenEmployment = onOpenEmployment,
+                    onOpenCart = onOpenCart,
+                    onOpenIdentity = onOpenIdentity,
+                    onOpenPaymentApi = onOpenPaymentApi,
+                    onOpenAdminPlatform = onOpenAdminPlatform,
                     onLoggedOut = onLoggedOut,
                 )
             }

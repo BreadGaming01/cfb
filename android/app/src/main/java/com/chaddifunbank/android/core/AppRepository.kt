@@ -5,7 +5,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.ResponseBody
 import retrofit2.Response
 import java.io.File
@@ -450,6 +452,353 @@ class AppRepository(context: Context) {
         api.ensureCsrf()
         unwrap(api.service().autopayAction(id, action))
     }
+
+    private fun platform() = api.platformService()
+
+    suspend fun uploadProfilePhoto(file: File): UserDto = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        val body = okhttp3.RequestBody.create("image/*".toMediaTypeOrNull(), file)
+        val part = okhttp3.MultipartBody.Part.createFormData("photo", file.name, body)
+        unwrap(platform().uploadProfilePhoto(part)).get("user")?.let {
+            api.json.decodeFromJsonElement(UserDto.serializer(), it)
+        } ?: throw ApiException("Profile update failed", "profile_failed")
+    }
+
+    suspend fun stocks(): List<StockDto> = withContext(Dispatchers.IO) {
+        unwrap(platform().stocks())
+    }
+
+    suspend fun stockPortfolio(): StockPortfolioDto = withContext(Dispatchers.IO) {
+        unwrap(platform().stockPortfolio())
+    }
+
+    suspend fun stockCompany(id: Int): StockCompanyDto = withContext(Dispatchers.IO) {
+        unwrap(platform().stockCompany(id))
+    }
+
+    suspend fun createCompany(name: String, symbol: String, description: String, shares: Int): JsonObject =
+        withContext(Dispatchers.IO) {
+            api.ensureCsrf()
+            unwrap(platform().createCompany(buildJsonObject {
+                put("name", name); put("symbol", symbol); put("description", description)
+                put("total_shares", shares)
+            }))
+        }
+
+    suspend fun buyStock(id: Int, shares: Int): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().buyStock(id, buildJsonObject { put("shares", shares) }))
+    }
+
+    suspend fun sellStock(id: Int, shares: Int): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().sellStock(id, buildJsonObject { put("shares", shares) }))
+    }
+
+    suspend fun listStock(id: Int, shares: Int, price: Double): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().listStock(id, buildJsonObject {
+            put("shares", shares); put("price_per_share", price)
+        }))
+    }
+
+    suspend fun buyStockOrder(id: Int, shares: Int): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().buyStockOrder(id, buildJsonObject { put("shares", shares) }))
+    }
+
+    suspend fun cancelStockOrder(id: Int): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().cancelStockOrder(id))
+    }
+
+    suspend fun courses(): List<CourseDto> = withContext(Dispatchers.IO) {
+        unwrap(platform().courses())
+    }
+
+    suspend fun myCourses(): CoursesMyDto = withContext(Dispatchers.IO) {
+        unwrap(platform().myCourses())
+    }
+
+    suspend fun createCourse(name: String, description: String, price: Double): JsonObject =
+        withContext(Dispatchers.IO) {
+            api.ensureCsrf()
+            unwrap(platform().createCourse(buildJsonObject {
+                put("name", name); put("description", description); put("price", price)
+            }))
+        }
+
+    suspend fun enrollCourse(id: Int): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().enrollCourse(id))
+    }
+
+    suspend fun checkoutCourse(id: Int, sourceType: String, cardNumber: String = "",
+                               cardPin: String = ""): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().checkoutCourse(id, buildJsonObject {
+            put("source_type", sourceType)
+            if (cardNumber.isNotBlank()) put("card_number", cardNumber)
+            if (cardPin.isNotBlank()) put("card_pin", cardPin)
+        }))
+    }
+
+    suspend fun movies(): List<MovieDto> = withContext(Dispatchers.IO) {
+        unwrap(platform().movies())
+    }
+
+    suspend fun movieShowtime(id: Int): MovieShowtimeDto = withContext(Dispatchers.IO) {
+        unwrap(platform().movieShowtime(id))
+    }
+
+    suspend fun bookMovie(showtimeId: Int, seats: List<String>, accessories: Map<Int, Int>,
+                          sourceType: String, cardNumber: String = "", cardPin: String = ""): JsonObject =
+        withContext(Dispatchers.IO) {
+            api.ensureCsrf()
+            val accessoryJson = buildJsonObject {
+                accessories.filter { it.value > 0 }.forEach { (id, qty) -> put(id.toString(), qty) }
+            }
+            unwrap(platform().bookMovie(showtimeId, buildJsonObject {
+                put("seats", kotlinx.serialization.json.JsonArray(seats.map {
+                    kotlinx.serialization.json.JsonPrimitive(it)
+                }))
+                put("accessories", accessoryJson)
+                put("source_type", sourceType)
+                if (cardNumber.isNotBlank()) put("card_number", cardNumber)
+                if (cardPin.isNotBlank()) put("card_pin", cardPin)
+            }))
+        }
+
+    suspend fun movieBookings(): List<MovieBookingDto> = withContext(Dispatchers.IO) {
+        unwrap(platform().movieBookings())
+    }
+
+    suspend fun cancelMovieBooking(id: Int): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().cancelMovieBooking(id))
+    }
+
+    suspend fun games(): List<GameDto> = withContext(Dispatchers.IO) {
+        unwrap(platform().games())
+    }
+
+    suspend fun playGame(id: String, body: JsonObject): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().playGame(id, body))
+    }
+
+    suspend fun completeGame(id: String, score: Int): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().completeGame(id, buildJsonObject { put("score", score) }))
+    }
+
+    suspend fun spinWheel(): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().spinWheel())
+    }
+
+    suspend fun trivia(): JsonObject = withContext(Dispatchers.IO) {
+        unwrap(platform().trivia())
+    }
+
+    suspend fun awardTrivia(token: String, answers: List<Int>): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().awardTrivia(buildJsonObject {
+            put("token", token)
+            put("answers", kotlinx.serialization.json.JsonArray(answers.map {
+                kotlinx.serialization.json.JsonPrimitive(it)
+            }))
+        }))
+    }
+
+    suspend fun jobs(): List<JobDto> = withContext(Dispatchers.IO) {
+        unwrap(platform().jobs())
+    }
+
+    suspend fun applyJob(id: Int, position: String, skills: String, qualifications: String,
+                         experience: String, message: String): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().applyJob(id, buildJsonObject {
+            put("position", position); put("skills", skills)
+            put("qualifications", qualifications); put("experience", experience)
+            put("message", message)
+        }))
+    }
+
+    suspend fun applications(): List<JobApplicationDto> = withContext(Dispatchers.IO) {
+        unwrap(platform().applications())
+    }
+
+    suspend fun employment(): EmploymentDataDto = withContext(Dispatchers.IO) {
+        unwrap(platform().employment())
+    }
+
+    suspend fun companyEmployment(id: Int): EmploymentCompanyDto = withContext(Dispatchers.IO) {
+        unwrap(platform().companyEmployment(id))
+    }
+
+    suspend fun createJob(companyId: Int, title: String, description: String, positions: Int,
+                          salaryMin: Double, salaryMax: Double): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().createJob(companyId, buildJsonObject {
+            put("title", title); put("description", description); put("positions", positions)
+            put("salary_min", salaryMin); put("salary_max", salaryMax)
+        }))
+    }
+
+    suspend fun applicationAction(id: Int, action: String, salary: Double = 0.0,
+                                  intervalDays: Int = 7): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().applicationAction(id, action, buildJsonObject {
+            if (action == "hire") { put("salary_amount", salary); put("interval_days", intervalDays) }
+        }))
+    }
+
+    suspend fun contractAction(id: Int, action: String): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().contractAction(id, action))
+    }
+
+    suspend fun processPayroll(): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().processPayroll())
+    }
+
+    suspend fun cart(): CartDto = withContext(Dispatchers.IO) {
+        unwrap(platform().cart())
+    }
+
+    suspend fun addToCart(productId: Int, quantity: Int): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().addToCart(buildJsonObject {
+            put("product_id", productId); put("quantity", quantity)
+        }))
+    }
+
+    suspend fun updateCartItem(id: Int, quantity: Int): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().updateCartItem(id, buildJsonObject { put("quantity", quantity) }))
+    }
+
+    suspend fun removeCartItem(id: Int): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().removeCartItem(id))
+    }
+
+    suspend fun checkoutCart(sourceType: String, cardNumber: String = "", cardPin: String = ""): JsonObject =
+        withContext(Dispatchers.IO) {
+            api.ensureCsrf()
+            unwrap(platform().checkoutCart(buildJsonObject {
+                put("source_type", sourceType)
+                if (cardNumber.isNotBlank()) put("card_number", cardNumber)
+                if (cardPin.isNotBlank()) put("card_pin", cardPin)
+            }))
+        }
+
+    suspend fun orders(): List<OrderDto> = withContext(Dispatchers.IO) {
+        unwrap(platform().orders())
+    }
+
+    suspend fun identity(): IdentityDataDto = withContext(Dispatchers.IO) {
+        unwrap(platform().identity())
+    }
+
+    suspend fun refreshIdentity(): IdentityDataDto = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().refreshIdentity())
+    }
+
+    suspend fun downloadIdentityPdf(): File = withContext(Dispatchers.IO) {
+        val response = platform().downloadIdentityPdf()
+        if (!response.isSuccessful) throw ApiException(response.errorMessage(), "download_failed", response.code())
+        writeDocument(response.body() ?: throw ApiException("Empty PDF", "empty_pdf"),
+            "identity-card-${System.currentTimeMillis()}.pdf")
+    }
+
+    suspend fun resolveCardSource(qr: String): CardQrSourceDto = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().resolveCardSource(buildJsonObject { put("qr_data", qr) })).card
+    }
+
+    suspend fun cardQr(type: String, number: String): JsonObject = withContext(Dispatchers.IO) {
+        unwrap(platform().cardQr(type, number))
+    }
+
+    suspend fun createPaymentRequest(token: String, amount: Double, finalUrl: String,
+                                     sessionKey: String): MerchantPaymentDto = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().createPaymentRequest(buildJsonObject {
+            put("token", token); put("amount", amount); put("final_url", finalUrl)
+            put("session_key", sessionKey)
+        })).paymentRequest
+    }
+
+    suspend fun verifyPaymentRequest(token: String, txn: String): JsonObject = withContext(Dispatchers.IO) {
+        unwrap(platform().verifyPaymentRequest(token, txn))
+    }
+
+    suspend fun payPaymentRequest(txn: String, sourceType: String, cardNumber: String = "",
+                                  cardPin: String = ""): JsonObject = withContext(Dispatchers.IO) {
+        api.ensureCsrf()
+        unwrap(platform().payPaymentRequest(txn, buildJsonObject {
+            put("source_type", sourceType)
+            if (cardNumber.isNotBlank()) put("card_number", cardNumber)
+            if (cardPin.isNotBlank()) put("card_pin", cardPin)
+        }))
+    }
+
+    suspend fun developerDocs(): JsonObject = withContext(Dispatchers.IO) {
+        unwrap(platform().developerDocs())
+    }
+
+    suspend fun adminCards(): List<AdminCardDto> = withContext(Dispatchers.IO) {
+        unwrap(platform().adminCards())
+    }
+
+    suspend fun adminPayroll(): JsonObject = withContext(Dispatchers.IO) {
+        unwrap(platform().adminPayroll())
+    }
+
+    suspend fun adminIdentity(): List<AdminIdentityRowDto> = withContext(Dispatchers.IO) {
+        unwrap(platform().adminIdentity())
+    }
+
+    suspend fun adminGenerateIdentity(userId: Int, regenerate: Boolean): JsonObject =
+        withContext(Dispatchers.IO) {
+            api.ensureCsrf()
+            unwrap(platform().adminGenerateIdentity(userId, buildJsonObject {
+                put("regenerate", regenerate)
+            }))
+        }
+
+    suspend fun adminIdentityStatus(userId: Int, status: String): JsonObject =
+        withContext(Dispatchers.IO) {
+            api.ensureCsrf()
+            unwrap(platform().adminIdentityStatus(userId, buildJsonObject { put("status", status) }))
+        }
+
+    suspend fun adminBulkSummary(): JsonObject = withContext(Dispatchers.IO) {
+        unwrap(platform().adminBulkSummary())
+    }
+
+    suspend fun adminBulkAccounts(count: Int, prefix: String, openingBalance: Double): JsonObject =
+        withContext(Dispatchers.IO) {
+            api.ensureCsrf()
+            unwrap(platform().adminBulkAccounts(buildJsonObject {
+                put("count", count); put("prefix", prefix); put("opening_balance", openingBalance)
+            }))
+        }
+
+    suspend fun adminBulkCards(userIds: List<Int>, cardType: String): JsonObject =
+        withContext(Dispatchers.IO) {
+            api.ensureCsrf()
+            unwrap(platform().adminBulkCards(buildJsonObject {
+                put("target", "selected"); put("card_type", cardType)
+                put("user_ids", kotlinx.serialization.json.JsonArray(userIds.map {
+                    kotlinx.serialization.json.JsonPrimitive(it)
+                }))
+            }))
+        }
 
     suspend fun downloadPassbook(): File = withContext(Dispatchers.IO) {
         val response = api.service().downloadPassbook()

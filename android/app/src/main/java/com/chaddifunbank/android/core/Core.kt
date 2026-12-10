@@ -162,6 +162,7 @@ class ApiClient(context: Context) {
 
     private var retrofit: Retrofit? = null
     private var cachedService: ApiService? = null
+    private var cachedPlatform: PlatformApi? = null
 
     fun configure(serverUrl: String): Boolean {
         val normalized = ServerUrl.normalize(serverUrl) ?: return false
@@ -171,6 +172,7 @@ class ApiClient(context: Context) {
             cookieJar.clear()
             retrofit = null
             cachedService = null
+            cachedPlatform = null
         }
         return true
     }
@@ -185,6 +187,18 @@ class ApiClient(context: Context) {
             .build()
             .also { retrofit = it }
         return client.create(ApiService::class.java).also { cachedService = it }
+    }
+
+    fun platformService(): PlatformApi {
+        check(baseUrl.isNotBlank()) { "Server URL is not configured" }
+        cachedPlatform?.let { return it }
+        val client = retrofit ?: Retrofit.Builder()
+            .baseUrl(baseUrl)
+            .client(http)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .also { retrofit = it }
+        return client.create(PlatformApi::class.java).also { cachedPlatform = it }
     }
 
     suspend fun ensureCsrf(): String {

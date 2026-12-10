@@ -205,7 +205,7 @@ def create_app(config: dict | None = None) -> Flask:
                    "api_v1.auth_change_password", "api_v1.auth_csrf"}
         if request.endpoint in allowed:
             return None
-        if request.endpoint and request.endpoint.startswith("api_v1."):
+        if request.endpoint and request.endpoint.startswith(("api_v1.", "api_v1_ext.")):
             return jsonify({"success": False, "error": {
                 "code": "password_change_required",
                 "message": "Change your temporary password before using the bank.",
@@ -223,6 +223,7 @@ def create_app(config: dict | None = None) -> Flask:
     # Blueprints
     from routes.admin import admin_bp
     from routes.api_v1 import api_v1_bp
+    from routes.api_v1_ext import api_v1_ext_bp
     from routes.auth import auth_bp
     from routes.banking import banking_bp, resolve_qr
     from routes.bulk import bulk_bp
@@ -251,6 +252,7 @@ def create_app(config: dict | None = None) -> Flask:
 
     app.register_blueprint(auth_bp, url_prefix="/auth")
     app.register_blueprint(api_v1_bp, url_prefix="/api/v1")
+    app.register_blueprint(api_v1_ext_bp, url_prefix="/api/v1")
     app.register_blueprint(admin_bp)
     app.register_blueprint(banking_bp, url_prefix="/banking")
     app.register_blueprint(bulk_bp)

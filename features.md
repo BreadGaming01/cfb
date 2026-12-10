@@ -304,7 +304,7 @@ Default address: `http://0.0.0.0:12000` (LAN URL printed on startup).
 
 ## Verification status
 
-Last verified: 2026-12-09. The automated suite has 82 tests and passes with
+Last verified: 2026-12-10. The automated suite has 193 tests and passes with
 `cd System-1 && python -m pytest -q`.
 
 | Area | Status | Evidence |
@@ -333,7 +333,10 @@ vouchers, and the payment API.
 - Kotlin + Jetpack Compose app using the `/api/v1` JSON API, not a WebView.
 - Session cookie + CSRF login, first-run server URL setup, DataStore persistence.
 - Dashboard, transfers, QR scanner/payments, cards (debit/prepaid/credit), passbook
-  PDFs, notices, messages, marketplace, tickets, vouchers, loans, savings,
-  autopay, developer API keys and administrator tools.
+  and identity PDFs, notices, messages, marketplace and cart, stocks, courses,
+  movies and seat booking, games/trivia, jobs and payroll, tickets, vouchers,
+  loans, savings, autopay, merchant payment requests, profile photo upload and
+  administrator tools.
+- Feature parity matrix: `ANDROID_FEATURE_PARITY_AUDIT.md`.
 - JVM unit tests in `app/src/test/`; debug APK built by
   `.github/workflows/ci.yml`.

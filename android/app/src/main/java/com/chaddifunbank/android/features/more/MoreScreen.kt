@@ -14,6 +14,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Work
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.DeveloperMode
@@ -60,6 +68,15 @@ fun MoreScreen(
     onOpenCatalog: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenProfile: () -> Unit,
+    onOpenStocks: () -> Unit,
+    onOpenCourses: () -> Unit,
+    onOpenMovies: () -> Unit,
+    onOpenGames: () -> Unit,
+    onOpenEmployment: () -> Unit,
+    onOpenCart: () -> Unit,
+    onOpenIdentity: () -> Unit,
+    onOpenPaymentApi: () -> Unit,
+    onOpenAdminPlatform: () -> Unit,
     onLoggedOut: () -> Unit,
 ) {
     val session = viewModel.state.collectAsStateWithLifecycle().value
@@ -125,12 +142,39 @@ fun MoreScreen(
             ActionTile(Icons.Outlined.Sync, "Autopay",
                 "Recurring transfers you control", { onOpenCatalog("autopay") })
             Spacer(Modifier.height(8.dp))
+            ActionTile(Icons.Outlined.ShowChart, "Stock market",
+                "Companies, shares, portfolio and sell orders", onOpenStocks)
+            Spacer(Modifier.height(8.dp))
+            ActionTile(Icons.Outlined.School, "Courses",
+                "Learn finance and publish your own course", onOpenCourses)
+            Spacer(Modifier.height(8.dp))
+            ActionTile(Icons.Outlined.Movie, "Movies",
+                "Showtimes, seats, snacks and bookings", onOpenMovies)
+            Spacer(Modifier.height(8.dp))
+            ActionTile(Icons.Outlined.SportsEsports, "Games",
+                "Casino, skill games, trivia and daily spin", onOpenGames)
+            Spacer(Modifier.height(8.dp))
+            ActionTile(Icons.Outlined.Work, "Jobs & payroll",
+                "Apply for jobs, contracts and salary", onOpenEmployment)
+            Spacer(Modifier.height(8.dp))
+            ActionTile(Icons.Outlined.ShoppingCart, "Shopping cart",
+                "Checkout marketplace products", onOpenCart)
+            Spacer(Modifier.height(8.dp))
+            ActionTile(Icons.Outlined.Badge, "Identity card",
+                "Your Lania identity card and PDF", onOpenIdentity)
+            Spacer(Modifier.height(8.dp))
+            ActionTile(Icons.Outlined.Payments, "Payment API",
+                "Create, verify and pay merchant requests", onOpenPaymentApi)
+            Spacer(Modifier.height(8.dp))
             ActionTile(Icons.Outlined.DeveloperMode, "Developer",
                 "API keys and merchant payments", onOpenDeveloper)
             if (user?.isAdmin == true) {
                 Spacer(Modifier.height(8.dp))
                 ActionTile(Icons.Outlined.AdminPanelSettings, "Administrator console",
                     "Users, balances, cards, hidden money, reset", onOpenAdmin)
+                Spacer(Modifier.height(8.dp))
+                ActionTile(Icons.Outlined.AdminPanelSettings, "Admin operations",
+                    "Cards, identity issuance and bulk accounts", onOpenAdminPlatform)
             }
             Spacer(Modifier.height(8.dp))
             ActionTile(Icons.Outlined.Person, "Profile",

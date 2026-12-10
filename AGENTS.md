@@ -19,6 +19,10 @@
   uses `http://10.0.2.2:12000`; devices use the LAN IP printed by `run.py`.
 - `android/local.properties`, keystores and `android/app/build/` must stay out
   of git.
+- Feature parity matrix: `ANDROID_FEATURE_PARITY_AUDIT.md`. New web features should
+  add a matching `/api/v1` endpoint and native screen, or be recorded as partial.
+- The extended API lives in `System-1/routes/api_v1_ext.py`; its tests are in
+  `System-1/tests/test_api_ext.py`.
 
 ## Database
 - `data/db.json` is Fernet-encrypted with the key in `data/.key`.

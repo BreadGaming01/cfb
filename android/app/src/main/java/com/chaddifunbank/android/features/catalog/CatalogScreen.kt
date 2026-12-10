@@ -127,9 +127,20 @@ fun CatalogScreen(viewModel: AppViewModel, kind: String, onBack: () -> Unit) {
                                     Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
                                         Text(formatMoney(product.price), color = CfbGold,
                                             style = MaterialTheme.typography.titleMedium)
-                                        TextButton(onClick = {
-                                            selectedId = product.id; dialog = "product"
-                                        }) { Text("Buy") }
+                                        Row {
+                                            TextButton(onClick = {
+                                                scope.launch {
+                                                    busy = true
+                                                    runCatching { viewModel.repository.addToCart(product.id, 1) }
+                                                        .onSuccess { success = "Added to cart" }
+                                                        .onFailure { error = it.message }
+                                                    busy = false
+                                                }
+                                            }) { Text("Cart") }
+                                            TextButton(onClick = {
+                                                selectedId = product.id; dialog = "product"
+                                            }) { Text("Buy") }
+                                        }
                                     }
                                 }
                             }

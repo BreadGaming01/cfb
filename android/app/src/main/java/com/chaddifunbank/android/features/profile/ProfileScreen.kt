@@ -19,7 +19,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,12 +34,14 @@ import com.chaddifunbank.android.ui.components.ErrorBanner
 import com.chaddifunbank.android.ui.components.SectionTitle
 import com.chaddifunbank.android.ui.theme.CfbMint
 import kotlinx.coroutines.launch
+import java.io.File
 
 @Composable
 fun ProfileScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     val state = viewModel.state.collectAsStateWithLifecycle().value
     val scope = rememberCoroutineScope()
     val user = state.user
+    val context = LocalContext.current
     var username by remember { mutableStateOf(user?.username ?: "") }
     var email by remember { mutableStateOf(user?.email ?: "") }
     var phone by remember { mutableStateOf(user?.phone ?: "") }
@@ -46,6 +51,25 @@ fun ProfileScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     var confirmPassword by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var photoBusy by remember { mutableStateOf(false) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                photoBusy = true
+                runCatching {
+                    val file = File(context.cacheDir, "profile-photo-${System.currentTimeMillis()}.jpg")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        file.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("Could not read photo")
+                    viewModel.repository.uploadProfilePhoto(file)
+                }.onSuccess {
+                    message = "Profile photo updated"
+                    viewModel.refreshUser()
+                }.onFailure { error = it.message }
+                photoBusy = false
+            }
+        }
+    }
 
     LaunchedEffect(user?.id) {
         username = user?.username ?: ""
@@ -81,6 +105,9 @@ fun ProfileScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     CfbTextField(address, { address = it }, "Address", singleLine = false)
                     Spacer(Modifier.height(10.dp))
+                    CfbButton("Upload profile photo", { photoPicker.launch("image/*") },
+                        loading = photoBusy)
+                    Spacer(Modifier.height(8.dp))
                     CfbButton("Save profile", {
                         scope.launch {
                             runCatching {

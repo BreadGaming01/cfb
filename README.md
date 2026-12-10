@@ -37,8 +37,11 @@ See [System-1/README.md](System-1/README.md) for configuration, data, and test d
 
 `android/` contains a native Kotlin/Compose client that uses the versioned
 `/api/v1` JSON API (no WebView). It supports login, dashboard, transfers, QR
-payments, cards, passbook PDFs, notices, messages, marketplace, loans, savings,
-autopay, developer keys and the administrator console.
+payments, cards, passbook/identity PDFs, notices, messages, marketplace and cart,
+stocks, courses, movies and seat booking, games and trivia, jobs/payroll, loans,
+savings, autopay, developer payment requests, identity cards, profile photo
+upload and the administrator console. The parity matrix is in
+[ANDROID_FEATURE_PARITY_AUDIT.md](ANDROID_FEATURE_PARITY_AUDIT.md).
 
 ```bash
 cd android
